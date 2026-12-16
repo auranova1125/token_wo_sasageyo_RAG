@@ -29,6 +29,5 @@ Thumbs.db
 .idea/
 
 # Data and artifacts
-data/raw/
-data/processed/
+data/
 artifacts/
