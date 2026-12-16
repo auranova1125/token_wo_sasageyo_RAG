@@ -1,2 +1,100 @@
 # token_wo_sasageyo_RAG
 Sprint AI 팀 프로젝트 RAG(Retrieval-Augmented Generation)
+
+## 프로젝트 개요
+
+공공입찰 컨설턴트의 RFP 검토 업무를 지원하는 사내 RAG 시스템을 구축한다. 실제 RFP 문서 100건과 메타데이터를 활용하여 필요한 정보를 검색하고 원본 문서에 근거한 답변과 요약을 제공한다.
+
+## 개발 환경
+
+- Python 3.12
+- 패키지 및 가상환경 관리: uv
+- 실행 환경: Local / GCP JupyterHub
+
+## 초기 설정
+
+[uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치한 후 Repository 루트에서 다음 명령어를 실행한다.
+
+```bash
+uv sync --locked
+cp .env.example .env
+```
+
+필요한 환경변수는 `.env` 파일에 설정한다.
+
+## 의존성 관리
+
+```bash
+# 패키지 추가
+uv add <package>
+
+# 개발용 패키지 추가
+uv add --dev <package>
+
+# 패키지 제거
+uv remove <package>
+
+# 개발 환경 동기화
+uv sync --locked
+```
+
+의존성 변경 시 `pyproject.toml`과 `uv.lock`을 함께 커밋한다.
+
+## 코드 실행
+
+```bash
+uv run python <script.py>
+```
+
+## Jupyter Kernel 등록
+
+```bash
+uv run python -m ipykernel install \
+    --user \
+    --name rfp-rag \
+    --display-name "Python (RFP RAG)"
+```
+
+Notebook 실행 시 `Python (RFP RAG)` 커널을 선택한다.
+
+## 협업 규칙
+
+- 최신 `main`에서 작업 브랜치를 생성한다.
+- Pull Request를 통해 `main`에 병합한다.
+- Notebook은 출력 제거 후 커밋한다.
+- API Key, 원천 데이터 및 대용량 결과물은 커밋하지 않는다.
+- 세부 협업 규칙 및 프로젝트 진행 상황은 팀 Notion에서 관리한다.
+
+## 디렉터리 구조
+
+```text
+rfp-rag/
+├── data/                  # 데이터 (Git 추적 제외)
+│   ├── raw/               # 원본 문서 및 메타데이터
+│   └── processed/         # 파싱 및 전처리 데이터
+├── src/                   # 공통 모듈 및 파이프라인
+├── notebooks/             # EDA 및 탐색적 실험
+├── experiments/           # 비교 실험 코드
+├── evaluation/            # 평가 코드 및 평가 데이터셋
+├── configs/               # 모델 및 파이프라인 설정
+├── artifacts/             # 모델, 인덱스, 실험 결과물 (Git 추적 제외)
+├── tests/                 # 단위 및 통합 테스트
+├── .env.example           # 환경변수 설정 양식
+├── .gitignore             # Git 추적 제외 설정
+├── .python-version        # Python 버전
+├── pyproject.toml         # 프로젝트 설정 및 의존성
+├── uv.lock                # 의존성 잠금 파일
+└── README.md
+```
+
+### 디렉터리 사용 원칙
+
+- 탐색적 분석 및 초기 실험은 `notebooks/`에서 진행한다.
+- 재사용 가능한 함수 및 클래스는 `src/`에서 관리한다.
+- 재현 가능한 비교 실험 코드는 `experiments/`에서 관리한다.
+- 공통 평가 로직은 `evaluation/`에서 관리한다.
+- 실험에 사용되는 모델 및 파라미터 설정은 `configs/`에서 관리한다.
+- 원천 데이터, 가공 데이터 및 실험 출력은 Git에 커밋하지 않는다.
+- 기술 문서, 실험 분석 결과 및 참고 자료는 Notion에서 관리한다.
+
+세부 디렉터리 구조는 프로젝트 진행에 따라 확장하며, 공통 구조 변경이 필요한 경우 팀원 간 협의 후 반영한다.
