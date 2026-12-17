@@ -157,8 +157,14 @@ def classify_table(table):
 
 
 # ─── ④ 표지·목차 분리 ─────────────────────────────────────────────────────
-TOC_MARK = re.compile(r"^(목차|차례|contents|tableofcontents)$", re.I)
+# "목차" 표시: 앞뒤 꾸밈 기호(- 목 차 -, 【목차】, <목차>, • 목차 •)와 글자 사이 띄어쓰기를 허용한다.
+# 표시 뒤에 목차 항목이 같은 줄에 붙어 있으면 그 나머지를 group(2)로 돌려준다.
+TOC_MARK = re.compile(r"^[\W_]*(목\s*차|차\s*례|contents|table\s+of\s+contents)(?![가-힣A-Za-z])[\W_]*(.*)$", re.I)
 TOC_LINE = re.compile(r"\S.*(\t|[.·…‥ㆍ]{3,}|\s{3,})\s*-?\s*\d{1,3}\s*-?\s*$")   # 제목 + (탭/점선/긴 공백) + 쪽 번호
+TOC_ENTRY = re.compile(r"[^\t\s][^\t]*?\t\s*-?\s*\d{1,3}\s*-?(?=\s|$)")              # 한 줄에 여러 항목이 붙은 경우 항목 하나
+IMG_MARK = re.compile(r"\[그림:[^\]]*\]")
+TOC_MAX_BLOCKS, TOC_MAX_CHARS = 120, 8000   # 목차가 이보다 길면 잘못 잡은 것으로 본다 (본문을 통째로 지우지 않도록)
+COVER_MAX_BLOCKS, COVER_MAX_CHARS = 30, 3000  # 표지가 이보다 길면 본문 속 "목차"(예: 제안서 목차 양식)를 잘못 잡은 것으로 본다
 
 
 def compact(s):
@@ -174,7 +180,26 @@ def block_text(b):
 
 
 def lines_of(b):
-    return [l for l in block_text(b).split("\n") if compact(l)]
+    """블록의 글 줄 목록 (빈 줄과 [그림: …] 표시는 뺀다)."""
+    return [l for l in (IMG_MARK.sub("", x) for x in block_text(b).split("\n")) if compact(l)]
+
+
+def toc_mark(line):
+    """줄이 "목차" 표시면 표시 뒤에 붙은 나머지 글(없으면 "")을, 아니면 None을 돌려준다.
+    "제안서 목차를 따른다"처럼 문장 속 "목차"는 표시로 보지 않는다 (줄 맨 앞이어야 하고, 뒤에 글이 있으면
+    그 글이 쪽 번호 달린 목차 항목이어야 함)."""
+    m = TOC_MARK.match(line.strip())
+    if not m:
+        return None
+    rest = m.group(2).strip()
+    if rest and not (TOC_ENTRY.search(rest) or TOC_LINE.search(rest)):
+        return None
+    return rest
+
+
+def many_entries(b, n=3):
+    """한 블록 안에 "제목⇥쪽" 항목이 n개 이상 붙어 있으면 목차 덩어리로 본다."""
+    return b["type"] in ("text", "table") and sum(len(TOC_ENTRY.findall(l)) for l in lines_of(b)) >= n
 
 
 def title_key(s):
@@ -183,71 +208,132 @@ def title_key(s):
 
 
 def entry_key(line):
-    """목차 항목 한 줄에서 첫 제목만 떼어 비교용으로 (탭·점선·긴 공백 뒤는 쪽 번호라 버림)."""
-    return title_key(re.split(r"\t|[.·…‥ㆍ]{3,}|\s{3,}", line.strip())[0])
+    """목차 항목 한 줄에서 첫 제목만 떼어 비교용으로 (탭·점선·긴 공백 뒤는 쪽 번호라 버림).
+    kordoc처럼 쪽 번호 앞이 빈칸 하나인 경우("Ⅰ. 사업 개요 1")도 끝의 쪽 번호를 뗀다."""
+    head = re.split(r"\t|[.·…‥ㆍ]{3,}|\s{3,}", IMG_MARK.sub("", line).strip())[0]
+    return title_key(re.sub(r"\s+-?\s*\d{1,3}\s*-?\s*$", "", head))
+
+
+def mark_lines(b):
+    """블록 앞부분의 "목차" 표시가 몇 줄인지 (없으면 0). "목", "차"가 두 줄로 나뉜 경우(세로쓰기)는 2줄로 본다.
+    돌려주는 값: (표시가 끝나는 줄 번호, 표시 뒤 같은 줄에 붙은 나머지 글)"""
+    if b["type"] not in ("text", "table"):
+        return 0, ""
+    ls = lines_of(b)[:3]
+    for i, l in enumerate(ls[:2]):
+        if (rest := toc_mark(l)) is not None:
+            return i + 1, rest
+        if i + 1 < len(ls) and len(compact(l)) == 1 and (rest := toc_mark(l + ls[i + 1])) is not None:
+            return i + 2, rest
+    return 0, ""
 
 
 def split_cover_toc(blocks):
     """앞부분을 표지(cover)·목차(toc)·본문(body)으로 나눠 블록마다 "part"를 붙인다.
 
-    - 목차: 첫 줄이 "목차/차례/CONTENTS"인 블록(글·표 모두)부터, 목차의 첫 항목 제목이 본문에 다시 나오기 직전까지.
+    - 목차 시작: 앞쪽 300블록 안에서 "목차/차례/CONTENTS" 표시가 있는 블록 (toc_mark).
+      꾸밈 기호(- 목 차 -, 【목차】, <목차>), 같은 줄의 그림 표시, 표시 뒤에 붙은 항목, "목"·"차"가 두 줄로
+      나뉜 세로쓰기까지 허용한다 (mark_lines).
+      표시 바로 앞 블록이 "제목⇥쪽" 항목 덩어리면(표 안 목차가 표시보다 먼저 나온 경우) 거기서부터 목차로 본다.
+    - 목차 끝: 목차의 첫 항목 제목이 쪽 번호 없이 본문에 다시 나오기 직전까지.
       첫 항목 제목은 탭·점선 앞부분만 쓰고(예: "Ⅰ. 사업 개요⇥1" → "Ⅰ. 사업 개요"), 비교할 때는 문장부호·띄어쓰기를
-      무시한다 ("Ⅰ. 사업 개요" = "Ⅰ 사업개요"). 목차 항목이 "목차" 블록 안에 같이 들어 있어도(표·한 칸) 처리한다.
-    - "목차" 글자가 없으면: 끝에 쪽 번호가 붙은 한 줄짜리 글이 3개 이상 이어지는 구간을 목차로 본다.
+      무시한다 ("Ⅰ. 사업 개요" = "Ⅰ 사업개요"). 쪽 번호가 없는 목차도 이 방법으로 끝을 찾는다.
+      첫 항목이 다시 안 나오면, 표시 뒤로 쪽 번호 달린 줄(또는 항목 덩어리)만 이어지는 동안을 목차로 본다.
+    - "목차" 표시가 없으면: 끝에 쪽 번호가 붙은 한 줄짜리 글이 3개 이상 이어지거나,
+      한 블록에 "제목⇥쪽" 항목이 3개 이상 붙은 덩어리가 있는 첫 구간을 목차로 본다.
+    - 안전장치: 목차로 잡힌 구간이 TOC_MAX_BLOCKS 블록이나 TOC_MAX_CHARS 글자를 넘거나, 그 앞(표지)이
+      COVER_MAX_BLOCKS 블록이나 COVER_MAX_CHARS 글자를 넘으면 잘못 잡은 것으로 보고 다음 "목차" 표시를 본다
+      (본문 속 "§ 목차"처럼 제안서 목차 양식을 목차로 잡아 앞쪽 본문을 표지로 만드는 일을 막음).
     - 표지: 목차 앞의 블록. 목차가 없으면 표지도 없는 것으로 둔다 (본문을 잘못 자르지 않도록).
     [결정] 표지는 본문 글에 남긴다 (사업명이 표지에 있음). 목차는 본문 글에서 빼고 따로 보관한다
     (제목을 한 번 더 적은 것이라 토큰만 늘어남).
-    돌려주는 값: 기록용 정보 {"toc_found", "cover_blocks", "toc_blocks", "toc_end_found"}
+    돌려주는 값: 기록용 정보 {"toc_found", "cover_blocks", "toc_blocks", "toc_end_by"}
     """
     for b in blocks:
         b["part"] = "body"
-    start = next((i for i, b in enumerate(blocks[:300])
-                  if (ls := lines_of(b)) and TOC_MARK.match(compact(ls[0]))), None)
-    if start is None:
-        # "목차" 글자가 없거나 그림인 문서: 끝에 쪽 번호가 붙은 한 줄짜리 글(예: "1. 사업 개요⇥1")이
-        # 3개 이상 이어지는 첫 구간을 목차로 본다
-        run = []
-        for i, b in enumerate(blocks[:300]):
-            t = block_text(b).strip()
-            if b["type"] == "text" and "\n" not in t and TOC_LINE.search(t):
-                run.append(i)
-                continue
-            if len(run) >= 3:
-                break
-            run = []
-        if len(run) < 3:
-            return {"toc_found": False, "cover_blocks": 0, "toc_blocks": 0}
-        for b in blocks[:run[0]]:
-            b["part"] = "cover"
-        for b in blocks[run[0]:run[-1] + 1]:
-            b["part"] = "toc"
-        return {"toc_found": True, "toc_by": "쪽 번호 줄", "cover_blocks": run[0], "toc_blocks": len(run)}
+    none = {"toc_found": False, "cover_blocks": 0, "toc_blocks": 0, "toc_end_by": ""}
 
-    first_key = next((entry_key(l) for l in lines_of(blocks[start])[1:] if entry_key(l)), None)
-    end = None
-    for i in range(start + 1, min(len(blocks), start + 400)):
-        lines = lines_of(blocks[i])
-        if not lines:
-            continue
-        if first_key is None:
-            first_key = entry_key(lines[0])
-            continue
-        if title_key(lines[0]) == first_key and not TOC_LINE.search(lines[0]):
-            end = i                              # 첫 항목 제목이 쪽 번호 없이 다시 나오면 본문 시작
-            break
-    end_by = "첫 항목 재등장"
-    if end is None:
-        # 첫 항목이 본문에 같은 모양으로 다시 안 나오면(예: 본문 제목이 제목 상자에 두 줄로 들어 있음),
-        # "목차" 블록 뒤로 쪽 번호가 붙은 줄만 이어지는 동안을 목차로 본다
-        end = start + 1
-        while end < len(blocks) and (ls := lines_of(blocks[end])) and all(TOC_LINE.search(l) for l in ls):
+    def looks_toc(b):
+        ls = lines_of(b)
+        return bool(ls) and (many_entries(b) or all(TOC_LINE.search(l) for l in ls))
+
+    def is_mark(b):
+        return mark_lines(b)[0] > 0
+
+    def still_toc(k):
+        """k번째 블록이 목차의 이어짐인가: 항목 줄·항목 덩어리, 다음 쪽의 "목차" 표시 반복,
+        또는 쪽 번호 없는 장 제목 한 줄(예: "Ⅱ. 과업의 범위") 바로 뒤에 항목 줄이 오는 경우."""
+        if k >= len(blocks):
+            return False
+        b = blocks[k]
+        if b["type"] == "image":
+            return k + 1 < len(blocks) and (looks_toc(blocks[k + 1]) or is_mark(blocks[k + 1]))
+        if looks_toc(b) or is_mark(b):
+            return True
+        ls = lines_of(b)
+        return (b["type"] == "text" and len(ls) == 1 and len(compact(ls[0])) <= 30
+                and k + 1 < len(blocks) and looks_toc(blocks[k + 1]))
+
+    def accept(start, end, end_by):
+        while still_toc(end):                    # 목차가 여러 쪽·여러 표로 나뉜 경우 뒤쪽 조각까지
             end += 1
-        end_by = "쪽 번호 줄"
-    for b in blocks[:start]:
-        b["part"] = "cover"
-    for b in blocks[start:end]:
-        b["part"] = "toc"
-    return {"toc_found": True, "cover_blocks": start, "toc_blocks": end - start, "toc_end_by": end_by}
+        size = sum(len(block_text(b)) for b in blocks[start:end])
+        if end - start > TOC_MAX_BLOCKS or size > TOC_MAX_CHARS:
+            return None
+        if start > COVER_MAX_BLOCKS or sum(len(block_text(b)) for b in blocks[:start]) > COVER_MAX_CHARS:
+            return None
+        for b in blocks[:start]:
+            b["part"] = "cover"
+        for b in blocks[start:end]:
+            b["part"] = "toc"
+        return {"toc_found": True, "cover_blocks": start, "toc_blocks": end - start, "toc_end_by": end_by}
+
+    for mark in (i for i, b in enumerate(blocks[:300]) if is_mark(b)):
+        start = mark
+        while start > 0 and blocks[start - 1]["type"] != "image" and many_entries(blocks[start - 1]):
+            start -= 1
+        # 첫 항목 제목: 목차 구간 첫 블록부터 차례로, "목차" 표시 줄은 표시 뒤 나머지만 본다
+        first_key, i = None, start
+        while first_key is None and i < min(len(blocks), mark + 50):
+            ls = lines_of(blocks[i])
+            if i == mark:                        # "목차" 표시 줄은 빼고, 표시 뒤에 붙은 글만 본다
+                n, rest = mark_lines(blocks[i])
+                ls = [rest] + ls[n:]
+            for l in ls:
+                if k := entry_key(l):
+                    first_key = k
+                    break
+            i += 1
+        end = None
+        for j in range(max(i, mark + 1), min(len(blocks), mark + 400)):
+            ls = lines_of(blocks[j])
+            if ls and title_key(ls[0]) == first_key and not TOC_LINE.search(ls[0]) and not many_entries(blocks[j]):
+                end = j                              # 첫 항목 제목이 쪽 번호 없이 다시 나오면 본문 시작
+                break
+        end_by = "첫 항목 재등장"
+        if end is None:
+            # 첫 항목이 본문에 같은 모양으로 다시 안 나오면(예: 본문 제목이 제목 상자에 두 줄로 들어 있음),
+            # "목차" 블록 뒤로 쪽 번호가 붙은 줄만 이어지는 동안을 목차로 본다
+            end = mark + 1                       # 뒤쪽 항목 줄은 accept에서 이어 붙인다
+            end_by = "쪽 번호 줄"
+        got = accept(start, end, end_by)
+        if got:
+            return got
+
+    # "목차" 표시가 없거나 그림인 문서: 끝에 쪽 번호가 붙은 한 줄짜리 글(예: "1. 사업 개요⇥1")이
+    # 3개 이상 이어지거나, 항목이 3개 이상 붙은 덩어리가 있는 첫 구간을 목차로 본다
+    run = []
+    for i, b in enumerate(blocks[:300]):
+        t = block_text(b).strip()
+        if (b["type"] == "text" and "\n" not in t and TOC_LINE.search(t)) or many_entries(b):
+            run.append(i)
+            continue
+        if len(run) >= 3 or any(many_entries(blocks[k]) for k in run):
+            break
+        run = []
+    if run and (len(run) >= 3 or any(many_entries(blocks[k]) for k in run)):
+        return accept(run[0], run[-1] + 1, "쪽 번호 줄(표시 없음)") or none
+    return none
 
 
 # ─── ⑤ 제목 경로 ──────────────────────────────────────────────────────────
