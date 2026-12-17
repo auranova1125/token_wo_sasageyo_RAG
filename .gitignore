@@ -31,3 +31,6 @@ Thumbs.db
 # Data and artifacts
 data/
 artifacts/
+
+# Temporary folder
+tmp/

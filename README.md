@@ -5,6 +5,11 @@ Sprint AI 팀 프로젝트 RAG(Retrieval-Augmented Generation)
 
 공공입찰 컨설턴트의 RFP 검토 업무를 지원하는 사내 RAG 시스템을 구축한다. 실제 RFP 문서 100건과 메타데이터를 활용하여 필요한 정보를 검색하고 원본 문서에 근거한 답변과 요약을 제공한다.
 
+## 협업 일지
+- [김대현 협업 일지](https://app.notion.com/p/auranova25/437d31206d348096accfc6b6e3d9e8f4?source=copy_link)
+- [권영현 협업 일지](https://app.notion.com/p/43813527a9368118aa1bd3717acbc647?source=copy_link)
+- [이채정 협업 일지](https://app.notion.com/p/43739b558df98034aec1ee4a74a832fe)
+
 ## 개발 환경
 
 - Python 3.12
@@ -98,3 +103,39 @@ rfp-rag/
 - 기술 문서, 실험 분석 결과 및 참고 자료는 Notion에서 관리한다.
 
 세부 디렉터리 구조는 프로젝트 진행에 따라 확장하며, 공통 구조 변경이 필요한 경우 팀원 간 협의 후 반영한다.
+
+### kordoc 실행 환경 설정
+
+kordoc Python SDK는 uv를 통해 설치되지만, 실제 문서 파싱에 필요한 엔진은 별도로 설치해야 한다.
+
+**요구사항**
+
+- Node.js 20 이상
+- npm
+- kordoc CLI
+
+Node.js 및 npm 설치 여부를 확인한다.
+
+```bash
+node --version
+npm --version
+```
+
+Node.js가 설치되어 있지 않다면 공식 설치 가이드(https://nodejs.org/en/download)를 참고한다.
+
+**kordoc 엔진 설치**
+
+```bash
+npm install -g kordoc
+```
+
+**설치 확인**
+
+```bash
+kordoc --version
+uv run --locked python -c "import kordoc; print('OK')"
+```
+
+GCP에서는 개인 사용자 환경에 설치하며, 공용 시스템 환경을 임의로 변경하지 않는다.
+
+Node.js 및 kordoc CLI는 uv 의존성 관리 대상에 포함되지 않으므로 별도 설치가 필요하다.
