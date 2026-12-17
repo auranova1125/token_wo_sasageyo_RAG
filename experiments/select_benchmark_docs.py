@@ -28,7 +28,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]                # 프로젝트 루트
 sys.path.insert(0, str(ROOT / "src"))
-from extract import (TAG_CTRL_HEADER, Table, blocks_to_text, extract_hwp,  # noqa: E402
+from olefile_extract import (TAG_CTRL_HEADER, Table, blocks_to_text, extract_hwp,  # noqa: E402
                      is_layout_table, read_records)
 
 DATA = ROOT / "data"
