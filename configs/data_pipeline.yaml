@@ -1,0 +1,5 @@
+input_path: data/examples/parsed_document_example.json
+
+chunking:
+  chunk_size: 1500
+  chunk_overlap: 150
