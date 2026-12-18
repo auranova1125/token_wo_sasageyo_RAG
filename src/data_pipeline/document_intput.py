@@ -47,9 +47,9 @@ def validate_document(data: object) -> ParsedDocument:
 
         seen_block_ids.add(block_id)
 
-        source = block.get("source", {})
-        start = source.get("page_start")
-        end = source.get("page_end")
+        position = block.get("position", {})
+        start = position.get("page_start")
+        end = position.get("page_end")
 
         for field, page in (
             ("page_start", start),

@@ -11,7 +11,7 @@ SAMPLE = (
 )
 
 
-def test_sample_chunks_keep_order_source_formatting_and_reproducible_ids():
+def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
     document = load_documents(SAMPLE)[0]
     before = deepcopy(document)
     chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
@@ -27,11 +27,11 @@ def test_sample_chunks_keep_order_source_formatting_and_reproducible_ids():
         assert chunk["document_id"] == document["document_id"]
         assert chunk["block_id"] == block["block_id"]
         assert chunk["source_path"] == document["source_path"]
-        assert chunk["source"] == block["source"]
+        assert chunk["position"] == block["position"]
         assert chunk["metadata"] == document["metadata"]
         assert chunk["attributes"] == block["attributes"]
     assert chunks[1]["attributes"]["cells"][3]["rowspan"] == 2
-    assert chunks[2]["source"]["page_start"] is None
+    assert chunks[2]["position"]["page_start"] is None
     chunks[1]["attributes"]["cells"][3]["text"] = "변경"
     assert document == before
 
@@ -44,7 +44,7 @@ def test_long_korean_body_splits_with_overlap_without_losing_content():
     chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
     assert len(chunks) == 3
     assert all(len(c["content"]) <= 1500 for c in chunks)
-    assert [c["chunk_index"] for c in chunks] == [0, 1, 2]
+    assert [c["sequence_in_block"] for c in chunks] == [0, 1, 2]
     assert chunks[0]["content"][-150:] == chunks[1]["content"][:150]
     recovered = chunks[0]["content"] + "".join(c["content"][150:] for c in chunks[1:])
     assert recovered == content

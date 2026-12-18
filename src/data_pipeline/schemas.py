@@ -1,11 +1,11 @@
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict
 
-BlockType = Literal["text", "table", "diagram", "image"]
+BlockType = Literal["text", "table", "diagram", "image", "cover", "toc"]
 
 
-class SourceInfo(TypedDict, total=False):
-    """제공된 출처 정보"""
+class PositionInfo(TypedDict, total=False):
+    """문서 내 블록의 위치와 연결된 이미지 경로."""
 
     page_start: int | None
     page_end: int | None
@@ -19,7 +19,7 @@ class ParsedBlock(TypedDict):
     block_id: str
     type: BlockType
     content: str
-    source: NotRequired[SourceInfo]
+    position: NotRequired[PositionInfo]
     attributes: NotRequired[dict[str, Any]]
 
 
@@ -39,11 +39,11 @@ class Chunk(TypedDict):
     document_id: str
     block_id: str
     type: BlockType
-    chunk_index: int  # 해당 블록 안에서 0부터 시작
+    sequence_in_block: int  # 해당 블록 안에서 0부터 시작
     content: str
     source_path: str
     metadata: dict[str, Any]
-    source: SourceInfo
+    position: PositionInfo
     attributes: dict[str, Any]
 
 
