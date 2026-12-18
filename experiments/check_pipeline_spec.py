@@ -55,7 +55,8 @@ def source_of(b):
 
 def attributes_of(b, table_bid):
     if b["type"] == "text":
-        a = {"heading_level": b.get("heading_level"), "from_layout_table": b.get("from_table")}
+        a = {"heading_level": b.get("heading_level"), "heading_from": b.get("heading_from"),
+             "from_layout_table": b.get("from_table")}
     elif b["type"] == "image":
         a = {}
     else:
@@ -79,8 +80,10 @@ def merged(did, name, group):
             "attributes": {"merged_blocks": len(group)}}
 
 
-def convert(tool, did, file_name, meta):
-    blocks = json.load(open(EXTRACT / tool / f"{did}.json", encoding="utf-8"))["blocks"]
+def convert(tool, did, file_name, meta, blocks=None):
+    """blocks를 주면 그 블록으로 바꾼다 (제목 규칙만 바꿔 본 실험용, 예: run_toc_headings.py)."""
+    if blocks is None:
+        blocks = json.load(open(EXTRACT / tool / f"{did}.json", encoding="utf-8"))["blocks"]
     body = [b for b in blocks if b.get("part") == "body"]
     # 표 번호 → block_id. 꾸미기용 표는 글 블록으로 바뀌었지만(from_table) 안쪽 표의 부모가 될 수 있어 함께 넣는다
     table_bid = {}

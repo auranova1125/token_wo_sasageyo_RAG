@@ -2,6 +2,7 @@
 
 두 도구가 표·글을 각자 읽어 오면, 그 뒤의 정리(합친 칸, 표 종류, 일정 막대, 표지·목차, 중복 그림, 마크다운)는
 모두 이 파일의 함수로 처리한다. 정리 규칙이 같아야 두 도구를 공정하게 비교할 수 있다.
+제목(절)도 목차를 참고하는 같은 규칙(toc_headings)으로 정한다.
 
 블록 형식 (두 도구 공통)
 - 글:   {"type": "text", "text": str, "heading_level": int | None}
@@ -162,6 +163,7 @@ def classify_table(table):
 TOC_MARK = re.compile(r"^[\W_]*(목\s*차|차\s*례|contents|table\s+of\s+contents)(?![가-힣A-Za-z])[\W_]*(.*)$", re.I)
 TOC_LINE = re.compile(r"\S.*(\t|[.·…‥ㆍ]{3,}|\s{3,})\s*-?\s*\d{1,3}\s*-?\s*$")   # 제목 + (탭/점선/긴 공백) + 쪽 번호
 TOC_ENTRY = re.compile(r"[^\t\s][^\t]*?\t\s*-?\s*\d{1,3}\s*-?(?=\s|$)")              # 한 줄에 여러 항목이 붙은 경우 항목 하나
+TOC_LINE_LOOSE = re.compile(r"\S.*\s-?\s*\d{1,3}\s*-?$")                                # 제목 + 빈칸 하나 + 쪽 번호 (kordoc)
 IMG_MARK = re.compile(r"\[그림:[^\]]*\]")
 TOC_MAX_BLOCKS, TOC_MAX_CHARS = 120, 8000   # 목차가 이보다 길면 잘못 잡은 것으로 본다 (본문을 통째로 지우지 않도록)
 COVER_MAX_BLOCKS, COVER_MAX_CHARS = 30, 3000  # 표지가 이보다 길면 본문 속 "목차"(예: 제안서 목차 양식)를 잘못 잡은 것으로 본다
@@ -228,6 +230,18 @@ def mark_lines(b):
     return 0, ""
 
 
+def loose_toc_block(b):
+    """kordoc식 목차 덩어리인가: kordoc은 쪽 번호 앞을 빈칸 하나로 내보낸다 ("Ⅰ. 사업 개요 4").
+    세 줄 이상, 80% 이상의 줄이 번호로 시작하고(Ⅰ. / 1. / 가. / [별지 1] …), 그중 절반 이상이 끝에 쪽 번호가 있으면 목차로 본다.
+    (2026-12-18: kordoc 94개 중 11개에서 이 모양의 목차가 본문에 섞여 있었음. "목차" 표시 바로 앞뒤 블록에만 쓴다)"""
+    if b["type"] not in ("text", "table"):
+        return False
+    ls = [l.strip() for l in lines_of(b) if not re.fullmatch(r"\[표 [\d-]+\]", l.strip())]
+    shaped = [l for l in ls if toc_shape(l)[0] != "없음"]
+    paged = [l for l in shaped if TOC_LINE_LOOSE.search(l)]
+    return len(ls) >= 3 and len(shaped) / len(ls) >= 0.8 and len(paged) >= max(3, len(shaped) / 2)
+
+
 def split_cover_toc(blocks):
     """앞부분을 표지(cover)·목차(toc)·본문(body)으로 나눠 블록마다 "part"를 붙인다.
 
@@ -255,7 +269,9 @@ def split_cover_toc(blocks):
 
     def looks_toc(b):
         ls = lines_of(b)
-        return bool(ls) and (many_entries(b) or all(TOC_LINE.search(l) for l in ls))
+        if not ls:
+            return False
+        return many_entries(b) or all(TOC_LINE.search(l) for l in ls) or loose_toc_block(b)
 
     def is_mark(b):
         return mark_lines(b)[0] > 0
@@ -290,7 +306,8 @@ def split_cover_toc(blocks):
 
     for mark in (i for i, b in enumerate(blocks[:300]) if is_mark(b)):
         start = mark
-        while start > 0 and blocks[start - 1]["type"] != "image" and many_entries(blocks[start - 1]):
+        while start > 0 and blocks[start - 1]["type"] != "image" and (many_entries(blocks[start - 1])
+                                                                        or loose_toc_block(blocks[start - 1])):
             start -= 1
         # 첫 항목 제목: 목차 구간 첫 블록부터 차례로, "목차" 표시 줄은 표시 뒤 나머지만 본다
         first_key, i = None, start
@@ -340,14 +357,235 @@ def split_cover_toc(blocks):
 def add_heading_path(blocks):
     """블록마다 자기가 속한 제목들의 목록(예: ["Ⅲ. 제안요청", "2. 기능 요구사항"])을 붙인다.
     청크를 나눌 때 "이 내용이 문서 어디에 있는지"를 함께 넘기려는 것이다 (쪽 번호를 대신함)."""
-    path = []
+    path = []   # [(단계, 제목 글자), ...]
     for b in blocks:
         lv = b.get("heading_level") if b["type"] == "text" else None
         if lv and b.get("part") == "body":
-            path = path[:lv - 1] + [b["text"].strip()]
-            b["heading_path"] = list(path)
+            # 같은 단계이거나 더 깊은 제목은 지우고 새 제목을 넣는다 (단계를 건너뛰어도 형제가 부모·자식으로 붙지 않음)
+            # 목차로 찾은 제목은 heading_text(목차 번호를 붙인 글자)를 쓴다
+            path = [p for p in path if p[0] < lv] + [(lv, (b.get("heading_text") or b["text"]).strip())]
+        b["heading_path"] = [t for _, t in path]
+
+
+# ─── ⑤-2 목차로 제목 찾기 (2026-12-18 회의 아이디어) ───────────────────────
+# 목차 항목 앞의 번호 모양. 위에서부터 검사한다 (1.1을 숫자보다, "1)."을 "1."보다 먼저).
+TOC_SHAPES = [
+    ("괄호",   re.compile(r"^(\[[^\]]{1,20}\]|【[^】]{1,20}】|〔[^〕]{1,20}〕|<[^>]{1,12}>)\s*")),   # [별지 1], 【붙임】
+    ("장",     re.compile(r"^제\s*\d+\s*[장편]\s*")),
+    ("로마자", re.compile(r"^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]|[IVX]{1,4}(?=\s*[.)]))\s*[.)]?\s*")),
+    ("1.1",    re.compile(r"^\d{1,2}\.\d{1,2}\.?\s*")),
+    ("숫자)",  re.compile(r"^\d{1,2}\)\.?\s*")),
+    ("숫자",   re.compile(r"^\d{1,2}(\.\s*|\s+)(?=[가-힣A-Za-z(\[【])")),
+    ("가.",    re.compile(r"^[가-하](\.\s*|\s+(?=\S))")),      # 제목 상자에서는 "가 추진조직"처럼 점이 빠지기도 함
+    ("가)",    re.compile(r"^[가-하]\)\s*")),
+]
+TOC_SPLIT = re.compile(r"\t|\s*\|\s*|[.·…‥ㆍ]{3,}|\s{3,}")                  # 제목과 쪽 번호 사이 (탭, 표 칸, 점선, 긴 공백)
+TOC_JOINED = re.compile(r"\s+(?=[\[【〔]|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]\s*\.|\d{1,2}\.\s+[가-힣])")   # 한 줄에 붙은 다음 항목 시작
+
+
+def toc_shape(t):
+    """제목 앞 번호 모양과 번호를 뗀 나머지. 번호가 없으면 ("없음", t)."""
+    for name, pat in TOC_SHAPES:
+        m = pat.match(t)
+        if m:
+            return name, t[m.end():]
+    return "없음", t
+
+
+def toc_core(t, drop_paren=False):
+    """목차 항목과 본문 제목을 맞춰 보는 글자: 앞 번호(최대 2개, 예: "【별지 1】 1.")를 떼고 글자·숫자만.
+    drop_paren=True면 괄호 설명도 뗀다 (본문에만 붙은 "(mtrace.go.kr)", "(A4)" 등)."""
+    rest = t.strip()
+    if drop_paren:
+        rest = re.sub(r"\([^)]*\)", "", rest)
+    for _ in range(2):
+        shape, r = toc_shape(rest)
+        if shape == "없음" or not title_key(r):
+            break
+        rest = r.strip()
+    return title_key(rest)
+
+
+def parse_toc(blocks):
+    """목차(part=toc) 블록을 항목 목록으로 바꾼다.
+    돌려주는 값: [{"title": 목차의 제목 글자, "shape": 번호 모양, "page": 인쇄 쪽 번호 또는 None, "level": 단계}]
+
+    - 한 줄에 한 항목("Ⅰ. 사업 개요⇥1"), 쪽 번호 앞이 빈칸 하나("Ⅰ. 사업 개요 1"), 여러 항목이 한 줄에 붙은 경우
+      ("Ⅰ. 사업 개요⇥1 1. 추진 개요⇥1 …", olefile에서 목차가 한 문단·한 칸일 때) 모두 읽는다.
+    - 단계: 목차에 처음 나온 번호 모양 순서대로 1, 2, 3… [별지]·【붙임】 같은 괄호 항목은 1단계(부록).
+      번호가 없는 항목(olefile에서 자동 번호가 빠진 경우)은 바로 앞 항목과 같은 단계, 앞이 1단계면 2단계로 본다."""
+    entries = []
+    for b in blocks:
+        if b.get("part") != "toc":
+            continue
+        for line in lines_of(b):
+            rest = toc_mark(line)
+            line = rest if rest is not None else line
+            for seg in TOC_SPLIT.split(line):
+                seg = seg.strip()
+                m = re.match(r"^-?\s*(\d{1,3})\s*-?(?:\s+(.*))?$", seg)
+                if m and entries and entries[-1]["page"] is None and (m.group(2) is None or toc_shape(m.group(2))[0] != "없음"):
+                    entries[-1]["page"] = int(m.group(1))       # 앞 항목의 쪽 번호 (+ 같은 칸에 붙은 다음 항목)
+                    seg = (m.group(2) or "").strip()
+                for part in TOC_JOINED.split(seg):
+                    part = part.strip()
+                    if not title_key(part):
+                        continue
+                    page = None
+                    mm = re.match(r"^(.*\S)\s+-?\s*(\d{1,3})\s*-?$", part)      # "Ⅰ. 사업 개요 1"
+                    if mm and toc_core(mm.group(1)):
+                        part, page = mm.group(1), int(mm.group(2))
+                    shape, _ = toc_shape(part)
+                    if not toc_core(part) and shape != "괄호":
+                        continue
+                    entries.append({"title": part, "shape": shape, "page": page})
+    order = []
+    for e in entries:
+        if e["shape"] not in ("괄호", "없음") and e["shape"] not in order:
+            order.append(e["shape"])
+    prev = 0
+    for e in entries:
+        if e["shape"] == "괄호":
+            e["level"] = 1
+        elif e["shape"] == "없음":
+            e["level"] = (2 if prev <= 1 else prev) if order else 1
         else:
-            b["heading_path"] = list(path)
+            e["level"] = order.index(e["shape"]) + 1
+        prev = e["level"]
+    return entries
+
+
+def toc_marker(t):
+    """제목 앞 번호 부분 (예: "[별지 1]", "4."). 번호가 없으면 ""."""
+    shape, rest = toc_shape(t.strip())
+    return "" if shape == "없음" else t.strip()[:len(t.strip()) - len(rest)].strip()
+
+
+def toc_same(entry_title, block_text):
+    """목차 항목과 본문 글이 같은 제목인가 (그대로 비교 + 괄호 설명을 떼고 비교)."""
+    ec = toc_core(entry_title) or title_key(entry_title)
+    bc = toc_core(block_text) or title_key(block_text)
+    return toc_match(ec, bc) or toc_match(toc_core(entry_title, True), toc_core(block_text, True))
+
+
+def toc_match(entry_core, block_core):
+    """목차 항목과 본문 글이 같은 제목인가. 같거나, 한쪽이 다른 쪽으로 시작하고 길이가 60% 이상 비슷하면
+    같다고 본다 (목차 끝에서 잘린 항목, 본문에만 붙은 꼬리 글 등). 괄호 설명은 toc_same에서 따로 떼고 비교한다."""
+    if not entry_core or not block_core:
+        return False
+    if entry_core == block_core:
+        return True
+    short, long_ = sorted((entry_core, block_core), key=len)
+    return len(short) >= 4 and long_.startswith(short) and len(short) / len(long_) >= 0.6
+
+
+def toc_headings(blocks, rule_fn=None, extra_depth=2):
+    """[제목 계층, 목차 사용] 목차 항목을 본문에서 차례로 찾아 제목으로 정하고, 목차에 없는 더 작은 제목은
+    번호 모양 규칙(rule_fn, 예: olefile_extract.detect_headings)으로 그 아래 단계에 둔다.
+
+    1. 도구가 붙여 온 제목(heading_level)은 모두 지운다 (kordoc 자체 판단도 지움 → 두 도구가 같은 규칙).
+    2. 목차 항목마다, 앞 항목을 찾은 곳 다음부터 본문의 짧은 글(80자 이하, 문장 아님)을 훑어 처음 맞는 글을 제목으로.
+       단계는 목차의 단계, 제목 글자(heading_text)는 목차의 글자.
+    3. 목차로 못 정한 글 중 rule_fn이 제목으로 본 것은 바로 위 목차 제목 단계 + (그 아래에서 번호 모양이 처음 나온 순서)로,
+       extra_depth 단계까지만.
+    목차가 없거나 읽히지 않으면 rule_fn만 쓴다 (지금과 같음).
+    돌려주는 값: 기록용 {"toc_entries", "toc_found", "toc_missing"(못 찾은 목차 제목), "rule_headings"}"""
+    for b in blocks:
+        b.pop("heading_level", None)
+        b.pop("heading_text", None)
+        b.pop("heading_from", None)
+    entries = parse_toc(blocks)
+    rule_info = (rule_fn(blocks) or {}) if rule_fn else {}
+    rule_level = {i: b.pop("heading_level") for i, b in enumerate(blocks) if b.get("heading_level")}
+    if not entries:
+        for i, lv in rule_level.items():
+            blocks[i]["heading_level"], blocks[i]["heading_from"] = lv, "rule"
+        return {"toc_entries": 0, "toc_found": 0, "toc_missing": [], "rule_headings": len(rule_level), **rule_info}
+    cand = [(i, b["text"].replace("\n", " ").strip()) for i, b in enumerate(blocks)
+            if b["type"] == "text" and b.get("part") == "body" and len(compact(b["text"])) <= 80
+            and not SENTENCE_END_TOC.search(b["text"].strip())]
+    # 본문 속 목록(예: D02 60쪽의 "【붙임 2】…【붙임 5】" 첨부 목록)은 제목 후보에서 뺀다:
+    #  ① 같은 번호 모양의 짧은 글이 3줄 이상 붙어 있는 곳의 글, ② 맞춰 보니 같은 단계 항목이 내용 없이 3개 이상 연달아 붙은 곳
+    def list_like(i):
+        """본문 속 목록의 한 줄인가: 바로 다음 두 글(또는 앞·뒤 글)이 같은 번호 모양의 짧은 글.
+        `1.3`과 `1.3.1`은 둘 다 "1.1" 모양이지만 점으로 나뉜 숫자 개수가 달라 다른 모양으로 본다
+        (D07: `1.3 과업대상지역` 아래 `1.3.1`·`1.3.2`가 붙어 있어 목록으로 잘못 빠졌음)."""
+        sh = toc_shape(blocks[i]["text"].strip())[0]
+        if sh == "없음":
+            return False
+        depth = num_depth(blocks[i]["text"])
+        def same(k):
+            return 0 <= k < len(blocks) and blocks[k]["type"] == "text" and blocks[k].get("part") == "body" \
+                and len(compact(blocks[k]["text"])) <= 80 and toc_shape(blocks[k]["text"].strip())[0] == sh \
+                and num_depth(blocks[k]["text"]) == depth
+        return (same(i + 1) and same(i + 2)) or (same(i - 1) and same(i + 1))
+
+    banned = {i for i, _ in cand if list_like(i)}
+    for _ in range(5):
+        pos, hits = 0, []
+        for e in entries:
+            hit = next((k for k in range(pos, len(cand)) if cand[k][0] not in banned and toc_same(e["title"], cand[k][1])), None)
+            hits.append(hit)
+            if hit is not None:
+                pos = hit + 1
+        runs, cur = [], []
+        for e, h in zip(entries, hits):
+            if h is not None and cur and cand[h][0] == cand[cur[-1][1]][0] + 1 and e["level"] == cur[-1][0]:
+                cur.append((e["level"], h))
+            else:
+                if len(cur) >= 3:
+                    runs.append(cur)
+                cur = [(e["level"], h)] if h is not None else []
+        if len(cur) >= 3:
+            runs.append(cur)
+        if not runs:
+            break
+        banned |= {cand[h][0] for run in runs for _, h in run}
+    missing, found = [], 0
+    for e, hit in zip(entries, hits):
+        if hit is None:
+            missing.append(e["title"])
+            continue
+        i, text = cand[hit]
+        # 제목 글자는 본문 글자. 본문에 번호가 없거나 모양이 다르면 목차의 번호를 앞에 붙인다
+        # (olefile에서 빠진 자동 번호, 본문에 없는 [별지 1] 표시). 목차와 본문 번호가 다르면(D03 "3." / "4.") 본문을 따른다
+        mark = toc_marker(e["title"])
+        if mark and toc_shape(text)[0] != e["shape"]:
+            text = f"{mark} {text}"
+        blocks[i]["heading_level"], blocks[i]["heading_text"], blocks[i]["heading_from"] = e["level"], text, "toc"
+        found += 1
+    # 목차로 못 정한 규칙 제목: 바로 위 목차 제목을 기준으로 단계를 매긴다.
+    #  그 목차 제목 아래에서 처음 나온 번호 모양 = 목차 제목 단계 + 1, 그다음 모양 = + 2 (extra_depth개까지, 나머지는 버림).
+    #  새 목차 제목이 나오면 모양 순서를 다시 센다. 문서 전체에서 1번만 나온 모양은 쓰지 않는다 (우연히 번호로 시작한 글).
+    rest = {i: toc_shape(blocks[i]["text"].strip())[0] for i in rule_level if blocks[i].get("heading_from") != "toc"}
+    count = {}
+    for sh in rest.values():
+        count[sh] = count.get(sh, 0) + 1
+    parent, seen, n_rule = 0, [], 0
+    for i, b in enumerate(blocks):
+        if b.get("heading_from") == "toc":
+            parent, seen = b["heading_level"], []
+        elif i in rest and count[rest[i]] >= 2:
+            sh = rest[i]
+            if sh not in seen and len(seen) < extra_depth:
+                seen.append(sh)
+            if sh in seen:
+                b["heading_level"], b["heading_from"] = parent + seen.index(sh) + 1, "rule"
+                n_rule += 1
+    return {"toc_entries": len(entries), "toc_found": found, "toc_missing": missing, "rule_headings": n_rule,
+            "toc_list_skipped": len(banned), **rule_info}
+
+
+NUM_PREFIX = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2})*)")
+
+
+def num_depth(t):
+    """글 앞 번호의 점으로 나뉜 숫자 개수: `1.3 …` → 2, `1.3.1 …` → 3, 번호 없음 → 0."""
+    m = NUM_PREFIX.match(t)
+    return len(m.group(1).split(".")) if m else 0
+
+
+SENTENCE_END_TOC = re.compile(r"(다|함|음|임|됨|것)\s*[.。]\s*$|(습니다|한다|된다|이다|있다|없다)\s*[.。]?\s*$")
 
 
 # ─── ⑥ 마크다운 만들기 ────────────────────────────────────────────────────
@@ -491,7 +729,8 @@ def finalize(blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=N
     """두 도구가 만든 블록 목록에 공통 정리를 순서대로 적용하고 결과를 저장한다.
     쓸모없는 행·열 지우기 → 표 종류 구분 → 꾸미기용 표는 글로 → 표지·목차 분리 → (도구별) 제목 판단 → 제목 경로
     → 중복 그림 지우기 → 마크다운.
-    heading_fn: 블록 목록을 받아 제목에 "heading_level"을 붙이는 함수 (olefile만 씀. kordoc은 자체 제목을 이미 붙여 옴).
+    heading_fn: 블록 목록을 받아 제목에 "heading_level"을 붙이는 함수. 지금은 두 도구 모두 toc_headings(목차 + 번호 모양 규칙)를 넘긴다
+                (2026-12-18. 넘기지 않으면 도구가 붙여 온 제목을 그대로 씀).
     image_dir: 이 문서의 그림 파일이 저장된 폴더 (olefile: out/images, kordoc: out/raw/images/{doc_id}).
                주면 내용이 같은 그림 파일을 하나만 남긴다 (dedup_images)."""
     kinds, dropped = {}, 0
