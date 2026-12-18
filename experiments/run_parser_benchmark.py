@@ -22,7 +22,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from olefile_extract import detect_headings, extract_hwp_rich  # noqa: E402
 from kordoc_extract import extract_kordoc  # noqa: E402
-from common_rules import finalize  # noqa: E402
+from common_rules import finalize, toc_headings  # noqa: E402
+
+
+def heading_fn(blocks):
+    """제목: 두 도구 모두 목차 + 번호 모양 규칙 (2026-12-18 회의 결정. kordoc 자체 제목은 지우고 같은 규칙을 씀)."""
+    return toc_headings(blocks, detect_headings)
+
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "extract"
@@ -41,11 +47,11 @@ for _, d in docs.iterrows():
         if tool == "olefile":
             blocks = extract_hwp_rich(src, out / "images", did)
             t_extract = time.time() - t
-            md, s = finalize(blocks, did, out, tool, heading_fn=detect_headings, image_dir=out / "images")
+            md, s = finalize(blocks, did, out, tool, heading_fn=heading_fn, image_dir=out / "images")
         else:
             blocks, log = extract_kordoc(src, did, out / "raw")
             t_extract = time.time() - t
-            md, s = finalize(blocks, did, out, tool, image_dir=out / "raw" / "images" / did)
+            md, s = finalize(blocks, did, out, tool, heading_fn=heading_fn, image_dir=out / "raw" / "images" / did)
             bars = [b for b in blocks if b["type"] == "table" and b.get("kind") == "schedule"]
             klog.append({"doc_id": did, **{k: (len(v) if isinstance(v, list) else v) for k, v in log.items()},
                          "size_mismatch_detail": "; ".join(log["size_mismatch"][:5]),

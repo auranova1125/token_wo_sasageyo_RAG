@@ -51,16 +51,21 @@ def worker(tool, src, doc_id, out_dir):
     run_parser_benchmark.py와 같은 순서(추출 → finalize)다."""
     sys.path.insert(0, str(ROOT / "src"))
     t0 = time.perf_counter()
-    from common_rules import finalize
+    from common_rules import finalize, toc_headings
+    from olefile_extract import detect_headings
+
+    def heading_fn(blocks):   # 두 도구 모두 목차 + 번호 모양 규칙 (2026-12-18 회의 결정)
+        return toc_headings(blocks, detect_headings)
+
     out = Path(out_dir) / tool
     if tool == "olefile":
-        from olefile_extract import detect_headings, extract_hwp_rich
+        from olefile_extract import extract_hwp_rich
         blocks = extract_hwp_rich(Path(src), out / "images", doc_id)
-        md, s = finalize(blocks, doc_id, out, tool, heading_fn=detect_headings, image_dir=out / "images")
+        md, s = finalize(blocks, doc_id, out, tool, heading_fn=heading_fn, image_dir=out / "images")
     else:
         from kordoc_extract import extract_kordoc
         blocks, _ = extract_kordoc(Path(src), doc_id, out / "raw")
-        md, s = finalize(blocks, doc_id, out, tool, image_dir=out / "raw" / "images" / doc_id)
+        md, s = finalize(blocks, doc_id, out, tool, heading_fn=heading_fn, image_dir=out / "raw" / "images" / doc_id)
     print(json.dumps({"sec_inside": round(time.perf_counter() - t0, 3), "md_chars": len(md),
                       "tables": sum(s["table_kinds"].values())}))
 
