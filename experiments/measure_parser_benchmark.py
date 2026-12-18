@@ -56,11 +56,11 @@ def worker(tool, src, doc_id, out_dir):
     if tool == "olefile":
         from olefile_extract import detect_headings, extract_hwp_rich
         blocks = extract_hwp_rich(Path(src), out / "images", doc_id)
-        md, s = finalize(blocks, doc_id, out, tool, heading_fn=detect_headings)
+        md, s = finalize(blocks, doc_id, out, tool, heading_fn=detect_headings, image_dir=out / "images")
     else:
         from kordoc_extract import extract_kordoc
         blocks, _ = extract_kordoc(Path(src), doc_id, out / "raw")
-        md, s = finalize(blocks, doc_id, out, tool)
+        md, s = finalize(blocks, doc_id, out, tool, image_dir=out / "raw" / "images" / doc_id)
     print(json.dumps({"sec_inside": round(time.perf_counter() - t0, 3), "md_chars": len(md),
                       "tables": sum(s["table_kinds"].values())}))
 

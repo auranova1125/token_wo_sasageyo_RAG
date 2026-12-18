@@ -41,11 +41,11 @@ for _, d in docs.iterrows():
         if tool == "olefile":
             blocks = extract_hwp_rich(src, out / "images", did)
             t_extract = time.time() - t
-            md, s = finalize(blocks, did, out, tool, heading_fn=detect_headings)
+            md, s = finalize(blocks, did, out, tool, heading_fn=detect_headings, image_dir=out / "images")
         else:
             blocks, log = extract_kordoc(src, did, out / "raw")
             t_extract = time.time() - t
-            md, s = finalize(blocks, did, out, tool)
+            md, s = finalize(blocks, did, out, tool, image_dir=out / "raw" / "images" / did)
             bars = [b for b in blocks if b["type"] == "table" and b.get("kind") == "schedule"]
             klog.append({"doc_id": did, **{k: (len(v) if isinstance(v, list) else v) for k, v in log.items()},
                          "size_mismatch_detail": "; ".join(log["size_mismatch"][:5]),

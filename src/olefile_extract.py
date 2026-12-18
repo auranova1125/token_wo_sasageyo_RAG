@@ -240,7 +240,7 @@ def read_docinfo(f, compressed):
     data = f.openstream("DocInfo").read()
     if compressed:
         data = zlib.decompress(data, -15)
-    fills, bins = [], {}
+    fills, bins, n_bin = [], {}, 0
     for tag, _, p in read_records(data):
         if tag == TAG_BORDER_FILL:
             borders = [p[2 + 6 * i] != 0 for i in range(4)]          # 종류 0 = 선 없음
@@ -251,19 +251,25 @@ def read_docinfo(f, compressed):
                     bg = "#%02X%02X%02X" % (c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
             fills.append({"bg": bg, "borders": borders})
         elif tag == TAG_BIN_DATA:
+            # 본문 그림은 저장 번호(BIN0052의 0x52)가 아니라 "DocInfo에 몇 번째로 등록됐나"(1부터)로 그림을 가리킨다.
+            # 대부분 둘이 같지만, 다르면 엉뚱한 그림과 이어진다 (KOICA 문서: 1번째 등록 = BIN0052).
+            n_bin += 1
             attr = struct.unpack_from("<H", p, 0)[0]
             if attr & 0xF in (1, 2):                                 # 문서 안에 들어 있는 그림
-                bid = struct.unpack_from("<H", p, 2)[0]
+                sid = struct.unpack_from("<H", p, 2)[0]
                 n = struct.unpack_from("<H", p, 4)[0]
                 ext = p[6:6 + 2 * n].decode("utf-16le", "ignore")
-                bins[bid] = {"name": f"BIN{bid:04X}.{ext}", "compress": (attr >> 4) & 3}
+                bins[n_bin] = {"name": f"BIN{sid:04X}.{ext}", "compress": (attr >> 4) & 3}
     return fills, bins
 
 
 def save_images(f, bins, compressed, image_dir, prefix):
     """[그림 따로 빼기] 문서에 든 그림 파일을 image_dir에 저장한다.
     그림 속 글자는 읽지 않는다 (OCR은 이번 범위 밖). 본문에는 [그림: 파일명] 자리 표시만 남긴다.
-    스캔한 첨부 서류도 그림으로 들어 있으므로 여기서 함께 빠진다."""
+    스캔한 첨부 서류도 그림으로 들어 있으므로 여기서 함께 빠진다.
+    DocInfo에 등록된 그림(bins)만 저장한다. BinData 저장소를 통째로 꺼내지 않는 이유: 편집하다 남은,
+    어디에도 등록되지 않은 사본이 있을 수 있다 (KOICA 문서: 저장소 85개 중 등록 13개, 같은 그림 4장이 19번씩).
+    등록된 그림끼리 내용이 같은 경우는 common_rules.dedup_images가 지운다."""
     if image_dir is None:
         return {}
     image_dir = Path(image_dir)
@@ -336,6 +342,7 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
         return fills[bf_id - 1] if 0 < bf_id <= len(fills) else {"bg": None, "borders": None}
 
     blocks, top_tables = [], 0
+    used = set()                                            # 본문(표 안 포함)에서 실제로 쓴 그림 번호
     sections = sorted((d for d in f.listdir() if d[0] == "BodyText"), key=lambda d: int(d[1][7:]))
     for sec in sections:
         data = f.openstream(sec).read()
@@ -367,6 +374,7 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
                     stack.append(skip)
             elif tag == TAG_PICTURE and len(payload) >= 73:
                 bid = struct.unpack_from("<H", payload, 71)[0]
+                used.add(bid)
                 name = saved.get(bid) or bins.get(bid, {}).get("name", f"그림{bid}")
                 if isinstance(top, RichTable):
                     top.add_text(f"[그림: {name}]")
@@ -398,6 +406,11 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
                 top_tables += 1
                 number_tables(done, str(top_tables), None, blocks)
     f.close()
+    # 본문에서 쓰지 않은 그림 파일은 지운다 (머리말·꼬리말 그림 등). 본문에 자리 표시가 없어 아무도 가리키지
+    # 않는 파일이고, 쪽마다 반복되는 로고처럼 같은 그림이 여러 번 등록된 경우가 많다 (예: 94개 중 F001).
+    for bid, fname in saved.items():
+        if bid not in used:
+            (Path(image_dir) / fname).unlink(missing_ok=True)
     return blocks
 
 
