@@ -14,6 +14,7 @@ def prepare_data():
 
 
 def main() -> None:
+    # logging 설정
     result = prepare_data()
     # retriever
     # prompt

@@ -1,6 +1,7 @@
 from .chunking import chunk_document
 from .config import PipelineConfig
 from .document_intput import load_documents
+from .embedding import embed_chunks
 from .schemas import PipelineResult
 
 
@@ -20,9 +21,8 @@ def run_pipeline(config: PipelineConfig) -> PipelineResult:
         chunks.extend(document_chunks)
 
     # 3. 임베딩 생성 — 후속 구현 의사코드
-    # config.embedding 설정은 임베딩 모듈 구현 시 추가한다.
     # 청크 ID별로 text-embedding-3-small의 벡터를 연결한다.
-    # 의사코드: embeddings_by_chunk_id = embed_chunks(chunks, config.embedding)
+    embeddings_by_chunk_id = embed_chunks(chunks, config.embedding)
 
     # 4. 원본 문서·전체 블록·표 구조·서식 저장 — 후속 구현 의사코드
     # config.storage 설정은 저장 모듈 구현 시 추가한다.
