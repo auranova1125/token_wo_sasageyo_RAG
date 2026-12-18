@@ -49,14 +49,18 @@ run_pipeline(config)
 ## 입력 형식과 정보 보존
 
 문서 한 건은 `document_id`, `source_path`, `metadata`, `blocks`를 갖는다.
-각 블록에는 `block_id`, `type`, `text`를 두고 필요하면 `source`, `attributes`를 붙인다.
+각 블록에는 `block_id`, `type`, `content`를 두고 필요하면 `source`, `attributes`를 붙인다.
 `blocks` 배열의 순서를 원본의 읽기 순서로 사용한다.
+
+블록과 청크의 `content`는 콘텐츠의 문자열 표현이다. 블록 타입 `text`와 셀 내부의
+`attributes.cells[].text`는 기존 이름을 유지한다.
 
 | 블록 종류 | 콘텐츠와 보존 정보 |
 | --- | --- |
 | `text` | 일반 본문과 출처 |
 | `table` | Markdown 텍스트, 원래 셀 위치·병합·헤더 관계 |
 | `diagram` | 추출 가능한 라벨, 셀 배치·색·테두리, 원본 이미지 참조 등 |
+| `image` | 이미지 파일 경로, 추출 가능한 텍스트 및 제공된 캡션 정보 |
 
 확인되지 않은 페이지는 `null` 또는 생략으로 표현한다. 페이지 번호가 있으면 1부터 시작한다.
 샘플의 셀 `row`, `col`은 0부터 시작하며 `rowspan`, `colspan`은 차지하는 칸 수다.
