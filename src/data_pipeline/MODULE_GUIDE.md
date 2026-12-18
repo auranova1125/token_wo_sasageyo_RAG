@@ -1,77 +1,113 @@
 # data_pipeline 모듈 가이드
 
-파싱된 RFP 문서를 받아 청킹, 임베딩, 검색 인덱스 저장까지 연결하는 데이터 파이프라인이다.
-실행 진입점은 프로젝트 루트의 `main.py` 하나로 두고, 패키지 내부 모듈은 함수로 호출한다.
+파싱된 RFP 문서를 입력받아 검색용 청크를 생성하는 모듈이다.
+현재 입력 검증과 청킹을 구현했으며, 임베딩과 저장은 후속 구현 범위다.
+실행 진입점은 프로젝트 루트의 `main.py`이며 각 모듈은 함수로 호출한다.
 
-이 문서는 구현 기준으로 사용할 모듈별 책임, 데이터 형식, 예정 함수의 연결을 설명한다.
+## 모듈별 역할
 
-## 모듈별 책임과 예정 함수
-
-| 파일 | 함수 또는 정의 | 역할 |
+| 모듈 | 주요 정의·함수 | 역할 |
 | --- | --- | --- |
-| `config.py` | `load_config(path) -> PipelineConfig` | YAML을 읽고 실행 설정을 반환 |
-| `schemas.py` | `ParsedDocument`, `ParsedBlock`, `Chunk`, `PipelineResult` | 단계 사이에서 전달할 데이터 구조를 공통 타입으로 명시 |
-| `document_intput.py` | `load_documents(path) -> list[ParsedDocument]` | 파싱 결과 파일을 읽어 문서 목록을 반환 |
-| `document_intput.py` | `validate_document(data)` | 필수 필드, 블록 ID 중복, 출처 범위 등 입력 형식 확인 |
-| `chunking.py` | `chunk_document(document, chunk_size, chunk_overlap) -> list[Chunk]` | 문서 한 건을 청크 목록으로 변환 |
-| `embedding.py` | `embed_chunks(chunks, config)` | 청크 ID와 임베딩 벡터를 연결한 결과 반환 |
-| `storage.py` | `save_source_documents(documents, config)` | 원본 문서·블록·구조·서식 정보 보존 |
-| `storage.py` | `save_index(chunks, embeddings, config)` | 검색용 청크·벡터·메타데이터를 Chroma에 저장 |
-| `storage.py` | `load_index(config)` | 저장된 인덱스를 다시 읽어 후속 검색에서 사용 |
-| `pipeline.py` | `run_pipeline(config) -> PipelineResult` | 단계를 순서대로 실행하고 처리 결과 반환 |
+| `config.py` | `ChunkingConfig`, `PipelineConfig`, `load_config(path, *, project_root)` | YAML 설정을 읽고 경로와 청킹 설정을 검증 |
+| `schemas.py` | `BlockType`, `PositionInfo`, `ParsedBlock`, `ParsedDocument`, `Chunk`, `PipelineResult` | 단계 사이에서 전달하는 데이터 형식을 정의 |
+| `document_intput.py` | `load_documents(path)`, `validate_document(data)` | JSON 입력을 읽고 문서 구조와 값의 기본 규칙을 검증 |
+| `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 블록 타입별 규칙으로 문서 한 건을 청크 목록으로 변환 |
+| `pipeline.py` | `run_pipeline(config)` | 입력과 청킹을 순서대로 실행하고 `PipelineResult`를 반환 |
+| `embedding.py` | 미구현 | 청크별 임베딩 생성 담당 |
+| `storage.py` | 미구현 | 원본 문서 보존과 검색 인덱스 저장 담당 |
 
-### 설정과 데이터 형식의 구분
+설정 로딩은 `config.py`, 데이터 형식 정의는 `schemas.py`, 처리 순서 관리는 `pipeline.py`가 담당한다.
+개별 처리 모듈은 설정 파일을 직접 읽거나 실행 진입점을 갖지 않는다.
 
-- `config.py`: **어떻게 처리할지**를 정의한다. 입력 경로, 청크 크기·중첩, 임베딩 모델,
-  저장 경로 등이 해당한다. 다른 처리 모듈을 실행하지 않는다.
-- `schemas.py`: **무엇을 주고받는지**를 정의한다. 문서 ID, 블록 종류, 청크 텍스트,
-  메타데이터, 출처 같은 필드를 명시한다. 처음에는 현재 딕셔너리의 타입을 설명하는 수준으로 둔다.
-- `pipeline.py`: 설정을 받아 각 함수에 필요한 인자를 전달한다. 함수 호출 순서와 단계 간 연결을 관리한다.
-
-## 함수 연결
-
-`pipeline.py`는 각 모듈의 처리 로직을 직접 구현하지 않고 함수를 호출하여 단계를 연결한다.
+## 실행 흐름과 설정
 
 ```text
-run_pipeline(config)
-  ├─ load_documents(input_path)
-  │    └─ 문서별 validate_document(data)
-  ├─ 문서별 chunk_document(document, chunk_size, chunk_overlap)
-  ├─ embed_chunks(chunks, embedding_config)
-  ├─ save_source_documents(documents, storage_config)
-  ├─ save_index(chunks, embeddings, storage_config)
-  └─ PipelineResult 반환
+main.py: prepare_data()
+  ├─ load_config(DATA_CONFIG_PATH, project_root=PROJECT_ROOT)
+  └─ run_pipeline(config)
+       ├─ load_documents(config.input_path)
+       │    └─ validate_document(data)
+       ├─ 문서별 chunk_document(document, chunk_size=..., chunk_overlap=...)
+       └─ PipelineResult(chunks=chunks)
 ```
 
-각 모듈은 필요한 설정을 인자로 받고 결과를 반환한다. 설정 파일을 따로 읽거나
-개별 실행 진입점을 두지 않으며, 모듈을 import하는 것만으로 처리가 실행되지 않도록 한다.
+`configs/data_pipeline.yaml`에서 입력 경로와 청킹 설정을 지정한다.
+설정 파일은 프로젝트 루트의 `configs/` 바로 아래에 있어야 하며,
+상대 입력 경로는 프로젝트 루트를 기준으로 해석한다.
 
-## 입력 형식과 정보 보존
+```yaml
+input_path: data/examples/parsed_document_example.json
 
-문서 한 건은 `document_id`, `source_path`, `metadata`, `blocks`를 갖는다.
-각 블록에는 `block_id`, `type`, `content`를 두고 필요하면 `source`, `attributes`를 붙인다.
-`blocks` 배열의 순서를 원본의 읽기 순서로 사용한다.
+chunking:
+  chunk_size: 1500
+  chunk_overlap: 150
+```
 
-블록과 청크의 `content`는 콘텐츠의 문자열 표현이다. 블록 타입 `text`와 셀 내부의
-`attributes.cells[].text`는 기존 이름을 유지한다.
+`chunk_size`는 양수이고, `chunk_overlap`은 0 이상 `chunk_size` 미만이어야 한다.
+예제 JSON은 Git 추적 대상이 아니므로 실행 환경에 별도로 준비해야 한다.
 
-| 블록 종류 | 콘텐츠와 보존 정보 |
+## 입력 규격
+
+`load_documents()`는 JSON 객체 형태의 문서 한 건을 읽고 `list[ParsedDocument]`로 반환한다.
+
+| 형식 | 필드 |
 | --- | --- |
-| `text` | 일반 본문과 출처 |
-| `table` | Markdown 텍스트, 원래 셀 위치·병합·헤더 관계 |
-| `diagram` | 추출 가능한 라벨, 셀 배치·색·테두리, 원본 이미지 참조 등 |
-| `image` | 이미지 파일 경로, 추출 가능한 텍스트 및 제공된 캡션 정보 |
+| `ParsedDocument` | `document_id`, `source_path`, `metadata`, `blocks` |
+| `ParsedBlock` | 필수: `block_id`, `type`, `content` / 선택: `position`, `attributes` |
+| `PositionInfo` | 선택: `page_start`, `page_end`, `section`, `image_path` |
 
-확인되지 않은 페이지는 `null` 또는 생략으로 표현한다. 페이지 번호가 있으면 1부터 시작한다.
-샘플의 셀 `row`, `col`은 0부터 시작하며 `rowspan`, `colspan`은 차지하는 칸 수다.
-파서가 제공한 구조와 서식은 청킹 과정에서 제거하거나 덮어쓰지 않는다.
+- `source_path`: 원본 문서 파일 경로.
+- `content`: 블록 콘텐츠의 문자열 표현. 이미지 등은 빈 문자열도 허용한다.
+- `position`: 문서 내 페이지 범위, 소속 절, 연결된 이미지 경로. 각 값은 `null`을 허용한다.
+- `attributes`: 셀 배치·병합·색·테두리 등의 구조·서식과 제공된 캡션을 담는 딕셔너리.
+- `blocks`: 원본의 읽기 순서대로 배치한 블록 목록.
 
-청크에는 `chunk_id`와 함께 `document_id`, `block_id`를 연결하여 전체 표나 원본 블록으로
-돌아갈 수 있도록 한다. Chroma에는 검색에 필요한 청크·벡터·필터용 메타데이터를 넣고,
-복잡한 원본 구조는 별도로 보존한 뒤 ID로 연결하는 방향이다.
+`validate_document()`는 타입을 자동 변환하지 않고 필수 필드와 타입을 검사한다.
+문서 ID·원본 경로·블록 ID는 비어 있을 수 없고, 블록은 하나 이상이어야 하며,
+블록 ID는 문서 내에서 중복될 수 없다.
+페이지 번호는 제공된 경우 1 이상이어야 한다. `page_end`가 있으면 `page_start`가 필요하며,
+종료 페이지는 시작 페이지보다 작을 수 없다. 확인되지 않은 페이지는 `null` 또는 생략으로 표현한다.
 
-본문은 초기 실험값인 최대 1500자·중첩 목표 150자를 사용하고 표·도식은 우선 통째로 유지한다.
-청킹 설정은 변경할 수 있게 둔다. 텍스트가 없는 도식과 큰 표의 임베딩 처리 방법은 후속 단계에서 정한다.
-임베딩 모델은 `text-embedding-3-small`, 벡터 저장소는 Chroma를 사용할 계획이다.
+## 블록 타입과 청킹 규칙
 
-예시 입력은 `data/examples/parsed_document_example.json`이다.
+| 타입 | 콘텐츠 | 청킹 방식 |
+| --- | --- | --- |
+| `text` | 일반 본문 | `RecursiveCharacterTextSplitter`로 문자 수 기준 분할 |
+| `table` | Markdown 표와 셀 구조·병합 정보 | 블록 하나를 청크 하나로 유지 |
+| `diagram` | 추출 가능한 라벨과 셀 배치·색·테두리 등 도식 정보 | 블록 하나를 청크 하나로 유지 |
+| `image` | 이미지 참조와 제공된 텍스트·캡션 정보 | 블록 하나를 청크 하나로 유지 |
+| `cover` | 표지 | 청크 생성 제외 |
+| `toc` | 목차 | 청크 생성 제외 |
+
+청킹은 블록 안에서만 수행하며 서로 다른 블록의 콘텐츠를 합치지 않는다.
+텍스트에는 설정된 최대 문자 수와 중첩 목표를 적용하고, 공백만 있는 텍스트 블록은 제외한다.
+표·도식·이미지에는 문자 수 제한을 적용하지 않으며 콘텐츠가 비어 있어도 청크를 생성한다.
+표지와 목차도 입력 문서에는 보존된다. 청킹 과정은 원본 데이터를 변경하지 않는다.
+
+## 청크와 반환 결과
+
+`Chunk`는 다음 정보를 담는다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `chunk_id` | 문서 ID·블록 ID·타입·블록 내 순번·콘텐츠로 계산한 SHA-256 해시 |
+| `document_id`, `block_id` | 원본 문서와 블록을 연결하는 식별자 |
+| `sequence_in_block` | 블록 안에서 생성된 청크의 순번. 블록마다 0부터 시작 |
+| `type`, `content` | 블록 타입과 해당 청크의 콘텐츠 |
+| `source_path`, `metadata`, `position`, `attributes` | 원본 경로와 문서·블록의 부가 정보 |
+
+같은 해시 입력값으로 다시 청킹하면 같은 `chunk_id`가 생성된다.
+메타데이터·위치·서식 정보는 깊은 복사로 보존하므로 청크의 값을 수정해도 원본에 영향을 주지 않는다.
+`run_pipeline()`은 `PipelineResult(chunks=...)`를 반환하며, 청크가 없으면 빈 목록을 담는다.
+현재 `main.py`는 반환 결과를 터미널에 출력한다.
+
+## 임베딩·저장 연계
+
+`pipeline.py`에는 다음 단계의 연결을 의사코드로 남겨두었다.
+
+- `embedding.py`: `text-embedding-3-small`로 임베딩을 생성하고 청크 ID에 연결한다.
+- `storage.py`: 원본 문서·블록·구조·서식을 별도로 보존하고, 검색용 청크·벡터·메타데이터를 Chroma에 저장한다.
+
+검색 결과와 원본 블록은 `document_id`, `block_id`로 연결한다.
+이미지 캡션 생성은 별도 작업이며 데이터 파이프라인은 제공된 캡션을 입력으로 받는다.
+임베딩·저장 설정과 실제 API·DB 호출은 아직 구현하지 않았다.

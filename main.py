@@ -15,6 +15,9 @@ def prepare_data():
 
 def main() -> None:
     result = prepare_data()
+    # retriever
+    # prompt
+    # llm
     print(result)
 
 
