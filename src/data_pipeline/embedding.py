@@ -9,8 +9,7 @@ import tiktoken
 from openai import APIError, OpenAI
 
 from .config import EmbeddingConfig
-
-logger = logging.getLogger(__name__)
+from .logging_utils import log_event
 
 MAX_INPUT_TOKENS = 8192
 MAX_REQUEST_TOKENS = 300_000
@@ -45,32 +44,6 @@ def build_embedding_text(chunk: pd.Series) -> str:
     if not content:
         raise ValueError("임베딩할 콘텐츠가 비어 있습니다.")
     return content
-
-
-def _log_chunk_error(
-    chunk: pd.Series,
-    *,
-    model: str,
-    reason: str,
-    token_count: int | None = None,
-) -> None:
-    """실패한 행의 식별 정보와 사유를 기록한다."""
-    logger.error(
-        json.dumps(
-            {
-                "event": "embedding_failed",
-                "document_id": chunk["document_id"],
-                "block_id": chunk["block_id"],
-                "chunk_id": chunk["chunk_id"],
-                "sequence_in_block": int(chunk["sequence_in_block"]),
-                "type": chunk["type"],
-                "model": model,
-                "reason": reason,
-                "token_count": token_count,
-            },
-            ensure_ascii=False,
-        )
-    )
 
 
 def embed_texts(
@@ -125,14 +98,24 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
         try:
             text = build_embedding_text(chunk)
         except ValueError as error:
-            _log_chunk_error(chunk, model=config.model, reason=str(error))
+            log_event(
+                __name__,
+                "embedding_failed",
+                level=logging.ERROR,
+                context=chunk,
+                model=config.model,
+                reason=str(error),
+            )
             continue
 
         chunks.at[row_index, "embedding_text"] = text
         token_count = len(encoding.encode(text, disallowed_special=()))
         if token_count > MAX_INPUT_TOKENS:
-            _log_chunk_error(
-                chunk,
+            log_event(
+                __name__,
+                "embedding_failed",
+                level=logging.ERROR,
+                context=chunk,
                 model=config.model,
                 reason="input_token_limit_exceeded",
                 token_count=token_count,
@@ -170,8 +153,11 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
                     raise ValueError("이전 요청과 벡터 차원이 일치하지 않습니다.")
             except (APIError, ValueError) as error:
                 for row_index in batch:
-                    _log_chunk_error(
-                        chunks.loc[row_index],
+                    log_event(
+                        __name__,
+                        "embedding_failed",
+                        level=logging.ERROR,
+                        context=chunks.loc[row_index],
                         model=config.model,
                         reason=f"{type(error).__name__}: {error}",
                     )

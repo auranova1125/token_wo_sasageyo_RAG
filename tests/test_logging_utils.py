@@ -1,0 +1,106 @@
+import json
+import logging
+
+import pandas as pd
+import pytest
+
+from src.data_pipeline.logging_utils import configure_logging, log_event
+
+
+@pytest.fixture
+def pipeline_logger():
+    logger = logging.getLogger("src.data_pipeline")
+    handlers, level = logger.handlers[:], logger.level
+    for handler in handlers:
+        logger.removeHandler(handler)
+    try:
+        yield logger
+    finally:
+        for handler in logger.handlers[:]:
+            logger.removeHandler(handler)
+            handler.close()
+        for handler in handlers:
+            logger.addHandler(handler)
+        logger.setLevel(level)
+
+
+def test_common_event_extracts_identity_without_copying_content(caplog):
+    context = pd.Series(
+        {
+            "document_id": "doc-a",
+            "block_id": "image-001",
+            "chunk_id": "chunk-a",
+            "sequence_in_block": 0,
+            "type": "image",
+            "content": "images/a.png",
+            "embedding": [1.0, 0.0],
+        }
+    )
+    with caplog.at_level(logging.ERROR):
+        log_event(
+            "src.data_pipeline.embedding",
+            "embedding_failed",
+            level=logging.ERROR,
+            context=context,
+            reason="캡션 없음",
+        )
+    event = json.loads(caplog.records[-1].getMessage())
+    assert event["document_id"] == "doc-a"
+    assert event["block_id"] == "image-001"
+    assert event["chunk_id"] == "chunk-a"
+    assert event["sequence_in_block"] == 0
+    assert event["reason"] == "캡션 없음"
+    assert "content" not in event
+    assert "embedding" not in event
+
+
+def test_configuration_appends_jsonl_without_duplicate_handlers(
+    tmp_path, pipeline_logger, capsys
+):
+    root_handlers = logging.getLogger().handlers[:]
+    path = tmp_path / "logs" / "data_pipeline.jsonl"
+    configure_logging(path)
+    log_event("src.data_pipeline.document_input", "document_loaded", document_id="한글")
+    configure_logging(path)
+    log_event(
+        "src.data_pipeline.storage", "storage_document_failed", level=logging.ERROR
+    )
+    events = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [event["event"] for event in events] == [
+        "document_loaded",
+        "storage_document_failed",
+    ]
+    assert events[0]["document_id"] == "한글"
+    assert events[0]["level"] == "INFO"
+    assert events[1]["module"] == "src.data_pipeline.storage"
+    assert all(event["timestamp"].endswith("+00:00") for event in events)
+    assert logging.getLogger().handlers == root_handlers
+    assert "document_loaded" not in capsys.readouterr().err
+
+
+def test_traceback_is_saved_on_one_jsonl_line(tmp_path, pipeline_logger):
+    path = tmp_path / "events.jsonl"
+    configure_logging(path)
+    try:
+        raise ValueError("잘못된 입력")
+    except ValueError as error:
+        log_event(
+            "src.data_pipeline.pipeline",
+            "pipeline_failed",
+            level=logging.ERROR,
+            stage="input",
+            reason=str(error),
+            exc_info=True,
+        )
+    lines = path.read_text().splitlines()
+    assert len(lines) == 1
+    event = json.loads(lines[0])
+    assert event["stage"] == "input"
+    assert "ValueError: 잘못된 입력" in event["exception"]
+
+
+def test_plain_python_log_messages_remain_readable(tmp_path, pipeline_logger):
+    path = tmp_path / "events.jsonl"
+    configure_logging(path)
+    logging.getLogger("src.data_pipeline.chunking").info("일반 로그 %s", "내용")
+    assert json.loads(path.read_text())["message"] == "일반 로그 내용"

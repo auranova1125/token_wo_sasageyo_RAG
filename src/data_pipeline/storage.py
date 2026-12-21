@@ -9,9 +9,8 @@ from chromadb.config import Settings
 from chromadb.errors import ChromaError
 
 from .config import StorageConfig
+from .logging_utils import log_event
 from .schemas import DocumentMetadata
-
-logger = logging.getLogger(__name__)
 
 
 def select_storage_chunks(chunks: pd.DataFrame) -> pd.DataFrame:
@@ -24,18 +23,13 @@ def select_storage_chunks(chunks: pd.DataFrame) -> pd.DataFrame:
     for document_id, document in chunks.loc[~complete].groupby(
         "document_id", sort=False
     ):
-        logger.error(
-            json.dumps(
-                {
-                    "event": "storage_document_deferred",
-                    "document_id": document_id,
-                    "reason": "incomplete_embedding",
-                    "chunk_ids": document.loc[
-                        ~ready.loc[document.index], "chunk_id"
-                    ].tolist(),
-                },
-                ensure_ascii=False,
-            )
+        log_event(
+            __name__,
+            "storage_document_deferred",
+            level=logging.ERROR,
+            document_id=document_id,
+            reason="incomplete_embedding",
+            chunk_ids=document.loc[~ready.loc[document.index], "chunk_id"].tolist(),
         )
 
     return chunks.loc[complete].copy()
@@ -162,8 +156,12 @@ def save_index(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
                 }
             )
         except (ChromaError, TypeError, ValueError) as error:
-            logger.error(
-                "문서 저장 보류: document_id=%s, reason=%s", document_id, error
+            log_event(
+                __name__,
+                "storage_document_deferred",
+                level=logging.ERROR,
+                document_id=document_id,
+                reason=f"{type(error).__name__}: {error}",
             )
             continue
 
@@ -175,20 +173,37 @@ def save_index(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
             for start in range(0, len(obsolete), batch_size):
                 collection.delete(ids=obsolete[start : start + batch_size])
         except (ChromaError, TypeError, ValueError) as error:
-            logger.error(
-                "문서 저장 실패: document_id=%s, reason=%s", document_id, error
+            log_event(
+                __name__,
+                "storage_document_failed",
+                level=logging.ERROR,
+                document_id=document_id,
+                reason=f"{type(error).__name__}: {error}",
             )
             try:
                 collection.delete(where={"document_id": document_id})
                 _upsert_batches(collection, previous, batch_size)
             except (ChromaError, TypeError, ValueError) as restore_error:
-                logger.exception("기존 문서 복구 실패: document_id=%s", document_id)
+                log_event(
+                    __name__,
+                    "storage_restore_failed",
+                    level=logging.ERROR,
+                    document_id=document_id,
+                    reason=str(restore_error),
+                    exc_info=True,
+                )
                 raise RuntimeError(
                     f"{document_id}: 기존 저장 결과를 복구하지 못했습니다."
                 ) from restore_error
+            log_event(__name__, "storage_document_restored", document_id=document_id)
             continue
 
         saved = True
-        logger.info("문서 저장 완료: document_id=%s, chunks=%s", document_id, len(rows))
+        log_event(
+            __name__,
+            "storage_document_saved",
+            document_id=document_id,
+            chunk_count=len(rows),
+        )
 
     return config.persist_directory if saved else None

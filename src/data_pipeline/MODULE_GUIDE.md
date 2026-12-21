@@ -17,6 +17,7 @@
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행하고 `PipelineResult`를 반환 |
 | `embedding.py` | `build_embedding_text()`, `embed_texts()`, `embed_chunks()` | 임베딩 입력을 구성해 API를 호출하고 같은 청크 행에 문자열과 벡터를 추가 |
 | `storage.py` | `select_storage_chunks(chunks)`, `save_index(chunks, config)` | 완료된 문서를 선별해 Chroma에 교체 저장하고 실패·보류 사유를 기록 |
+| `logging_utils.py` | `configure_logging(log_path)`, `log_event(module_name, event, ...)` | 공통 로그 형식·출력 설정과 문서·블록·청크 식별정보 기록 |
 
 설정 로딩은 `config.py`, 데이터 형식 정의는 `schemas.py`, 처리 순서 관리는 `pipeline.py`가 담당한다.
 개별 처리 모듈은 설정 파일을 직접 읽거나 실행 진입점을 갖지 않는다.
@@ -25,6 +26,7 @@
 
 ```text
 main.py: prepare_data()
+  ├─ configure_logging(DATA_LOG_PATH)
   ├─ load_config(DATA_CONFIG_PATH, project_root=PROJECT_ROOT)
   └─ run_pipeline(config)
        ├─ load_documents(config.input_path)
@@ -64,7 +66,8 @@ storage:
 예제 JSON은 Git 추적 대상이 아니므로 실행 환경에 별도로 준비해야 한다.
 
 프로젝트 루트에서 다음 명령으로 전체 파이프라인을 실행한다.
-`notebooks/data_pipeline.ipynb`도 같은 명령을 호출한다.
+`notebooks/data_pipeline.ipynb`는 같은 실행 함수인 루트 `main.py`의 `prepare_data()`를 호출한다.
+노트북에서는 반환된 DataFrame과 이번 실행 로그를 표로 확인하고 Chroma 저장 결과도 다시 읽는다.
 
 ```bash
 uv run --locked python main.py
@@ -163,6 +166,28 @@ uv run --locked python main.py
 이 값은 모든 문서의 저장 성공을 뜻하지 않는다. 문서별 성공·보류·실패는 로그로 확인한다.
 청크가 없으면 기본 컬럼과 임베딩 컬럼을 가진 빈 DataFrame을 반환한다.
 현재 `main.py`는 반환 결과를 터미널에 출력한다.
+
+## 공통 로그와 노트북 확인
+
+각 처리 모듈은 `logging_utils.log_event()`로 로그를 기록한다.
+`context`에 문서·블록 딕셔너리 또는 청크 행을 전달하면 문서 ID·블록 ID·청크 ID·블록 내 순번·타입만 추출한다.
+본문과 벡터를 로그의 식별정보에 복사하지 않는다. 오류 사유·토큰 수·처리 건수 등은 추가 필드로 전달한다.
+
+루트 `main.py`의 `prepare_data()`가 로그 출력을 설정한다.
+`INFO` 이상을 `artifacts/logs/data_pipeline.jsonl`에 한 이벤트당 한 줄의 JSON으로 누적하며,
+`WARNING`과 `ERROR`는 터미널에도 출력한다. 파일은 Git 추적 대상이 아니다.
+재실행해도 핸들러가 중복되지 않으며 다른 모듈이 사용하는 루트 로거의 설정은 변경하지 않는다.
+
+공통 필드는 UTC 시각인 `timestamp`, 로그 수준인 `level`, 호출 모듈인 `module`, 이벤트 이름인 `event`다.
+문서·블록·청크 식별정보와 `reason`은 해당하는 이벤트에 기록한다.
+입력 검증·청킹·임베딩·저장에서 실행을 중단하는 예외는 `pipeline_failed` 이벤트에 `stage`와 예외 정보를 기록하고 그대로 전달한다.
+설정 로딩 오류는 `configuration_failed`로 기록한다. 기존의 청크 임베딩 실패·문서 저장 보류 정책은 유지한다.
+`pipeline_completed`는 처리가 끝났다는 의미이며 모든 문서의 저장 성공을 뜻하지 않는다.
+
+`notebooks/data_pipeline.ipynb`에서는 실행 셀 전의 파일 위치를 기준으로 이번 실행에 추가된 로그만 표시한다.
+실행이 중단되어도 `finally`에서 로그를 표시하며 예외를 숨기지 않는다.
+이후 셀에서 청크별 원문·임베딩 입력·벡터 차원, 선택한 청크의 위치·서식, DB 저장 레코드를 확인한다.
+DB 확인은 임베딩 API를 다시 호출하지 않으며 이번 실행에서 저장한 문서가 없으면 건너뛴다.
 
 ## 임베딩 결과와 저장 대상
 

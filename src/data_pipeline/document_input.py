@@ -7,9 +7,9 @@ from typing import cast
 
 from pydantic import TypeAdapter
 
+from .logging_utils import log_event
 from .schemas import ParsedBlock, ParsedDocument
 
-logger = logging.getLogger(__name__)
 _DOCUMENT_ADAPTER = TypeAdapter(ParsedDocument)
 
 
@@ -42,16 +42,13 @@ def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
         reasons.append("invalid_generated_image_caption")
 
     for reason in reasons:
-        logger.error(
-            json.dumps(
-                {
-                    "event": "image_validation_failed",
-                    "document_id": document_id,
-                    "block_id": block["block_id"],
-                    "reason": reason,
-                },
-                ensure_ascii=False,
-            )
+        log_event(
+            __name__,
+            "image_validation_failed",
+            level=logging.ERROR,
+            context=block,
+            document_id=document_id,
+            reason=reason,
         )
 
 
@@ -69,6 +66,13 @@ def load_documents(path: str | Path) -> list[ParsedDocument]:
             f"기대 파일명: {expected_filename}, 전달된 파일명: {document_path.name}"
         )
 
+    log_event(
+        __name__,
+        "document_loaded",
+        context=document,
+        input_path=document_path,
+        block_count=len(document["blocks"]),
+    )
     return [document]
 
 
@@ -119,10 +123,14 @@ def validate_document(data: object) -> ParsedDocument:
 
         if end is not None:
             if start is None:
-                raise ValueError(f"{block_id}: page_end가 있으면 page_start도 필요합니다.")
+                raise ValueError(
+                    f"{block_id}: page_end가 있으면 page_start도 필요합니다."
+                )
 
             if end < start:
-                raise ValueError(f"{block_id}: page_end는 page_start보다 작을 수 없습니다.")
+                raise ValueError(
+                    f"{block_id}: page_end는 page_start보다 작을 수 없습니다."
+                )
 
         if block["type"] == "image":
             _validate_image_block(document["document_id"], block)
