@@ -26,8 +26,9 @@ def read_records(data):
         i += size
 
 
-def decode_text(payload):
-    """문단 글자 기록을 글자로 바꾼다. 표·그림 위치 표시 같은 제어 문자는 건너뛴다."""
+def decode_text(payload, equation_mark=""):
+    """문단 글자 기록을 글자로 바꾼다. 표·그림 위치 표시 같은 제어 문자는 건너뛴다.
+    equation_mark를 주면 수식이 있던 자리에 그 글자를 남긴다."""
     out = bytearray()
     i = 0
     while i + 2 <= len(payload):
@@ -46,6 +47,8 @@ def decode_text(payload):
         else:                                   # 16바이트짜리 제어 문자 (탭, 표·그림 위치 등)
             if code == 9:
                 out += "\t".encode("utf-16le")
+            elif payload[i + 2:i + 6] == b"deqe":                    # 수식 "eqed" (거꾸로 저장됨)
+                out += equation_mark.encode("utf-16le")
             i += 16
     return out.decode("utf-16le", errors="ignore").strip()
 
@@ -224,9 +227,12 @@ def blocks_to_text(blocks, table_as="markdown"):
 import re
 from pathlib import Path
 
+from .equation import equation_text
+
 TAG_BIN_DATA = 18        # DocInfo: 그림 파일 목록
 TAG_BORDER_FILL = 20     # DocInfo: 테두리·배경 정의
 TAG_PICTURE = 85         # 본문: 그림 개체 (어떤 그림 파일을 쓰는지)
+TAG_EQUATION = 88        # 본문: 수식 개체 (한글 수식 편집기로 쓴 식)
 
 
 def read_docinfo(f, compressed):
@@ -290,6 +296,25 @@ def save_images(f, bins, compressed, image_dir, prefix):
     return saved
 
 
+def equation_script(payload):
+    """수식 기록에서 식을 꺼낸다: 속성 4바이트 + 글자 수 2바이트 + 식(UTF-16)."""
+    n = struct.unpack_from("<H", payload, 4)[0]
+    return payload[6:6 + 2 * n].decode("utf-16le", "ignore")
+
+
+def fill_equations(blocks, equations):
+    """글에 남겨 둔 수식 자리(\\x01번호\\x02)를 읽을 수 있는 식으로 바꾼다."""
+    def fill(text):
+        return re.sub(r"\x01(\d+)\x02", lambda m: equations.get(int(m.group(1)), ""), text)
+    for b in blocks:
+        if b["type"] == "text":
+            b["text"] = fill(b["text"])
+        elif b["type"] == "table":
+            b["caption"] = fill(b["caption"])
+            for c in b["cells"]:
+                c["text"] = fill(c["text"])
+
+
 class RichTable:
     """표 하나 (서식 보존판). 칸마다 위치·합침·글자에 더해 배경색과 테두리를 보관하고,
     표 안의 표는 칸에 섞지 않고 children으로 따로 둔다."""
@@ -326,7 +351,8 @@ def number_tables(table, tid, parent, out):
 def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
     """[olefile 추출] hwp를 서식 정보까지 담은 블록 목록으로 읽는다 (공통 블록 형식: common_rules.py 참고).
 
-    읽는 것: 본문 글, 표(칸 위치·합침·배경색·테두리·캡션), 표 안의 표(따로), 그림 자리(+파일 저장).
+    읽는 것: 본문 글, 수식(글로 바꿔 원래 자리에), 표(칸 위치·합침·높이·배경색·테두리·캡션), 표 안의 표(따로),
+            그림 자리(+파일 저장).
     버리는 것: 머리말·꼬리말 (쪽마다 반복되는 장식).
     """
     f = olefile.OleFileIO(str(path))
@@ -342,6 +368,19 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
         return fills[bf_id - 1] if 0 < bf_id <= len(fills) else {"bg": None, "borders": None}
 
     blocks, top_tables = [], 0
+    equations, waiting = {}, {}                             # 수식 번호 → 식, 문단 깊이 → 아직 식을 못 만난 수식 번호들
+
+    def para_text(payload, level):
+        """문단 글자. 수식 자리는 \\x01번호\\x02로 남긴다 (본문 글자에는 제어 문자가 없어 겹치지 않는다).
+        식 자체는 문단 글자 뒤에, 같은 깊이의 컨트롤로 순서대로 따로 나온다."""
+        waiting[level] = []
+
+        def number(_):
+            equations[len(equations)] = ""
+            waiting[level].append(len(equations) - 1)
+            return f"\x01{len(equations) - 1}\x02"
+        return re.sub("\x01", number, decode_text(payload, "\x01"))
+
     used = set()                                            # 본문(표 안 포함)에서 실제로 쓴 그림 번호
     sections = sorted((d for d in f.listdir() if d[0] == "BodyText"), key=lambda d: int(d[1][7:]))
     for sec in sections:
@@ -372,6 +411,9 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
                     skip = type("Skip", (), {})()
                     skip.level = level
                     stack.append(skip)
+            elif tag == TAG_EQUATION:
+                if waiting.get(level - 1):
+                    equations[waiting[level - 1].pop(0)] = equation_text(equation_script(payload))
             elif tag == TAG_PICTURE and len(payload) >= 73:
                 bid = struct.unpack_from("<H", payload, 71)[0]
                 used.add(bid)
@@ -388,15 +430,15 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
                     if top.rows == 0:
                         top.in_caption = True
                         continue
-                    col, row, colspan, rowspan = struct.unpack_from("<HHHH", payload, 8)
+                    col, row, colspan, rowspan, _, height = struct.unpack_from("<HHHHII", payload, 8)
                     bf = struct.unpack_from("<H", payload, 32)[0] if len(payload) >= 34 else 0
                     fill = fill_of(bf)
                     top.cells.append({"row": row, "col": col, "rowspan": rowspan, "colspan": colspan,
-                                      "bg": fill["bg"], "borders": fill["borders"], "parts": []})
+                                      "height": height, "bg": fill["bg"], "borders": fill["borders"], "parts": []})
                 elif tag == TAG_PARA_TEXT:
-                    top.add_text(decode_text(payload))
+                    top.add_text(para_text(payload, level))
             elif tag == TAG_PARA_TEXT:
-                text = decode_text(payload)
+                text = para_text(payload, level)
                 if text:
                     blocks.append({"type": "text", "text": text})
 
@@ -406,6 +448,7 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
                 top_tables += 1
                 number_tables(done, str(top_tables), None, blocks)
     f.close()
+    fill_equations(blocks, equations)
     # 본문에서 쓰지 않은 그림 파일은 지운다 (머리말·꼬리말 그림 등). 본문에 자리 표시가 없어 아무도 가리키지
     # 않는 파일이고, 쪽마다 반복되는 로고처럼 같은 그림이 여러 번 등록된 경우가 많다 (예: 94개 중 F001).
     for bid, fname in saved.items():
