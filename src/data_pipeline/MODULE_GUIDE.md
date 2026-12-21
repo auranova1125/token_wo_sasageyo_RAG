@@ -36,7 +36,7 @@ main.py: prepare_data()
 상대 입력 경로는 프로젝트 루트를 기준으로 해석한다.
 
 ```yaml
-input_path: data/examples/parsed_document_example.json
+input_path: data/examples/sample-rfp-001.json
 
 chunking:
   chunk_size: 1500

@@ -1,4 +1,4 @@
-input_path: data/examples/parsed_document_example.json
+input_path: data/examples/sample-rfp-001.json
 
 chunking:
   chunk_size: 1500
