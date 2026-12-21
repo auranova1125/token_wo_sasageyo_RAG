@@ -9,7 +9,8 @@
 - 그림: {"type": "image", "name": str, "file": str | None}
 - 표:   {"type": "table", "id": "12" | "12-1", "parent": None | "12", "rows": int, "cols": int,
          "caption": str, "cells": [칸, ...]}
-  칸:   {"row", "col", "rowspan", "colspan", "text", "bg": "#RRGGBB" | None, "borders": [왼, 오, 위, 아래] (보이면 True)}
+  칸:   {"row", "col", "rowspan", "colspan", "text", "bg": "#RRGGBB" | None, "borders": [왼, 오, 위, 아래] (보이면 True),
+         "height": 칸 높이 (olefile만, merge_thin_rows가 쓰고 지움)}
 처리 뒤에는 블록마다 "part"(cover/toc/body)와 "heading_path"가 붙고, 표에는 "kind"가 붙는다.
 """
 import json
@@ -47,6 +48,56 @@ def drop_empty_grid_lines(table):
     removed = (table["rows"] - len(rows)) + (table["cols"] - len(cols))
     table["rows"], table["cols"] = len(rows), len(cols)
     return removed
+
+
+# ─── ⓪-1 보이지 않는 얇은 줄 합치기 (2026-12-21) ─────────────────────────────
+THIN_ROW = 500      # 한글 단위(1/7200인치). 약 1.8mm = 5pt로, 글자 한 줄도 들어가지 않는 높이
+
+
+def merge_thin_rows(table):
+    """옆 칸끼리 가로선이 조금 어긋나서 생긴 가짜 줄을 없앤다. 돌려주는 값: 없앤 줄 수
+
+    왜: 쪽을 넘는 표 등에서 옆 칸의 경계선이 0.004mm~1.7mm 어긋나 있으면, 한글 파일에는 그 틈이 별도의 줄로 저장된다.
+        틈에는 위 항목 칸과 아래 항목 칸이 함께 걸치므로, 합친 칸을 줄마다 반복하면(to_grid) 두 항목이 섞인
+        "8 | 품질 | … | COR-000(9번의 ID) | 11" 같은 줄이 생긴다 (F034 요구사항 총괄표).
+    1. 줄의 위치: 칸 높이를 위에서부터 더한다. 같은 선에서 끝나는 칸들의 값이 다르면 가장 큰 값을 쓴다
+       (줄 높이는 가장 높은 칸에 맞춰지고, 저장된 높이가 실제보다 작은 칸이 많다).
+    2. 가짜 줄: 그 줄에만 있는 칸이 하나도 없고, 높이가 THIN_ROW보다 작은 줄. 위·아래 선을 하나로 합친다.
+    3. 합치지 않는 경우: 높이를 알 수 없는 줄, 이어진 얇은 줄의 합이 THIN_ROW 이상(계단 모양 그림), 합치면 사라지는 칸이 있을 때.
+    칸 높이("height")는 olefile만 준다. 없으면 아무것도 하지 않는다. 다 쓴 높이는 출력에 남지 않게 지운다."""
+    n, cells = table["rows"], table["cells"]
+    heights = [c.pop("height", None) for c in cells]
+    if not any(heights):
+        return 0
+    ends = {}
+    for c, h in zip(cells, heights):
+        if h and c["row"] + c["rowspan"] <= n:
+            ends.setdefault(c["row"] + c["rowspan"], []).append((c["row"], h))
+    y = [0] * (n + 1)
+    for e in range(1, n + 1):
+        y[e] = max([y[e - 1]] + [y[start] + h for start, h in ends.get(e, [])])
+    known = {0, *ends}
+    own = {c["row"] for c in cells if c["rowspan"] == 1}
+    thin = [r for r in range(n) if r not in own and {r, r + 1} <= known and y[r + 1] - y[r] < THIN_ROW]
+    groups = []
+    for r in thin:
+        if groups and groups[-1][-1] == r - 1:
+            groups[-1].append(r)
+        else:
+            groups.append([r])
+    drop = set()
+    for g in groups:
+        top, bottom = g[0], g[-1] + 1
+        if y[bottom] - y[top] < THIN_ROW and not any(top <= c["row"] and c["row"] + c["rowspan"] <= bottom for c in cells):
+            drop.update(g)
+    if not drop:
+        return 0
+    line = [e - sum(r < e for r in drop) for e in range(n + 1)]          # 예전 선 번호 → 새 선 번호
+    for c in cells:
+        start, end = line[c["row"]], line[min(c["row"] + c["rowspan"], n)]
+        c["row"], c["rowspan"] = start, end - start
+    table["rows"] = n - len(drop)
+    return len(drop)
 
 
 # ─── ① 합친 칸: 모든 줄에 반복 ─────────────────────────────────────────────
@@ -727,16 +778,17 @@ def dedup_images(blocks, image_dir):
 
 def finalize(blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=None):
     """두 도구가 만든 블록 목록에 공통 정리를 순서대로 적용하고 결과를 저장한다.
-    쓸모없는 행·열 지우기 → 표 종류 구분 → 꾸미기용 표는 글로 → 표지·목차 분리 → (도구별) 제목 판단 → 제목 경로
+    보이지 않는 얇은 줄 합치기 → 쓸모없는 행·열 지우기 → 표 종류 구분 → 꾸미기용 표는 글로 → 표지·목차 분리 → (도구별) 제목 판단 → 제목 경로
     → 중복 그림 지우기 → 마크다운.
     heading_fn: 블록 목록을 받아 제목에 "heading_level"을 붙이는 함수. 지금은 두 도구 모두 toc_headings(목차 + 번호 모양 규칙)를 넘긴다
                 (2026-12-18. 넘기지 않으면 도구가 붙여 온 제목을 그대로 씀).
     image_dir: 이 문서의 그림 파일이 저장된 폴더 (olefile: out/images, kordoc: out/raw/images/{doc_id}).
                주면 내용이 같은 그림 파일을 하나만 남긴다 (dedup_images)."""
-    kinds, dropped = {}, 0
+    kinds, dropped, thin = {}, 0, 0
     for i, b in enumerate(blocks):
         if b["type"] == "table":
             if b["cells"]:
+                thin += merge_thin_rows(b)
                 dropped += drop_empty_grid_lines(b)
             b["kind"], b["kind_info"] = classify_table(b)
             kinds[b["kind"]] = kinds.get(b["kind"], 0) + 1
@@ -751,7 +803,7 @@ def finalize(blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=N
     dup = dedup_images(blocks, image_dir)
     diagram_dir = Path(out_dir) / "diagrams" if out_dir else None
     md = render_markdown(blocks, diagram_dir, doc_id)
-    summary = {"table_kinds": kinds, "dropped_grid_lines": dropped, **parts, **dup,
+    summary = {"table_kinds": kinds, "dropped_grid_lines": dropped, "merged_thin_rows": thin, **parts, **dup,
                "headings": sum(1 for b in blocks if b["type"] == "text" and b.get("heading_level") and b["part"] == "body"),
                "images": md.count("[그림:"),                   # 본문·표 칸 안의 그림 자리 모두
                "nested_tables": sum(1 for b in blocks if b["type"] == "table" and b.get("parent"))}
