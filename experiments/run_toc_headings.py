@@ -33,8 +33,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "experiments"))
 import check_pipeline_spec as cps
 
-from common_rules import add_heading_path, parse_toc, toc_headings, toc_same
-from olefile_extract import detect_headings
+from parsing.common_rules import add_heading_path, parse_toc, toc_headings, toc_same
+from parsing.olefile_extract import detect_headings
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "toc_headings"

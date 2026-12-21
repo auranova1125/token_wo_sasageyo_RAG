@@ -20,9 +20,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from olefile_extract import detect_headings, extract_hwp_rich  # noqa: E402
-from kordoc_extract import extract_kordoc  # noqa: E402
-from common_rules import finalize, toc_headings  # noqa: E402
+from parsing.olefile_extract import detect_headings, extract_hwp_rich  # noqa: E402
+from parsing.kordoc_extract import extract_kordoc  # noqa: E402
+from parsing.common_rules import finalize, toc_headings  # noqa: E402
 
 
 def heading_fn(blocks):

@@ -30,7 +30,7 @@
 | 용어 | 뜻 |
 |---|---|
 | **파싱(추출)** | hwp 파일 안의 글·표를 컴퓨터가 다룰 수 있는 글(마크다운)로 꺼내는 일 |
-| **olefile** | hwp 파일을 직접 열어 읽는 파이썬 라이브러리. 그 위에 우리 팀이 추출 코드를 직접 짰다 (`src/olefile_extract.py`) |
+| **olefile** | hwp 파일을 직접 열어 읽는 파이썬 라이브러리. 그 위에 우리 팀이 추출 코드를 직접 짰다 (`src/parsing/olefile_extract.py`) |
 | **kordoc** | hwp를 마크다운·JSON으로 바꿔 주는 외부 프로그램 (Node.js로 실행). 실험 버전 4.25.92 |
 | **HWPX** | 한글 문서의 새 형식 (XML 묶음). kordoc은 hwp를 HWPX로도 바꿀 수 있고, 여기에 칸 색 정보가 남아 있다 |
 | **마크다운** | `#` 제목, `\| 표 \|` 같은 간단한 기호로 서식을 나타내는 글. RAG에 넣을 최종 결과물 |
@@ -94,7 +94,7 @@
 > 💡 **읽는 법**: "요청한 것"은 실험 계획(노트북 3절)에 적은 내용이고, "실제 결과"는 코드에 들어간 내용이다.
 > ✅ 구현 / ⚠️ 일부·대체 / ❌ 불가 / ⏸️ 하지 않기로 함 / ⏳ 아직
 
-### 3-1. 두 도구 공통 기능 (`src/common_rules.py`, 두 도구가 같은 코드를 씀)
+### 3-1. 두 도구 공통 기능 (`src/parsing/common_rules.py`, 두 도구가 같은 코드를 씀)
 
 두 도구가 각자 표·글을 읽어 온 뒤, **정리 단계는 같은 코드**로 처리한다. 그래야 도구 자체의 차이만 비교할 수 있다.
 
@@ -110,7 +110,7 @@
 | 제목 경로 | 블록마다 "이 내용이 어느 제목 아래 있는지"(예: `Ⅲ. 제안요청 > 2. 기능 요구사항`)를 붙인다. 쪽 번호를 대신하려는 것 | ✅ |
 | LLM이 표·도식을 잘 이해하는지 점검 | 아직 하지 않음 (도식 구조 파일을 넘길 때 vs 글자만 넘길 때 비교 예정) | ⏳ |
 
-### 3-2. olefile에만 추가한 기능 (`src/olefile_extract.py`)
+### 3-2. olefile에만 추가한 기능 (`src/parsing/olefile_extract.py`)
 
 olefile은 hwp 파일 안의 기록을 직접 읽는 방식이라, 서식 정보를 최대한 살리는 것을 목표로 했다.
 
@@ -126,7 +126,7 @@ olefile은 hwp 파일 안의 기록을 직접 읽는 방식이라, 서식 정보
 | 첨부 이미지·스캔본 따로 빼기 | 그림 파일을 따로 저장하고 본문 자리에 `[그림: 파일명]`을 남긴다. 그림 속 글자 읽기(OCR)는 하지 않음 | ✅ |
 | 일반표와 도식 구분 | 공통 규칙 사용 | ✅ |
 
-### 3-3. kordoc에만 추가한 기능 (`src/kordoc_extract.py`)
+### 3-3. kordoc에만 추가한 기능 (`src/parsing/kordoc_extract.py`)
 
 kordoc은 외부 프로그램이라 코드를 고칠 수 없다. 대신 **결과를 받은 뒤 보완하는 코드**를 짰고, 그 과정에서 생긴 문제를 기록했다 (이 기록 자체가 비교 근거).
 
@@ -144,7 +144,7 @@ kordoc의 JSON 출력에는 칸 색이 없어서, 같은 문서를 HWPX로 한 �
 |---|---|---|
 | 표 정보 최대한 얻기 | JSON 출력에서 표의 합친 칸·표 안의 표·쪽 번호를 받는다. 옵션: `--keep-layout-tables`(꾸미기 표도 받음), `--keep-empty-cols`(오른쪽 빈 열 살림), `--image-refs`(그림 위치) | ✅ |
 | 막대 색 구분 (HWPX 변환 이용) | HWPX의 칸 색을 kordoc 표에 붙여 공통 막대 규칙에 넘긴다 | ✅ |
-| 추가로 짠 코드 줄 수 | `src/kordoc_extract.py` **198줄** (공통 규칙 파일은 olefile과 같이 씀) | 기록함 |
+| 추가로 짠 코드 줄 수 | `src/parsing/kordoc_extract.py` **198줄** (공통 규칙 파일은 olefile과 같이 씀) | 기록함 |
 | 걸린 작업 시간 | 따로 재지 않음 | 기록 없음 |
 | 변환 횟수와 늘어난 시간 | 2번 (JSON + HWPX). 시간은 아래 4절 측정 결과 참고 | 기록함 |
 | 표 짝짓기 실패 | D01에서 238개 중 **141개 표의 크기가 HWPX와 달랐다** (kordoc이 쓸모없는 행·열을 지워서 내보내기 때문). 칸이 시작되는 행·열로 다시 맞춰 **140개 성공, 1개 실패** (그 표는 색 없이 처리). D02는 1개 다시 맞춤, kordoc이 표 1개를 내보내지 않음 (155개 중 154개) | 기록함 |
@@ -304,9 +304,9 @@ hwp 94개(중복 제외 전체)를 도구마다 3번씩 돌렸다.
 
 | 파일 | 내용 | GitHub |
 |---|---|---|
-| `src/olefile_extract.py` | olefile 추출 코드 | 올림 |
-| `src/kordoc_extract.py` | kordoc 실행 + HWPX 색 짝짓기 | 올림 |
-| `src/common_rules.py` | 두 도구 공통 정리 규칙 | 올림 |
+| `src/parsing/olefile_extract.py` | olefile 추출 코드 | 올림 |
+| `src/parsing/kordoc_extract.py` | kordoc 실행 + HWPX 색 짝짓기 | 올림 |
+| `src/parsing/common_rules.py` | 두 도구 공통 정리 규칙 | 올림 |
 | `experiments/run_parser_benchmark.py` | 실험 문서 10개를 두 도구로 추출 | 올림 |
 | `experiments/measure_parser_benchmark.py` | 채점, 속도·메모리·토큰 측정, 94개 실행 | 올림 |
 | `data/processed/benchmark/answer_key.csv` | 정답지 (채점 결과 포함) | ❌ 안 올림 (RFP 내용) |
