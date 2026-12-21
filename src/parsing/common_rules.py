@@ -742,7 +742,7 @@ def finalize(blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=N
             kinds[b["kind"]] = kinds.get(b["kind"], 0) + 1
             if b["kind"] == "layout":             # 제목 상자 등: 글 블록으로 바꿔 제목 판단 대상에 넣는다
                 blocks[i] = {"type": "text", "text": block_text(b).strip(), "from_table": b["id"],
-                             **({"page": b["page"]} if "page" in b else {})}
+                             **{k: b[k] for k in ("page", "page_end") if k in b}}
     blocks[:] = [b for b in blocks if b["type"] != "text" or b["text"].strip()]
     parts = split_cover_toc(blocks)
     if heading_fn:
