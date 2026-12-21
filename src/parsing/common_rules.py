@@ -530,6 +530,100 @@ def toc_match(entry_core, block_core):
     return len(short) >= 4 and long_.startswith(short) and len(short) / len(long_) >= 0.6
 
 
+# ─── ⑤-3 별지·붙임·별첨 제목 (2026-12-21) ──────────────────────────────────
+# "[별지 제1호 서식]", "【붙임 2】", "〔별첨 1〕 보안특약"처럼 괄호 + 종류 + 번호로 시작하는 줄. group(1)=표시, (2)=종류, (3)=번호, (4)=뒤 글
+ATTACHMENT = re.compile(r"^\s*(?:별지\s*서식|붙\s*임)?\s*([\[【〔<]\s*(별\s*지|붙\s*임|별\s*첨)\s*(?:서식|양식)?\s*(?:제\s*)?"
+                        r"(\d+(?:\s*-\s*\d+)?)\s*호?\s*(?:서식|양식)?\s*(?:\(계속\))?\s*[\]】〕>])\s*(.*)$")
+NOT_TITLE_END = re.compile(r"(에|을|를|따름|참조|참고|준용)\s*$|\.{3,}|다\s*\.\s*$")     # "[붙임 1] 조항에 따름", 쪽 번호가 붙은 목차 줄
+BLANK_DATE = re.compile(r"^\s*20\d{0,2}\s*\.?\s*년\s*\d{0,2}\s*월")                   # 서식의 날짜 칸 "20   년   월   일"은 번호 제목이 아님
+CHAPTER_OF_ATTACHMENTS = re.compile(r"별\s*지|붙\s*임|별\s*첨|첨\s*부|서\s*식")
+
+
+def attachment_match(text):
+    """글이 별지·붙임·별첨 제목 줄이면 정규식 결과를, 아니면 None을 돌려준다 (한 줄, 60자 이하, 문장 아님)."""
+    text = text.strip()
+    if "\n" in text or len(text) > 60 or NOT_TITLE_END.search(text) or SENTENCE_END_TOC.search(text):
+        return None
+    return ATTACHMENT.match(text)
+
+
+def attachment_label(m):
+    """별지 표시를 (종류, 번호)로. 괄호 모양과 "제·호·서식" 차이는 없앤다: 【별지 1】 = [별지 제1호 서식] = ("별지", "1")"""
+    return compact(m.group(2)), compact(m.group(3))
+
+
+def attachment_name(block):
+    """표시만 있는 별지 줄 다음 블록에서 서식 이름을 찾는다. 짧은 글이거나, 표의 첫 줄 절반 이상을 차지한 칸의 첫 줄."""
+    if block["type"] == "text":
+        name = block["text"].strip()
+    elif block["type"] == "table" and block["cells"]:
+        first = min(block["cells"], key=lambda c: (c["row"], c["col"]))
+        if first["colspan"] * 2 <= block["cols"] or block["rows"] < 2:
+            return ""
+        name = (cell_text(first).strip().splitlines() or [""])[0]
+    else:
+        return ""
+    name = re.sub(r"\s+", " ", re.sub(r"^※\s*", "", name)) if "\n" not in name else ""
+    ok = 2 <= len(name) <= 40 and re.match(r"[가-힣A-Za-z0-9(「]", name) and not NOT_TITLE_END.search(name) \
+        and not SENTENCE_END_TOC.search(name) and not ATTACHMENT.match(name)
+    return name if ok else ""
+
+
+def attachment_headings(blocks):
+    """별지·붙임·별첨 줄을 제목으로 정한다. toc_headings가 목차 제목을 정한 뒤에 부른다. 돌려주는 값: 새로 정한 제목 수
+
+    왜: 번호 규칙은 "1.", "가." 같은 모양만 알아서 "[별지 제1호 서식]"을 지나쳤고, 별지 내용이 모두 앞 절에 속한 것으로
+        기록됐다 (F034는 별지 158블록이 전부 "제4장 작업중지… > 라. 사전승인…" 아래로 들어감).
+    1. 목록은 뺀다: 별지 줄이 연달아 붙어 있고 같은 번호가 뒤에 또 나오면, 앞의 것은 "붙임 목록"이고 뒤의 것이 진짜다.
+    2. 제목 글자: 표시만 있는 줄이면 바로 다음의 서식 이름을 붙인다 → "[별지 제8호 서식] 제안요구사항 수용 조견표"
+    3. 단계는 위에서부터 처음 맞는 것:
+       ① 같은 종류(별지끼리, 붙임끼리)가 목차에 있으면 그 단계
+       ② 지금 장이 "10 별지서식 및 붙임"처럼 별지를 모은 장이거나, 뒤에 다른 장이 더 있으면 그 장 아래(2단계)
+       ③ 본문이 다 끝나고 별지만 이어지면 마지막 장의 내용이 아니므로 1단계
+       ②·③에서 같은 장 안에 "붙임 1 → 별지 1~11 → 붙임 2"처럼 다른 종류 사이에 끼어 있으면 앞의 것에 딸린 서식이므로 한 단계 더 아래.
+    목차로 이미 제목이 된 줄은 그대로 둔다."""
+    found = {i: m for i, b in enumerate(blocks) if b["type"] == "text" and b.get("part") == "body"
+             and (m := attachment_match(b["text"]))}
+    label = {i: attachment_label(m) for i, m in found.items()}
+    found = {i: m for i, m in found.items()
+             if not ((i - 1 in label or i + 1 in label) and any(label[k] == label[i] for k in label if k > i))}
+    toc = [(i, b["heading_level"], b.get("heading_text") or b["text"]) for i, b in enumerate(blocks)
+           if b.get("heading_from") == "toc"]
+    chapters = [(i, t) for i, lv, t in toc if lv == 1 and not ATTACHMENT.match(t)]
+    toc_level = {}                                                        # 종류 → 목차에서의 단계
+    for _, lv, t in toc:
+        if m := ATTACHMENT.match(t):
+            toc_level.setdefault(attachment_label(m)[0], lv)
+    order = [(i, label[i][0]) for i in found]
+    n = 0
+    for i, m in found.items():
+        b = blocks[i]
+        if b.get("heading_from") == "toc":
+            continue
+        nxt = blocks[i + 1] if i + 1 < len(blocks) else {"type": ""}
+        same = ATTACHMENT.match(nxt.get("heading_text") or "") if nxt.get("heading_from") == "toc" else None
+        text = re.sub(r"\s+", " ", b["text"].strip())
+        if same and attachment_label(same) == label[i]:
+            text = nxt["heading_text"]                                    # 다음 줄이 목차로 찾은 같은 별지의 이름
+        elif not m.group(4) and i + 1 not in found and (name := attachment_name(nxt)):
+            text += " " + name
+        kind = label[i][0]
+        if kind in toc_level:
+            level = toc_level[kind]
+        else:
+            now = next((t for k, t in reversed(chapters) if k < i), None)
+            level = 2 if now is not None and (CHAPTER_OF_ATTACHMENTS.search(now) or any(k > i for k, _ in chapters)) else 1
+            start = max((k for k, _ in chapters if k < i), default=-1)     # 같은 장 안의 별지끼리만 비교
+            end = min((k for k, _ in chapters if k > i), default=len(blocks))
+            here = [(k, t) for k, t in order if start < k < end]
+            first = next(k for k, t in here if t == kind)
+            if {t for k, t in here if k < first} & {t for k, t in here if k > i and t != kind}:
+                level += 1
+        b["heading_level"], b["heading_text"], b["heading_from"] = level, text, "attachment"
+        n += 1
+    return n
+
+
 def toc_headings(blocks, rule_fn=None, extra_depth=2):
     """[제목 계층, 목차 사용] 목차 항목을 본문에서 차례로 찾아 제목으로 정하고, 목차에 없는 더 작은 제목은
     번호 모양 규칙(rule_fn, 예: olefile_extract.detect_headings)으로 그 아래 단계에 둔다.
@@ -539,7 +633,8 @@ def toc_headings(blocks, rule_fn=None, extra_depth=2):
        단계는 목차의 단계, 제목 글자(heading_text)는 목차의 글자.
     3. 목차로 못 정한 글 중 rule_fn이 제목으로 본 것은 바로 위 목차 제목 단계 + (그 아래에서 번호 모양이 처음 나온 순서)로,
        extra_depth 단계까지만.
-    목차가 없거나 읽히지 않으면 rule_fn만 쓴다 (지금과 같음).
+    4. 별지·붙임·별첨 줄은 attachment_headings로 제목이 된다 (3번보다 먼저. 별지 안의 번호 제목은 별지 아래 단계).
+    목차가 없거나 읽히지 않으면 rule_fn과 별지 제목만 쓴다.
     돌려주는 값: 기록용 {"toc_entries", "toc_found", "toc_missing"(못 찾은 목차 제목), "rule_headings"}"""
     for b in blocks:
         b.pop("heading_level", None)
@@ -551,7 +646,8 @@ def toc_headings(blocks, rule_fn=None, extra_depth=2):
     if not entries:
         for i, lv in rule_level.items():
             blocks[i]["heading_level"], blocks[i]["heading_from"] = lv, "rule"
-        return {"toc_entries": 0, "toc_found": 0, "toc_missing": [], "rule_headings": len(rule_level), **rule_info}
+        return {"toc_entries": 0, "toc_found": 0, "toc_missing": [], "rule_headings": len(rule_level),
+                "attachment_headings": attachment_headings(blocks), **rule_info}
     cand = [(i, b["text"].replace("\n", " ").strip()) for i, b in enumerate(blocks)
             if b["type"] == "text" and b.get("part") == "body" and len(compact(b["text"])) <= 80
             and not SENTENCE_END_TOC.search(b["text"].strip())]
@@ -605,16 +701,18 @@ def toc_headings(blocks, rule_fn=None, extra_depth=2):
             text = f"{mark} {text}"
         blocks[i]["heading_level"], blocks[i]["heading_text"], blocks[i]["heading_from"] = e["level"], text, "toc"
         found += 1
-    # 목차로 못 정한 규칙 제목: 바로 위 목차 제목을 기준으로 단계를 매긴다.
+    n_attach = attachment_headings(blocks)
+    # 목차로 못 정한 규칙 제목: 바로 위 목차 제목(또는 별지 제목)을 기준으로 단계를 매긴다.
     #  그 목차 제목 아래에서 처음 나온 번호 모양 = 목차 제목 단계 + 1, 그다음 모양 = + 2 (extra_depth개까지, 나머지는 버림).
     #  새 목차 제목이 나오면 모양 순서를 다시 센다. 문서 전체에서 1번만 나온 모양은 쓰지 않는다 (우연히 번호로 시작한 글).
-    rest = {i: toc_shape(blocks[i]["text"].strip())[0] for i in rule_level if blocks[i].get("heading_from") != "toc"}
+    rest = {i: toc_shape(blocks[i]["text"].strip())[0] for i in rule_level
+            if not blocks[i].get("heading_from") and not BLANK_DATE.match(blocks[i]["text"])}
     count = {}
     for sh in rest.values():
         count[sh] = count.get(sh, 0) + 1
     parent, seen, n_rule = 0, [], 0
     for i, b in enumerate(blocks):
-        if b.get("heading_from") == "toc":
+        if b.get("heading_from") in ("toc", "attachment"):
             parent, seen = b["heading_level"], []
         elif i in rest and count[rest[i]] >= 2:
             sh = rest[i]
@@ -624,7 +722,7 @@ def toc_headings(blocks, rule_fn=None, extra_depth=2):
                 b["heading_level"], b["heading_from"] = parent + seen.index(sh) + 1, "rule"
                 n_rule += 1
     return {"toc_entries": len(entries), "toc_found": found, "toc_missing": missing, "rule_headings": n_rule,
-            "toc_list_skipped": len(banned), **rule_info}
+            "attachment_headings": n_attach, "toc_list_skipped": len(banned), **rule_info}
 
 
 NUM_PREFIX = re.compile(r"^\s*(\d{1,2}(?:\.\d{1,2})*)")
