@@ -28,7 +28,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from common_rules import IMG_MARK, block_text, cell_text  # noqa: E402
+from parsing.common_rules import IMG_MARK, block_text, cell_text  # noqa: E402
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 EXTRACT = BENCH / "extract"

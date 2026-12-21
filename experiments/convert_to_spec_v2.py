@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "experiments"))
 from check_pipeline_spec import META_COLS, attributes_of, block_markdown
 from run_toc_headings import apply, load
 
-from common_rules import parse_toc
+from parsing.common_rules import parse_toc
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "pipeline_v2"
