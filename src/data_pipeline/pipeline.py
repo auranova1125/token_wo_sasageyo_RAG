@@ -5,6 +5,7 @@ from .config import PipelineConfig
 from .document_input import load_documents
 from .embedding import embed_chunks
 from .schemas import PipelineResult
+from .storage import save_index
 
 
 def run_pipeline(config: PipelineConfig) -> PipelineResult:
@@ -28,12 +29,11 @@ def run_pipeline(config: PipelineConfig) -> PipelineResult:
     # 3. 같은 청크 행에 임베딩 입력과 벡터 추가
     chunks = embed_chunks(chunks, config.embedding)
 
-    # 4. Chroma에 검색용 청크·벡터·메타데이터 저장 — 후속 구현 의사코드
-    # 원본 블록은 document_id와 block_id로 연결한다.
-    # 의사코드: index_path = save_index(chunks, config.storage)
+    # 4. Chroma에 검색용 청크·벡터·메타데이터 저장
+    index_path = save_index(chunks, config.storage)
 
-    # 5. 처리 건수와 확인할 청크 반환
-    # 저장 연결 후 index_path도 반환 결과에 추가한다.
+    # 5. 확인할 청크와 이번 실행의 저장 경로 반환
     return PipelineResult(
         chunks=chunks,
+        index_path=index_path,
     )

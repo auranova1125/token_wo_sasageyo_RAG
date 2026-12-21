@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
 import pandas as pd
@@ -73,3 +74,4 @@ class PipelineResult:
     """파이프라인이 호출자(main.py)에 전달하는 결과."""
 
     chunks: pd.DataFrame
+    index_path: Path | None
