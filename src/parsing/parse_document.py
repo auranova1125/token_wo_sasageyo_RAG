@@ -1,4 +1,4 @@
-"""RFP 원본 파일 하나를 팀 공통 규격 JSON으로 바꾼다.
+"""RFP 원본 파일(hwp, pdf) 하나를 팀 공통 규격 JSON으로 바꾼다.
 
 실행 (프로젝트 루트에서):
     uv run python src/parsing/parse_document.py F034            # document_id로 (여러 개 가능)
@@ -19,11 +19,16 @@ if __package__ in (None, ""):                      # 파일로 직접 실행할 
 
 from parsing.common_rules import finalize, toc_headings
 from parsing.olefile_extract import detect_headings, extract_hwp_rich
+from parsing.pdf_extract import extract_pdf, pdf_headings
 from parsing.spec import load_metadata, to_spec, validate
 
 RAW = ROOT / "data" / "raw"
 CSV = ROOT / "data" / "data_list.csv"
 OUT = ROOT / "data" / "processed" / "parsed"
+
+
+def hwp_headings(blocks):
+    return toc_headings(blocks, detect_headings)
 
 
 def parse_document(path, document_id, metadata, out_dir=OUT):
@@ -32,9 +37,13 @@ def parse_document(path, document_id, metadata, out_dir=OUT):
     suffix = path.suffix.lower()
     if suffix == ".hwp":
         blocks = extract_hwp_rich(path, image_dir, document_id)
+        heading_fn = hwp_headings
+    elif suffix == ".pdf":
+        blocks = extract_pdf(path, image_dir, document_id)
+        heading_fn = pdf_headings
     else:
         raise ValueError(f"아직 지원하지 않는 형식: {suffix}")
-    finalize(blocks, document_id, heading_fn=lambda bl: toc_headings(bl, detect_headings), image_dir=image_dir)
+    finalize(blocks, document_id, heading_fn=heading_fn, image_dir=image_dir)
     return to_spec(blocks, document_id, path.relative_to(ROOT).as_posix(), metadata,
                    image_dir.relative_to(ROOT).as_posix())
 
