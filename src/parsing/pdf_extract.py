@@ -106,6 +106,24 @@ def cell_text(box, text, lines):
     return re.sub(r" *\n *", "\n", out if same else text or "").strip()
 
 
+SPACER_ROW = 8      # pt. 이보다 낮고 모든 칸이 빈 줄은 간격을 띄우는 장식이다 (글자가 들어갈 수 없는 높이)
+
+
+def drop_spacer_rows(cells, ys):
+    """장식용 빈 줄을 칸 목록에서 뺀다. 돌려주는 값: 남은 줄 수.
+    남겨 두면 빈 줄이 표마다 끼고, 첫 줄이 비어 같은 양식의 표가 다시 시작하는 곳도 알아볼 수 없다 (F007: 약 300줄)."""
+    drop = set()
+    for r in range(len(ys) - 1):
+        row = [c for c in cells if c["row"] == r]
+        if row and ys[r + 1] - ys[r] < SPACER_ROW and all(not c["text"] and c["rowspan"] == 1 for c in row):
+            drop.add(r)
+    cells[:] = [c for c in cells if c["row"] not in drop]
+    for c in cells:
+        c["rowspan"] -= sum(c["row"] <= r < c["row"] + c["rowspan"] for r in drop)
+        c["row"] -= sum(r < c["row"] for r in drop)
+    return len(ys) - 1 - len(drop)
+
+
 def convert_table(table, fills, lines):
     """PyMuPDF가 찾은 표를 공통 블록 형식으로 바꾼다. 합친 칸은 칸 테두리가 덮는 줄·열 수로 계산한다."""
     boxes = [(pymupdf.Rect(box), text) for row, texts in zip(table.rows, table.extract())
@@ -118,7 +136,8 @@ def convert_table(table, fills, lines):
         cells.append({"row": r, "col": c, "rowspan": max(1, grid_index(ys, b.y1) - r),
                       "colspan": max(1, grid_index(xs, b.x1) - c), "text": cell_text(b, text, lines),
                       "bg": fill_color(fills, b), "borders": None})
-    return {"type": "table", "id": None, "parent": None, "rows": len(ys) - 1, "cols": len(xs) - 1,
+    rows = drop_spacer_rows(cells, ys)
+    return {"type": "table", "id": None, "parent": None, "rows": rows, "cols": len(xs) - 1,
             "caption": "", "cells": cells, "has_children": False, "xs": xs, "boxes": [b for b, _ in boxes]}
 
 
@@ -183,25 +202,90 @@ def continues(prev, row, right):
 
 
 def same_table(a, b):
-    """쪽 끝의 표 a와 다음 쪽 첫머리의 표 b가 한 표인가: 열 개수와 열 너비가 같으면 이어진 표로 본다."""
-    return len(a["xs"]) == len(b["xs"]) and all(abs((x - a["xs"][0]) - (y - b["xs"][0])) <= 5
-                                                for x, y in zip(a["xs"], b["xs"]))
+    """쪽 끝의 표 a와 다음 쪽 첫머리의 표 b가 한 표인가: 양 끝이 같고, 한쪽의 세로선이 모두 다른 쪽에도 있으면 이어진 표로 본다.
+    쪽마다 보이는 줄이 달라 열 개수는 다를 수 있다 (앞쪽에는 2칸짜리 줄만, 뒤쪽에는 3칸짜리 줄이 있는 표)."""
+    few, many = sorted((a["xs"], b["xs"]), key=len)
+    if len(few) < 3 and len(few) != len(many):                   # 한 칸짜리 상자는 어느 표에나 들어맞으므로 뺀다
+        return False
+    many = [x - many[0] for x in many]
+    few = [x - few[0] for x in few]
+    return abs(few[-1] - many[-1]) <= 5 and len({grid_index(many, x) for x in few}) == len(few) \
+        and all(abs(many[grid_index(many, x)] - x) <= 5 for x in few)
+
+
+def fit_columns(table, xs):
+    """표의 열 번호를 세로선이 더 많은 xs 기준으로 다시 매긴다."""
+    move = [grid_index([x - xs[0] for x in xs], x - table["xs"][0]) for x in table["xs"]]
+    for c in table["cells"]:
+        start, end = move[c["col"]], move[c["col"] + c["colspan"]]
+        c["col"], c["colspan"] = start, end - start
+    table["xs"], table["cols"] = xs, len(xs) - 1
+
+
+def squeeze(text):
+    return re.sub(r"\s", "", text)
+
+
+def form_labels(table):
+    """첫 두 줄의 첫 칸 글자 (예: "요구사항번호", "요구사항명"). 둘 다 있고 서로 다를 때만 돌려주고, 아니면 None."""
+    first = {c["row"]: squeeze(c["text"]) for c in table["cells"] if c["col"] == 0}
+    labels = (first.get(0), first.get(1))
+    return labels if all(labels) and labels[0] != labels[1] else None
+
+
+def split_forms(table, labels):
+    """같은 양식의 표가 틈 없이 이어져 하나로 읽힌 것을 나눈다: 첫 두 줄의 이름(labels)이 다시 나오는 줄부터 새 표다."""
+    first = {c["row"]: squeeze(c["text"]) for c in table["cells"] if c["col"] == 0}
+    starts = [r for r in range(1, table["rows"]) if labels and (first.get(r), first.get(r + 1)) == labels
+              and not any(c["row"] < r < c["row"] + c["rowspan"] for c in table["cells"])]
+    out = []
+    for top, bottom in zip([0, *starts], [*starts, table["rows"]]):
+        cells = [{**c, "row": c["row"] - top} for c in table["cells"] if top <= c["row"] < bottom]
+        out.append({**table, "rows": bottom - top, "cells": cells})
+    return out
+
+
+def repeated_header(a, b):
+    """b의 첫머리가 a의 머리글을 다시 적은 것이면 그 줄 수를, 아니면 0을 돌려준다 (두 줄짜리 머리글도 본다)."""
+    n = max((c["rowspan"] for c in b["cells"] if c["row"] == 0), default=0)
+
+    def top(t):
+        return [squeeze(c["text"]) for c in sorted(t["cells"], key=lambda c: (c["row"], c["col"])) if c["row"] < n]
+    whole = all(c["row"] + c["rowspan"] <= n for c in b["cells"] if c["row"] < n)
+    return n if whole and any(top(b)) and top(a) == top(b) else 0
+
+
+def new_form(a, b):
+    """b가 a와 같은 양식의 "다음 표"인가: 첫 칸 이름이 a와 같은데, 둘째 줄 이름까지 같거나(처음부터 다시 시작) 첫 줄 내용이 다르다.
+    예: a가 "요구사항번호 | SFR-001", b가 "요구사항번호 | SFR-002" → 다른 요구사항이므로 잇지 않는다."""
+    def first(t):
+        return next((squeeze(c["text"]) for c in t["cells"] if c["row"] == c["col"] == 0), "")
+    if not first(b) or first(a) != first(b):
+        return False
+    return (form_labels(a) is not None and form_labels(a) == form_labels(b)) or not repeated_header(a, b)
 
 
 def append_table(a, b, page):
-    """표 b를 a 아래에 붙인다. 다시 나온 머리글 줄은 버리고, 쪽 때문에 잘린 합친 칸(맨 윗줄의 빈 첫 칸)은 위 칸을 늘린다."""
-    def first_row(t):
-        return [(c["col"], c["text"]) for c in t["cells"] if c["row"] == 0]
-    skip = 1 if first_row(a) == first_row(b) and all(c["rowspan"] == 1 for c in b["cells"] if c["row"] == 0) else 0
+    """표 b를 a 아래에 붙인다. 다시 나온 머리글 줄은 버리고, 쪽 때문에 잘린 칸은 위 칸을 늘려 이름이 비지 않게 한다.
+    - 잘린 칸: 이어진 첫 줄에서 왼쪽부터 빈 칸("요구사항 상세설명 | 세부내용"이 앞쪽에만 적힘)과, 여러 줄을 합친 빈 칸.
+      그 밖의 빈 칸은 원래 비어 있는 값일 수 있어 그대로 둔다.
+    - 첫 줄이 모두 비었으면 앞 줄의 아래쪽 여백만 넘어온 것이므로 버린다."""
+    skip = repeated_header(a, b)
+    first = sorted((c for c in b["cells"] if c["row"] == skip), key=lambda c: c["col"])
+    if skip < b["rows"] and all(not c["text"] and c["rowspan"] == 1 for c in first):
+        skip, first = skip + 1, []
+    grown, leading = [], True
+    for c in first:
+        leading = leading and not c["text"]
+        above = next((x for x in a["cells"] if x["col"] == c["col"] and x["colspan"] == c["colspan"]
+                      and x["row"] + x["rowspan"] == a["rows"]), None)
+        if above and not c["text"] and (leading or c["rowspan"] > 1):
+            grown.append((above, c))
+    for above, c in grown:
+        above["rowspan"] += c["rowspan"]
     shift = a["rows"] - skip
-    for c in b["cells"]:
-        if c["row"] < skip:
-            continue
-        if c["row"] == skip and c["col"] == 0 and not c["text"]:
-            above = max((x for x in a["cells"] if x["col"] == 0 and x["row"] < a["rows"]), key=lambda x: x["row"])
-            above["rowspan"] += c["rowspan"]
-            continue
-        a["cells"].append({**c, "row": c["row"] + shift})
+    cut = [c for _, c in grown]
+    a["cells"] += [{**c, "row": c["row"] + shift} for c in b["cells"] if c["row"] >= skip and not any(c is x for x in cut)]
     a["rows"] += b["rows"] - skip
     a["page_end"] = page
 
@@ -255,12 +339,20 @@ def extract_pdf(path, image_dir, doc_id):
                     blocks.append({"type": "image", "name": name, "file": name, "page": no, "page_end": no})
                     continue
                 prev = blocks[-1] if blocks else None
-                if first and prev and prev["type"] == "table" and prev["page_end"] >= no - 1 and same_table(prev, item):
+                joined = first and prev and prev["type"] == "table" and prev["page_end"] >= no - 1 and same_table(prev, item)
+                if joined:
+                    xs = max(prev["xs"], item["xs"], key=len)
+                    fit_columns(prev, xs)
+                    fit_columns(item, xs)
+                item, *rest = split_forms(item, (form_labels(prev) if joined else None) or form_labels(item))
+                rest = [{**t, "page": no, "page_end": no} for t in rest]
+                if joined and not new_form(prev, item):
                     append_table(prev, item, no)
+                    blocks += rest
                     continue
                 if prev and prev["type"] == "text" and CAPTION.match(prev["text"]) and len(prev["text"]) <= 60:
                     item["caption"] = blocks.pop()["text"].strip()
-                blocks.append({**item, "page": no, "page_end": no})
+                blocks += [{**item, "page": no, "page_end": no}, *rest]
     n = 0
     for b in blocks:
         if b["type"] == "text":
