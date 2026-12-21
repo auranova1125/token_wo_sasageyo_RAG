@@ -56,11 +56,19 @@ def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
 
 
 def load_documents(path: str | Path) -> list[ParsedDocument]:
-    """JSON 문서 한 건을 읽고 문서 목록으로 반환한다."""
-    with Path(path).open(encoding="utf-8-sig") as file:
+    """파일명과 문서 규격을 확인하고 JSON 문서 한 건을 목록으로 반환한다."""
+    document_path = Path(path)
+    with document_path.open(encoding="utf-8-sig") as file:
         data = json.load(file)
 
     document = validate_document(data)
+    expected_filename = f"{document['document_id']}.json"
+    if document_path.name != expected_filename:
+        raise ValueError(
+            "파싱 JSON 파일명은 {document_id}.json 형식이어야 합니다. "
+            f"기대 파일명: {expected_filename}, 전달된 파일명: {document_path.name}"
+        )
+
     return [document]
 
 

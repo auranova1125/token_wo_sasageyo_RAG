@@ -49,6 +49,8 @@ chunking:
 ## 입력 규격
 
 `load_documents()`는 JSON 객체 형태의 문서 한 건을 읽고 `list[ParsedDocument]`로 반환한다.
+파싱 JSON 파일명은 `{document_id}.json`이어야 한다. 파일명과 문서 ID가 일치하지 않으면 오류를 발생시킨다.
+검색 결과의 문서 ID로 원본 파싱 JSON을 찾을 수 있도록 이 규칙을 적용한다.
 
 | 형식 | 필드 |
 | --- | --- |
