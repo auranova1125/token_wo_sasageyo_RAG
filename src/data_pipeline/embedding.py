@@ -1,6 +1,8 @@
 import json
 import logging
+from importlib.metadata import version
 from math import isfinite
+from platform import python_version
 
 import pandas as pd
 import tiktoken
@@ -13,6 +15,20 @@ logger = logging.getLogger(__name__)
 MAX_INPUT_TOKENS = 8192
 MAX_REQUEST_TOKENS = 300_000
 MAX_REQUEST_INPUTS = 2048
+
+
+def _library_versions() -> str:
+    versions = {"python": python_version()}
+    for package in (
+        "pandas",
+        "numpy",
+        "langchain-text-splitters",
+        "tiktoken",
+        "openai",
+        "chromadb",
+    ):
+        versions[package] = version(package)
+    return json.dumps(versions, ensure_ascii=False, sort_keys=True)
 
 
 def build_embedding_text(chunk: pd.Series) -> str:
@@ -95,6 +111,8 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
     chunks = chunks.copy().reset_index(drop=True)
     chunks["embedding_text"] = None
     chunks["embedding"] = None
+    chunks["embedding_model"] = config.model
+    chunks["library_versions"] = _library_versions()
     if chunks.empty:
         return chunks
 

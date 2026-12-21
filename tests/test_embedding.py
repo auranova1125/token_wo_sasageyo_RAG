@@ -69,6 +69,18 @@ def test_embedding_keeps_one_row_with_exact_api_input_and_matching_vector(chunks
         "문의 안내",
     ]
     assert result["embedding"].tolist() == [[5.0, 0.5], [7.0, 0.5], [5.0, 0.5]]
+    assert result["embedding_model"].eq(CONFIG.model).all()
+    versions = json.loads(result.at[0, "library_versions"])
+    assert {
+        "python",
+        "pandas",
+        "numpy",
+        "langchain-text-splitters",
+        "tiktoken",
+        "openai",
+        "chromadb",
+    } <= versions.keys()
+    assert all(isinstance(value, str) and value for value in versions.values())
     client = api.return_value.__enter__.return_value
     sent = [
         text
@@ -114,7 +126,13 @@ def test_invalid_inputs_keep_failed_rows_without_creating_api_client(
 def test_empty_frame_keeps_schema_and_does_not_call_api(chunks, api):
     result = embedding.embed_chunks(chunks.iloc[:0], CONFIG)
     assert result.empty
-    assert result.columns.tolist() == [*chunks.columns, "embedding_text", "embedding"]
+    assert result.columns.tolist() == [
+        *chunks.columns,
+        "embedding_text",
+        "embedding",
+        "embedding_model",
+        "library_versions",
+    ]
     api.assert_not_called()
 
 

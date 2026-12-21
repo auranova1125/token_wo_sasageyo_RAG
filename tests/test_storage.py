@@ -89,6 +89,11 @@ def stored_chunks():
             "metadata": [dict(metadata) for _ in range(3)],
             "position": [{"page_start": None, "section": "본문"} for _ in range(3)],
             "attributes": [{}, {"generated_image_caption": "이미지 캡션"}, {}],
+            "parsed_document_sha256": ["a" * 64, "a" * 64, "b" * 64],
+            "chunk_size": [1500, 1500, 1500],
+            "chunk_overlap": [150, 150, 150],
+            "embedding_model": ["text-embedding-3-small"] * 3,
+            "library_versions": ['{"python": "test-runtime"}'] * 3,
         }
     )
 
@@ -129,6 +134,13 @@ def test_save_and_reload_keeps_content_caption_vectors_and_metadata(
     assert metadata["parsed_document_file"] == "doc-a.json"
     assert metadata["organization"] == "가상기관"
     assert metadata["budget"] == 100
+    assert metadata["parsed_document_sha256"] == "a" * 64
+    assert metadata["chunk_size"] == 1500
+    assert metadata["chunk_overlap"] == 150
+    assert metadata["embedding_model"] == "text-embedding-3-small"
+    assert metadata["library_versions"] == stored_chunks.at[1, "library_versions"]
+    assert collection.metadata["embedding_model"] == "text-embedding-3-small"
+    assert collection.metadata["embedding_dimensions"] == 2
     assert json.loads(metadata["metadata"]) == stored_chunks.at[1, "metadata"]
     assert json.loads(metadata["position"]) == stored_chunks.at[1, "position"]
     assert json.loads(metadata["attributes"]) == stored_chunks.at[1, "attributes"]
@@ -209,7 +221,8 @@ def test_incompatible_dimensions_leave_previous_records(stored_chunks, storage_c
     storage.save_index(stored_chunks, storage_config)
     changed = stored_chunks.iloc[:2].copy()
     changed["embedding"] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
-    assert storage.save_index(changed, storage_config) is None
+    with pytest.raises(ValueError, match="임베딩 모델·차원"):
+        storage.save_index(changed, storage_config)
     collection = get_collection(storage_config)
     assert set(collection.get()["ids"]) == {"a-text", "a-image", "b-text"}
     np.testing.assert_allclose(
@@ -251,6 +264,8 @@ def test_failed_later_write_batch_restores_previous_document(
     monkeypatch.setattr(Collection, "upsert", fail_second_batch)
     changed = stored_chunks.iloc[:2].copy()
     changed["chunk_id"] = ["a-new-0", "a-new-1"]
+    changed["parsed_document_sha256"] = "c" * 64
+    changed["library_versions"] = '{"python": "failed-runtime"}'
     assert storage.save_index(changed, storage_config) is None
     assert failed
     collection = client.get_collection(
@@ -259,3 +274,63 @@ def test_failed_later_write_batch_restores_previous_document(
     assert set(collection.get()["ids"]) == {"a-text", "a-image", "b-text"}
     assert collection.get(ids=["a-text"])["documents"] == ["원래 본문 A"]
     assert collection.get(ids=["a-image"])["documents"] == ["이미지 캡션"]
+    restored = collection.get(ids=["a-text"])["metadatas"][0]
+    assert restored["parsed_document_sha256"] == "a" * 64
+    assert json.loads(restored["library_versions"])["python"] == "test-runtime"
+
+
+def test_reproducibility_update_is_scoped_to_replaced_document(
+    stored_chunks, storage_config
+):
+    storage.save_index(stored_chunks, storage_config)
+    changed = stored_chunks.iloc[:2].copy()
+    changed["parsed_document_sha256"] = "c" * 64
+    changed["chunk_size"] = 2000
+    changed["library_versions"] = '{"python": "new-runtime"}'
+    storage.save_index(changed, storage_config)
+    collection = get_collection(storage_config)
+    a = collection.get(ids=["a-text"])["metadatas"][0]
+    b = collection.get(ids=["b-text"])["metadatas"][0]
+    assert a["parsed_document_sha256"] == "c" * 64
+    assert a["chunk_size"] == 2000
+    assert json.loads(a["library_versions"])["python"] == "new-runtime"
+    assert b["parsed_document_sha256"] == "b" * 64
+    assert b["chunk_size"] == 1500
+    assert json.loads(b["library_versions"])["python"] == "test-runtime"
+
+
+def test_model_change_is_rejected_even_when_dimensions_match(
+    stored_chunks, storage_config
+):
+    storage.save_index(stored_chunks, storage_config)
+    changed = stored_chunks.copy(deep=True)
+    changed["embedding_model"] = "text-embedding-3-large"
+    with pytest.raises(ValueError, match="임베딩 모델·차원"):
+        storage.save_index(changed, storage_config)
+    collection = get_collection(storage_config)
+    assert collection.metadata["embedding_model"] == "text-embedding-3-small"
+    assert collection.count() == 3
+
+
+def test_collection_without_model_provenance_is_not_relabelled(
+    stored_chunks, storage_config
+):
+    client = chromadb.PersistentClient(
+        path=str(storage_config.persist_directory),
+        settings=Settings(anonymized_telemetry=False),
+    )
+    collection = client.create_collection(
+        storage_config.collection_name, embedding_function=None
+    )
+    collection.upsert(
+        ids=["legacy"],
+        documents=["기존 본문"],
+        embeddings=[[1.0, 0.0]],
+        metadatas=[{"document_id": "doc-a"}],
+    )
+    with pytest.raises(ValueError, match="해당 정보가 없습니다"):
+        storage.save_index(stored_chunks, storage_config)
+    collection = get_collection(storage_config)
+    assert collection.metadata is None
+    assert collection.get()["ids"] == ["legacy"]
+    assert collection.get()["documents"] == ["기존 본문"]

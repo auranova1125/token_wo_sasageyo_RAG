@@ -102,3 +102,26 @@ def test_invalid_chunk_settings_fail(size, overlap):
         chunk_document(
             load_documents(SAMPLE)[0], chunk_size=size, chunk_overlap=overlap
         )
+
+
+def test_document_fingerprint_ignores_object_key_order_but_tracks_source_changes():
+    document = load_documents(SAMPLE)[0]
+    original = chunk_document(document, chunk_size=1500, chunk_overlap=150)
+    reordered = dict(reversed(list(document.items())))
+    reordered["metadata"] = dict(reversed(list(document["metadata"].items())))
+    same_source = chunk_document(reordered, chunk_size=1500, chunk_overlap=150)
+    assert same_source["parsed_document_sha256"].equals(
+        original["parsed_document_sha256"]
+    )
+    assert original["parsed_document_sha256"].str.fullmatch(r"[0-9a-f]{64}").all()
+    assert original["chunk_size"].eq(1500).all()
+    assert original["chunk_overlap"].eq(150).all()
+    changed = deepcopy(document)
+    changed["metadata"]["budget"] = (
+        123 if document["metadata"]["budget"] != 123 else 124
+    )
+    updated = chunk_document(changed, chunk_size=1500, chunk_overlap=150)
+    assert updated["chunk_id"].equals(original["chunk_id"])
+    assert (
+        updated["parsed_document_sha256"].ne(original["parsed_document_sha256"]).all()
+    )

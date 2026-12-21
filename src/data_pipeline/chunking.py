@@ -28,6 +28,14 @@ def chunk_document(
     )
 
     chunks: list[Chunk] = []
+    document_json = json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    document_sha256 = hashlib.sha256(document_json.encode("utf-8")).hexdigest()
 
     for block in document["blocks"]:
         # 표지·목차는 원본에 보존하되 검색용 청크에서는 제외한다.
@@ -68,6 +76,9 @@ def chunk_document(
                 "metadata": deepcopy(document["metadata"]),
                 "position": deepcopy(block.get("position", {})),
                 "attributes": deepcopy(block.get("attributes", {})),
+                "parsed_document_sha256": document_sha256,
+                "chunk_size": chunk_size,
+                "chunk_overlap": chunk_overlap,
             }
             chunks.append(chunk)
 

@@ -63,6 +63,9 @@ class Chunk(TypedDict):
     metadata: DocumentMetadata
     position: PositionInfo
     attributes: dict[str, Any]
+    parsed_document_sha256: str
+    chunk_size: int
+    chunk_overlap: int
 
 
 @dataclass

@@ -51,6 +51,11 @@ def _chroma_metadata(chunk: pd.Series) -> dict[str, str | int | float | bool | N
         "content": chunk["content"],
         "source_path": chunk["source_path"],
         "parsed_document_file": f"{chunk['document_id']}.json",
+        "parsed_document_sha256": chunk["parsed_document_sha256"],
+        "chunk_size": int(chunk["chunk_size"]),
+        "chunk_overlap": int(chunk["chunk_overlap"]),
+        "embedding_model": chunk["embedding_model"],
+        "library_versions": chunk["library_versions"],
     }
     for field in ("metadata", "position", "attributes"):
         metadata[field] = json.dumps(
@@ -81,13 +86,48 @@ def save_index(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
     if chunks.empty:
         return None
 
+    required = {
+        "parsed_document_sha256",
+        "chunk_size",
+        "chunk_overlap",
+        "embedding_model",
+        "library_versions",
+    }
+    if not required.issubset(chunks.columns):
+        raise ValueError("저장 대상에 재현 조건 컬럼이 없습니다.")
+    models = chunks["embedding_model"].unique()
+    dimensions = chunks["embedding"].map(len).unique()
+    if (
+        len(models) != 1
+        or len(dimensions) != 1
+        or not isinstance(models[0], str)
+        or not models[0].strip()
+        or dimensions[0] <= 0
+    ):
+        raise ValueError(
+            "저장 대상에는 하나의 유효한 임베딩 모델과 벡터 차원이 필요합니다."
+        )
+    index_metadata = {
+        "embedding_model": str(models[0]),
+        "embedding_dimensions": int(dimensions[0]),
+    }
+
     client = chromadb.PersistentClient(
         path=str(config.persist_directory),
         settings=Settings(anonymized_telemetry=False),
     )
     collection = client.get_or_create_collection(
-        name=config.collection_name, embedding_function=None
+        name=config.collection_name,
+        embedding_function=None,
+        metadata=index_metadata,
     )
+    if any(
+        (collection.metadata or {}).get(key) != value
+        for key, value in index_metadata.items()
+    ):
+        raise ValueError(
+            "기존 컬렉션의 임베딩 모델·차원이 일치하지 않거나 해당 정보가 없습니다."
+        )
     batch_size = client.get_max_batch_size()
     saved = False
 
