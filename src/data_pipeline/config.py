@@ -69,4 +69,5 @@ def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig
     return PipelineConfig(
         input_path=input_path,
         chunking=chunking,
+        embedding=embedding,
     )
