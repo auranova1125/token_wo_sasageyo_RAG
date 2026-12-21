@@ -1,0 +1,314 @@
+"""PDF를 공통 블록 목록(글·표·그림)으로 읽는다 (블록 형식: common_rules.py 참고).
+
+PDF에는 표·문단 정보가 없고 글자와 선의 위치만 있어서, 다음을 직접 한다.
+  머리말·꼬리말 빼기 → 선으로 표 찾기 → 줄을 문단으로 잇기 → 쪽을 넘는 표·문단 잇기
+쪽 번호(page, page_end)는 인쇄된 번호가 아니라 PDF 파일의 실제 쪽(1부터)이다.
+표지·목차 분리와 표 종류 구분은 HWP와 같이 common_rules.finalize()가 맡는다.
+"""
+import re
+from collections import Counter
+from pathlib import Path
+
+import pymupdf
+
+from .common_rules import title_key, toc_core, toc_headings
+from .olefile_extract import detect_headings
+
+
+def pdf_lines(page):
+    """한 쪽의 글자를 줄 단위로 읽는다: [{"box": Rect, "text": 글자}] (가로로 떨어진 조각은 따로 둔다)."""
+    out = []
+    for b in page.get_text("dict")["blocks"]:
+        for l in b.get("lines", []):
+            text = "".join(s["text"] for s in l["spans"])
+            if text.strip():
+                out.append({"box": pymupdf.Rect(l["bbox"]), "text": text})
+    return out
+
+
+def find_repeated(pages, tables=None, min_pages=3, band=0.12):
+    """머리말·꼬리말 찾기: 쪽 위·아래 12% 안에서 같은 글이 같은 높이에 3쪽 이상 나오면 장식으로 본다.
+    - 숫자·기호뿐인 글(5/19)은 숫자가 달라도 같은 글로 본다. "- 18 -" 모양의 쪽 번호는 한 번만 나와도 뺀다.
+    - "[붙임 1]"과 "[붙임 2]"는 다른 글이므로 빼지 않는다.
+    - 본문까지 이어지는 표 안의 글(쪽 맨 위에 온 "요구사항번호" 등)은 여러 번 나와도 빼지 않는다.
+    pages: [(줄 목록, 쪽 높이)], tables: 쪽마다 [(표 영역, 표)]. 돌려주는 값: 쪽마다 줄마다 True(장식)/False."""
+    def key(line, height, boxes):
+        y0, y1 = line["box"].y0, line["box"].y1
+        if y1 > height * band and y0 < height * (1 - band):
+            return None
+        if any(center(line["box"]) in b and b.y1 > height * band and b.y0 < height * (1 - band) for b in boxes):
+            return None
+        text = line["text"].strip()
+        if not re.search(r"[^\W\d_]", text):
+            text = re.sub(r"\d+", "#", text)
+        return ("쪽 번호", 0) if re.fullmatch(r"-\s*#\s*-", text) else (text, round(y0 / 3))
+    boxes = [[b for b, _ in t] for t in tables] if tables else [[] for _ in pages]
+    keys = [[key(l, height, bs) for l in lines] for (lines, height), bs in zip(pages, boxes)]
+    count = Counter(k for ks in keys for k in set(ks) if k)
+    return [[k is not None and (count[k] >= min_pages or k[0] == "쪽 번호") for k in ks] for ks in keys]
+
+
+def join_rows(lines):
+    """같은 높이에 있는 글 조각을 왼쪽부터 이어 한 줄로 만든다."""
+    rows = []
+    for l in sorted(lines, key=lambda l: (l["box"].y0 + l["box"].y1) / 2):
+        mid = (l["box"].y0 + l["box"].y1) / 2
+        if rows and abs(mid - rows[-1]["mid"]) < 0.4 * l["box"].height:
+            rows[-1]["parts"].append(l)
+        else:
+            rows.append({"mid": mid, "parts": [l]})
+    out = []
+    for r in rows:
+        parts = sorted(r["parts"], key=lambda l: l["box"].x0)
+        box, text = pymupdf.Rect(parts[0]["box"]), parts[0]["text"]
+        for p in parts[1:]:
+            text += (" " if p["box"].x0 - box.x1 > 2 and not text.endswith(" ") else "") + p["text"]
+            box |= p["box"]
+        out.append({"box": box, "text": text.replace("□√", "☑")})        # 네모와 체크가 따로 찍힌 것을 한 글자로
+    return out
+
+
+def grid_index(edges, value):
+    return min(range(len(edges)), key=lambda i: abs(edges[i] - value))
+
+
+def merge_edges(values, tol=3):
+    """3pt 안쪽으로 붙은 선은 같은 선으로 본다."""
+    out = []
+    for v in sorted(values):
+        if not out or v - out[-1] > tol:
+            out.append(v)
+    return out
+
+
+def fill_color(fills, box):
+    """칸 가운데를 덮는 색칠 사각형의 색 (#RRGGBB). 없으면 None."""
+    color = None
+    for rect, c in fills:                                   # 나중에 칠한 색이 위에 보인다
+        if center(box) in rect:
+            color = c
+    return color
+
+
+def center(box):
+    return (box.tl + box.br) / 2
+
+
+def cell_text(box, text, lines):
+    """칸의 글자. 칸 너비 때문에 줄이 바뀐 곳은 이어 붙이고(업/무 → 업무), 나머지 줄바꿈은 남긴다.
+    줄 단위로 모은 글자가 PyMuPDF가 읽은 칸 글자와 다르면 PyMuPDF 것을 그대로 쓴다."""
+    out, full = "", False
+    for row in join_rows([l for l in lines if center(l["box"]) in box]):
+        cut = full and re.search(r"[가-힣]$", out) and re.match(r"[가-힣]", row["text"])   # 한글 낱말 중간에서 끊긴 줄
+        out += ("" if cut or not out else "\n") + row["text"]
+        full = row["box"].x1 >= box.x1 - 14 and len(row["text"].strip()) >= 4            # 오른쪽 끝까지 찬 줄
+    same = sorted(re.sub(r"\s", "", out)) == sorted(re.sub(r"\s", "", text or ""))
+    return re.sub(r" *\n *", "\n", out if same else text or "").strip()
+
+
+def convert_table(table, fills, lines):
+    """PyMuPDF가 찾은 표를 공통 블록 형식으로 바꾼다. 합친 칸은 칸 테두리가 덮는 줄·열 수로 계산한다."""
+    boxes = [(pymupdf.Rect(box), text) for row, texts in zip(table.rows, table.extract())
+             for box, text in zip(row.cells, texts) if box]
+    xs = merge_edges(v for b, _ in boxes for v in (b.x0, b.x1))
+    ys = merge_edges(v for b, _ in boxes for v in (b.y0, b.y1))
+    cells = []
+    for b, text in boxes:
+        r, c = grid_index(ys, b.y0), grid_index(xs, b.x0)
+        cells.append({"row": r, "col": c, "rowspan": max(1, grid_index(ys, b.y1) - r),
+                      "colspan": max(1, grid_index(xs, b.x1) - c), "text": cell_text(b, text, lines),
+                      "bg": fill_color(fills, b), "borders": None})
+    return {"type": "table", "id": None, "parent": None, "rows": len(ys) - 1, "cols": len(xs) - 1,
+            "caption": "", "cells": cells, "has_children": False, "xs": xs, "boxes": [b for b, _ in boxes]}
+
+
+def group_cells(cells):
+    """모서리가 맞닿은 칸끼리 묶는다 (한 묶음 = 표 하나)."""
+    groups = []
+    for cell in cells:
+        corners = {(round(x), round(y)) for x in (cell[0], cell[2]) for y in (cell[1], cell[3])}
+        touching = [g for g in groups if g["corners"] & corners]
+        groups = [g for g in groups if g not in touching]
+        groups.append({"cells": [cell] + [c for g in touching for c in g["cells"]],
+                       "corners": corners.union(*(g["corners"] for g in touching))})
+    return [g["cells"] for g in groups]
+
+
+def page_tables(page, lines):
+    """한 쪽의 표를 찾는다: [(표 영역, 표)]
+    - 쪽을 거의 다 덮는 칸(너비 85%, 높이 70% 초과)이 있는 것은 쪽 테두리로 보고 뺀다. 그 테두리와 함께 묶여 빠진 작은 칸은 다시 묶는다."""
+    drawings = page.get_drawings()
+    if len(drawings) < 4:                                       # 선이 거의 없는 쪽은 표가 없다 (표 찾기가 느려서 건너뜀)
+        return []
+    fills = [(d["rect"], "#%02X%02X%02X" % tuple(round(v * 255) for v in d["fill"])) for d in drawings if d.get("fill")]
+    finder = page.find_tables(use_layout=False)    # 선만 보고 찾는다. 기본값은 AI 모델이 표를 걸러 내 느리고 진짜 표도 놓친다
+
+    def is_frame(cell):
+        box = pymupdf.Rect(cell)
+        return box.width > 0.85 * page.rect.width and box.height > 0.7 * page.rect.height
+
+    found = [t for t in finder.tables if not any(is_frame(c) for c in t.cells)]
+    small = [c for c in finder.cells if not is_frame(c)
+             and not any(center(pymupdf.Rect(c)) in pymupdf.Rect(t.bbox) for t in found)]
+    found += [pymupdf.table.Table(page, group) for group in group_cells(small) if len(group) > 1]
+    out = []
+    for t in found:
+        box = pymupdf.Rect(t.bbox)
+        if any(center(l["box"]) in box for l in lines):
+            out.append((box, convert_table(t, fills, lines)))
+    return out
+
+
+# 새 문단의 시작으로 볼 글머리: 기호, 1. / 1.1 / 1) / (1), 가. / 가), 제1장, <적용범위>, ①
+NEW_ITEM = re.compile(r"^\s*([-–•●○◦▪■□☐☑☒▶※*ㅇ]|\d{1,2}(\.\d{1,2})+\.?\s|\(?\d{1,2}[.)]\s*\D|\(?[가-하][.)]\s"
+                      r"|제\s*\d+\s*[장절조]|[<【(]|주\d\)|[①-⑳])")
+CAPTION = re.compile(r"^\s*[<\[]?\s*표\s*\d+[.\]>:]?\s*\S")     # "표 3. 운전 대상 장치 목록"
+
+
+def split_columns(page, lines, tables):
+    """가로로 넓은 쪽에서 가운데를 가로지르는 글·표가 없으면 두 쪽이 나란히 찍힌 것으로 보고 왼쪽, 오른쪽으로 나눈다."""
+    middle = page.rect.width / 2
+    boxes = [l["box"] for l in lines] + [b for b, _ in tables]
+    sides = {b.x0 > middle for b in boxes}
+    if page.rect.width <= page.rect.height or len(sides) < 2 or any(b.x0 < middle < b.x1 for b in boxes):
+        return [page.rect]
+    return [pymupdf.Rect(0, 0, middle, page.rect.height), pymupdf.Rect(middle, 0, page.rect.width, page.rect.height)]
+
+
+def continues(prev, row, right):
+    """row가 앞 줄에서 이어지는 줄인가: 앞 줄이 오른쪽 끝까지 찼고, 새 문단 모양(들여쓰기·글머리)이 아니어야 한다."""
+    word_cut = prev["open"] and re.match(r"다\.\s", row["text"])      # "한" / "다. 계약자는": 가나다 번호가 아니라 잘린 낱말
+    return (prev["x1"] >= right - 20 and (word_cut or not NEW_ITEM.match(row["text"]))
+            and not row["text"].startswith(" ") and row["box"].x0 <= prev["x0"] + 25)
+
+
+def same_table(a, b):
+    """쪽 끝의 표 a와 다음 쪽 첫머리의 표 b가 한 표인가: 열 개수와 열 너비가 같으면 이어진 표로 본다."""
+    return len(a["xs"]) == len(b["xs"]) and all(abs((x - a["xs"][0]) - (y - b["xs"][0])) <= 5
+                                                for x, y in zip(a["xs"], b["xs"]))
+
+
+def append_table(a, b, page):
+    """표 b를 a 아래에 붙인다. 다시 나온 머리글 줄은 버리고, 쪽 때문에 잘린 합친 칸(맨 윗줄의 빈 첫 칸)은 위 칸을 늘린다."""
+    def first_row(t):
+        return [(c["col"], c["text"]) for c in t["cells"] if c["row"] == 0]
+    skip = 1 if first_row(a) == first_row(b) and all(c["rowspan"] == 1 for c in b["cells"] if c["row"] == 0) else 0
+    shift = a["rows"] - skip
+    for c in b["cells"]:
+        if c["row"] < skip:
+            continue
+        if c["row"] == skip and c["col"] == 0 and not c["text"]:
+            above = max((x for x in a["cells"] if x["col"] == 0 and x["row"] < a["rows"]), key=lambda x: x["row"])
+            above["rowspan"] += c["rowspan"]
+            continue
+        a["cells"].append({**c, "row": c["row"] + shift})
+    a["rows"] += b["rows"] - skip
+    a["page_end"] = page
+
+
+def extract_pdf(path, image_dir, doc_id):
+    """PDF를 읽는 순서대로 공통 블록 목록(글·표·그림)으로 바꾼다. 쪽 번호는 파일의 실제 쪽(1부터)이다."""
+    image_dir = Path(image_dir)
+    image_dir.mkdir(parents=True, exist_ok=True)
+    blocks, last = [], None                                  # last: 이어 붙일 수 있는 바로 앞 글 블록의 줄 정보
+    with pymupdf.open(path) as pdf:
+        pages = [(pdf_lines(p), p.rect.height) for p in pdf]
+        all_tables = [page_tables(p, lines) for p, (lines, _) in zip(pdf, pages)]
+        repeated = find_repeated(pages, all_tables)
+        images = [[i for i in p.get_image_info(xrefs=True) if i["xref"]] for p in pdf]
+        def image_key(i):
+            return i["xref"], tuple(round(v / 3) for v in i["bbox"])
+        image_count = Counter(image_key(i) for infos in images for i in infos)
+
+        for page, (lines, _), rep, tables, infos in zip(pdf, pages, repeated, all_tables, images):
+            no = page.number + 1
+            # 머리말로만 된 표는 버리고, 표의 칸에 들어가지 않은 줄은 글로 남긴다
+            tables = [(box, t) for box, t in tables
+                      if not all(r for l, r in zip(lines, rep) if center(l["box"]) in box)]
+            body = [l for l, r in zip(lines, rep)
+                    if not r and not any(center(l["box"]) in c for _, t in tables for c in t["boxes"])]
+            items = []                                            # (종류, 내용, 단의 첫 항목인가, 단의 오른쪽 끝)
+            for column in split_columns(page, body, tables):
+                rows = join_rows([l for l in body if center(l["box"]) in column])
+                right = max((r["box"].x1 for r in rows), default=0)
+                part = [(r["box"].y0, "text", r) for r in rows]
+                part += [(box.y0, "table", t) for box, t in tables if center(box) in column]
+                part += [(i["bbox"][1], "image", i) for i in infos
+                         if image_count[image_key(i)] < 3 and center(pymupdf.Rect(i["bbox"])) in column]   # 반복 로고는 뺀다
+                items += [(kind, item, k == 0, right)
+                          for k, (_, kind, item) in enumerate(sorted(part, key=lambda x: x[0]))]
+            for kind, item, first, right in items:
+                if kind == "text":
+                    if last and continues(last, item, last["right"]):
+                        blocks[-1]["text"] += item["text"]        # 줄 끝에 빈칸이 있으면 띄고, 없으면 낱말 중간이라 붙인다
+                        blocks[-1]["page_end"] = no
+                    else:
+                        blocks.append({"type": "text", "text": item["text"], "page": no, "page_end": no})
+                    last = {"x0": item["box"].x0, "x1": item["box"].x1, "right": right,
+                            "open": bool(re.search(r"[가-힣]$", item["text"]))}
+                    continue
+                last = None
+                if kind == "image":
+                    raw = pdf.extract_image(item["xref"])
+                    name = f"{doc_id}_p{no:03d}_{item['xref']}.{raw['ext']}"
+                    (image_dir / name).write_bytes(raw["image"])
+                    blocks.append({"type": "image", "name": name, "file": name, "page": no, "page_end": no})
+                    continue
+                prev = blocks[-1] if blocks else None
+                if first and prev and prev["type"] == "table" and prev["page_end"] >= no - 1 and same_table(prev, item):
+                    append_table(prev, item, no)
+                    continue
+                if prev and prev["type"] == "text" and CAPTION.match(prev["text"]) and len(prev["text"]) <= 60:
+                    item["caption"] = blocks.pop()["text"].strip()
+                blocks.append({**item, "page": no, "page_end": no})
+    n = 0
+    for b in blocks:
+        if b["type"] == "text":
+            b["text"] = re.sub(r"[ \t]{2,}", lambda m: "\t" if "\t" in m.group() else "  ", b["text"]).strip()
+        elif b["type"] == "table":
+            n += 1
+            b["id"] = str(n)
+            b.pop("xs")
+            b.pop("boxes")
+    return blocks
+
+
+def attachment_levels(blocks, starts):
+    """붙임 문서 안의 제목 단계를 붙임 제목 아래로 맞춘다: 붙임 제목 > 제1장·[붙임 1] > 그 밖의 번호 제목.
+    붙임 문서는 자기만의 번호(1.1, 2.1 …)를 새로 시작하므로, 본문의 3.1과 같은 단계로 두면 안 된다."""
+    level = blocks[starts[0]]["heading_level"]
+    for b in blocks[starts[0] + 1:]:
+        if b in [blocks[s] for s in starts] or b["type"] != "text" or b["part"] != "body":
+            continue
+        if re.match(r"\[붙임 \d+", b["text"]) and not b["text"].endswith("다."):
+            b["heading_level"], b["heading_from"] = level + 1, "rule"
+        elif b.get("heading_level"):
+            b["heading_level"] = level + 1 if re.match(r"제\s*\d+\s*장", b["text"]) else level + 2
+
+
+def pdf_headings(blocks):
+    """목차 + 번호 규칙으로 제목을 정한 뒤, 붙임 제목의 위치를 바로잡는다.
+    "8.1 품질보증요구조건 / 8.2 사업관리요구조건"처럼 제목만 나란히 적고 실제 내용은 뒤에 따로 붙인 경우,
+    뒤에서 같은 제목이 다시 나오는 곳을 진짜 제목으로 삼는다."""
+    info = toc_headings(blocks, detect_headings)
+    i = 0
+    while i < len(blocks):
+        run = [i]
+        while run[-1] + 1 < len(blocks) and blocks[i].get("heading_level") \
+                and blocks[run[-1] + 1].get("heading_level") == blocks[i]["heading_level"]:
+            run.append(run[-1] + 1)
+        again, pos = [], run[-1] + 1
+        for k in run if len(run) > 1 else []:
+            hit = next((j for j in range(pos, len(blocks)) if blocks[j]["type"] == "text"
+                        and title_key(blocks[j]["text"]) == toc_core(blocks[k]["text"])), None)
+            if hit is None:
+                break
+            again.append(hit)
+            pos = hit + 1
+        if len(run) > 1 and len(again) == len(run):
+            for k, j in zip(run, again):
+                blocks[j].update(heading_level=blocks[k].pop("heading_level"), heading_from=blocks[k].pop("heading_from"),
+                                 heading_text=blocks[k]["text"])
+            attachment_levels(blocks, again)
+        i = run[-1] + 1
+    return info
