@@ -2,7 +2,8 @@
 
 파싱된 RFP 문서를 입력받아 검색용 청크와 임베딩을 생성하는 모듈이다.
 청킹 이후에는 청크 한 개를 DataFrame의 한 행으로 유지한다.
-입력 검증·청킹·임베딩과 저장 설정·저장 대상 선별을 구현했으며, 실제 DB 쓰기는 후속 구현 범위다.
+입력 검증·청킹·임베딩과 Chroma 저장 함수를 구현했다.
+저장 함수의 파이프라인 연결과 재현 조건 기록은 후속 구현 범위다.
 실행 진입점은 프로젝트 루트의 `main.py`이며 각 모듈은 함수로 호출한다.
 
 ## 모듈별 역할
@@ -15,7 +16,7 @@
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 블록 타입별 규칙으로 문서 한 건을 청크 DataFrame으로 변환 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩을 순서대로 실행하고 `PipelineResult`를 반환 |
 | `embedding.py` | `build_embedding_text()`, `embed_texts()`, `embed_chunks()` | 임베딩 입력을 구성해 API를 호출하고 같은 청크 행에 문자열과 벡터를 추가 |
-| `storage.py` | `select_storage_chunks(chunks)` | 문서 전체의 임베딩이 성공한 행만 선택하고 보류 문서는 로그로 기록 |
+| `storage.py` | `select_storage_chunks(chunks)`, `save_index(chunks, config)` | 완료된 문서를 선별해 Chroma에 교체 저장하고 실패·보류 사유를 기록 |
 
 설정 로딩은 `config.py`, 데이터 형식 정의는 `schemas.py`, 처리 순서 관리는 `pipeline.py`가 담당한다.
 개별 처리 모듈은 설정 파일을 직접 읽거나 실행 진입점을 갖지 않는다.
@@ -166,17 +167,42 @@ storage:
 한 행이라도 임베딩 입력이나 벡터가 없으면 해당 문서 전체를 제외하고 문서·실패 청크 ID를 로그로 기록한다.
 별도의 보류 ID 결과 객체는 반환하지 않으며 다른 문서는 계속 선택한다.
 문자열이나 벡터를 재생성하지 않고 기존 컬럼을 그대로 사용한다.
-실제 저장에서는 선택된 문서만 교체하여 보류 문서의 기존 결과를 유지하도록 구현할 예정이다.
-이 함수는 API·DB를 호출하지 않는다. 저장 대상 선별의 파이프라인 연결과 실제 DB 쓰기는 후속 구현 범위다.
+이 함수는 API·DB를 호출하지 않는다. `save_index()`에서 이 결과를 사용해 저장한다.
+
+## Chroma 저장
+
+`save_index(chunks, config)`는 임베딩 결과 DataFrame과 `StorageConfig`를 받는다.
+완료된 문서가 없으면 DB를 생성하거나 변경하지 않고 `None`을 반환한다.
+한 문서 이상 저장했으면 `persist_directory`를 반환한다. 문서별 저장·보류·실패 내용은 로그로 기록한다.
+
+| Chroma 필드 | 저장 내용 |
+| --- | --- |
+| `ids` | `chunk_id` |
+| `documents` | 실제 임베딩 입력인 `embedding_text` |
+| `embeddings` | 같은 행의 `embedding` |
+| `metadatas` | 원래 `content`, 문서·블록 ID, 블록 내 순번, 타입, 원본 경로, 파싱 JSON 파일명, 문서 메타데이터·위치·서식 |
+
+중첩된 `metadata`, `position`, `attributes`는 JSON 문자열로 보존한다.
+문서 메타데이터의 11개 필드는 필터링에 사용할 수 있도록 개별 필드로도 전달한다.
+값이 `null`로 바뀌면 이전 필터 값은 제거하며 원래 `null` 값은 JSON 문자열에 보존한다.
+이미지는 검색 문서에 캡션을, `content`에 이미지 경로를 저장한다.
+Chroma의 임베딩 함수를 사용하지 않고 이미 생성된 벡터를 전달하므로 임베딩 API를 다시 호출하지 않는다.
+
+교체 대상은 입력에서 임베딩이 완료된 문서만이다. A 문서만 다시 저장하면 B 문서는 유지한다.
+새 결과를 먼저 저장한 뒤 현재 결과에 없는 A의 이전 청크 ID를 제거한다.
+중복 청크 ID나 다른 문서가 소유한 ID는 저장 전에 거부한다.
+DB 요청은 Chroma의 최대 묶음 크기에 맞춰 나누며 기존 레코드는 복구용 DataFrame으로 임시 보관한다.
+쓰기나 정리 중 예외가 발생하면 해당 문서의 기존 결과를 복구하고 다음 문서를 처리한다.
+복구에도 실패하면 오류를 발생시킨다. 이 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강제 종료까지 보장하지는 않는다.
 
 ## 임베딩·저장 연계
 
 `pipeline.py`는 임베딩을 실행하며 Chroma 저장 연결은 의사코드로 남겨두었다.
 
 - `embedding.py`: `text-embedding-3-small`로 임베딩을 생성하고 같은 청크 행에 API 입력과 벡터를 유지한다.
-- `storage.py`: 전달받은 DataFrame에서 저장할 문서의 행을 선택한다. Chroma에 기록하는 기능은 후속 구현 범위다.
+- `storage.py`: 전달받은 DataFrame에서 완료된 문서를 선택해 Chroma에 기록한다. 파이프라인 호출 연결은 후속 구현 범위다.
 
 검색 결과와 원본 블록은 `document_id`, `block_id`로 연결한다.
 원본 문서·전체 블록·표 구조·서식은 파싱 JSON에서 보존한다. 데이터 파이프라인에서 같은 문서를 별도로 복사하지 않는다.
 이미지 캡션 생성은 별도 작업이며 데이터 파이프라인은 제공된 캡션을 입력으로 받는다.
-임베딩 API 호출과 저장 설정은 구현했으며 실제 DB 저장은 아직 구현하지 않았다.
+현재 `run_pipeline()`은 임베딩 결과 DataFrame까지 반환하며 Chroma 저장 함수 호출은 의사코드로 남아 있다.
