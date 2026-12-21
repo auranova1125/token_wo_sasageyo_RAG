@@ -17,6 +17,9 @@ MAX_REQUEST_INPUTS = 2048
 def build_embedding_text(chunk: Chunk) -> str:
     """검색용 임베딩 문자열을 반환한다."""
     if chunk["type"] == "image":
+        if not chunk["content"].strip():
+            raise ValueError("이미지 블록에 파일명 또는 경로가 없습니다.")
+
         caption = chunk["attributes"].get("generated_image_caption")
 
         if not isinstance(caption, str) or not caption.strip():

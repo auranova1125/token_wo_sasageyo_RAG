@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from src.data_pipeline.chunking import chunk_document
-from src.data_pipeline.document_intput import load_documents
+from src.data_pipeline.document_input import load_documents
 
 SAMPLE = (
     Path(__file__).resolve().parents[1] / "data/examples/parsed_document_example.json"

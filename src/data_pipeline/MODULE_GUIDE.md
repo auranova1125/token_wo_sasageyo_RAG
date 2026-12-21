@@ -9,8 +9,8 @@
 | 모듈 | 주요 정의·함수 | 역할 |
 | --- | --- | --- |
 | `config.py` | `ChunkingConfig`, `PipelineConfig`, `load_config(path, *, project_root)` | YAML 설정을 읽고 경로와 청킹 설정을 검증 |
-| `schemas.py` | `BlockType`, `PositionInfo`, `ParsedBlock`, `ParsedDocument`, `Chunk`, `PipelineResult` | 단계 사이에서 전달하는 데이터 형식을 정의 |
-| `document_intput.py` | `load_documents(path)`, `validate_document(data)` | JSON 입력을 읽고 문서 구조와 값의 기본 규칙을 검증 |
+| `schemas.py` | `BlockType`, `PositionInfo`, `DocumentMetadata`, `ParsedBlock`, `ParsedDocument`, `Chunk`, `PipelineResult` | 단계 사이에서 전달하는 데이터 형식을 정의 |
+| `document_input.py` | `load_documents(path)`, `validate_document(data)` | JSON 입력을 읽고 문서 구조와 값의 기본 규칙을 검증 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 블록 타입별 규칙으로 문서 한 건을 청크 목록으로 변환 |
 | `pipeline.py` | `run_pipeline(config)` | 입력과 청킹을 순서대로 실행하고 `PipelineResult`를 반환 |
 | `embedding.py` | 미구현 | 청크별 임베딩 생성 담당 |
@@ -56,17 +56,43 @@ chunking:
 | `ParsedBlock` | 필수: `block_id`, `type`, `content` / 선택: `position`, `attributes` |
 | `PositionInfo` | 선택: `page_start`, `page_end`, `section`, `image_path` |
 
-- `source_path`: 원본 문서 파일 경로.
-- `content`: 블록 콘텐츠의 문자열 표현. 이미지 등은 빈 문자열도 허용한다.
+- `source_path`: 원본 문서 파일의 상대 경로. 파일 존재 여부는 입력 검증에서 검사하지 않는다.
+- `content`: 블록 콘텐츠의 문자열 표현. 이미지에는 이미지 파일명 또는 경로를 담는다.
 - `position`: 문서 내 페이지 범위, 소속 절, 연결된 이미지 경로. 각 값은 `null`을 허용한다.
 - `attributes`: 셀 배치·병합·색·테두리 등의 구조·서식과 제공된 캡션을 담는 딕셔너리.
 - `blocks`: 원본의 읽기 순서대로 배치한 블록 목록.
+
+`metadata`는 다음 11개 키를 모두 포함해야 하며, 원본 값이 없으면 `null`을 전달한다.
+
+| 필드 | 값이 있는 경우의 자료형 |
+| --- | --- |
+| `notice_id` | 문자열 |
+| `notice_round` | 정수 |
+| `project_name` | 문자열 |
+| `budget` | 정수 |
+| `organization` | 문자열 |
+| `published_date` | 날짜 또는 날짜·시각 문자열 |
+| `bid_start_date` | 날짜 또는 날짜·시각 문자열 |
+| `bid_end_date` | 날짜 또는 날짜·시각 문자열 |
+| `summary` | 문자열 |
+| `file_format` | 문자열 |
+| `file_name` | 문자열 |
+
+날짜는 `YYYY-MM-DD`, 날짜·시각은 `YYYY-MM-DD HH:MM:SS` 또는 ISO 8601의 `T` 구분 형식을 사용한다.
+실제 날짜와 시각으로 해석 가능한지 검사하며 원문 문자열을 유지한다.
+정수 필드의 문자열·실수는 자동 변환하지 않는다. 추가 메타데이터와 `attributes`의 서식 정보는 보존한다.
 
 `validate_document()`는 타입을 자동 변환하지 않고 필수 필드와 타입을 검사한다.
 문서 ID·원본 경로·블록 ID는 비어 있을 수 없고, 블록은 하나 이상이어야 하며,
 블록 ID는 문서 내에서 중복될 수 없다.
 페이지 번호는 제공된 경우 1 이상이어야 한다. `page_end`가 있으면 `page_start`가 필요하며,
 종료 페이지는 시작 페이지보다 작을 수 없다. 확인되지 않은 페이지는 `null` 또는 생략으로 표현한다.
+
+`image` 블록에는 비어 있지 않은 파일명·경로와
+`attributes.generated_image_caption` 문자열이 필요하다.
+이 조건을 만족하지 않으면 문서·블록 ID와 오류 사유를 로그에 기록하고 원본 블록은 유지한다.
+임베딩 단계에서도 확인하여 해당 이미지 청크를 제외하고 나머지를 계속 처리한다.
+다른 블록의 빈 `content`는 입력 규격에서 허용한다.
 
 ## 블록 타입과 청킹 규칙
 

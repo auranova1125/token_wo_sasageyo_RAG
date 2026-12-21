@@ -1,6 +1,6 @@
 from .chunking import chunk_document
 from .config import PipelineConfig
-from .document_intput import load_documents
+from .document_input import load_documents
 from .embedding import embed_chunks
 from .schemas import PipelineResult
 
