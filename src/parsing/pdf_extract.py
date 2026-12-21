@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .common_rules import title_key, toc_core, toc_headings
+from .common_rules import attachment_match, title_key, toc_core, toc_headings
 from .olefile_extract import detect_headings
 
 
@@ -198,6 +198,7 @@ def continues(prev, row, right):
     """row가 앞 줄에서 이어지는 줄인가: 앞 줄이 오른쪽 끝까지 찼고, 새 문단 모양(들여쓰기·글머리)이 아니어야 한다."""
     word_cut = prev["open"] and re.match(r"다\.\s", row["text"])      # "한" / "다. 계약자는": 가나다 번호가 아니라 잘린 낱말
     return (prev["x1"] >= right - 20 and (word_cut or not NEW_ITEM.match(row["text"]))
+            and not attachment_match(row["text"])
             and not row["text"].startswith(" ") and row["box"].x0 <= prev["x0"] + 25)
 
 
@@ -372,8 +373,8 @@ def attachment_levels(blocks, starts):
     for b in blocks[starts[0] + 1:]:
         if b in [blocks[s] for s in starts] or b["type"] != "text" or b["part"] != "body":
             continue
-        if re.match(r"\[붙임 \d+", b["text"]) and not b["text"].endswith("다."):
-            b["heading_level"], b["heading_from"] = level + 1, "rule"
+        if b.get("heading_from") == "attachment":
+            b["heading_level"] = level + 1
         elif b.get("heading_level"):
             b["heading_level"] = level + 1 if re.match(r"제\s*\d+\s*장", b["text"]) else level + 2
 
