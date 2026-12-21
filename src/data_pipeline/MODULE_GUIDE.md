@@ -1,7 +1,8 @@
 # data_pipeline 모듈 가이드
 
 파싱된 RFP 문서를 입력받아 검색용 청크와 임베딩을 생성하는 모듈이다.
-입력 검증·청킹·임베딩과 저장 설정을 구현했으며, DB 저장 로직은 후속 구현 범위다.
+청킹 이후에는 청크 한 개를 DataFrame의 한 행으로 유지한다.
+입력 검증·청킹·임베딩과 저장 설정·저장 대상 선별을 구현했으며, 실제 DB 쓰기는 후속 구현 범위다.
 실행 진입점은 프로젝트 루트의 `main.py`이며 각 모듈은 함수로 호출한다.
 
 ## 모듈별 역할
@@ -9,12 +10,12 @@
 | 모듈 | 주요 정의·함수 | 역할 |
 | --- | --- | --- |
 | `config.py` | `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`, `PipelineConfig`, `load_config(path, *, project_root)` | YAML 설정을 읽고 경로와 처리 설정을 검증 |
-| `schemas.py` | `BlockType`, `PositionInfo`, `DocumentMetadata`, `ParsedBlock`, `ParsedDocument`, `Chunk`, `PipelineResult` | 단계 사이에서 전달하는 데이터 형식을 정의 |
+| `schemas.py` | `BlockType`, `PositionInfo`, `DocumentMetadata`, `ParsedBlock`, `ParsedDocument`, `Chunk`, `PipelineResult` | JSON 입력 규격, 청크 행의 필드, 파이프라인 반환 형식을 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)` | JSON 입력을 읽고 문서 구조와 값의 기본 규칙을 검증 |
-| `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 블록 타입별 규칙으로 문서 한 건을 청크 목록으로 변환 |
+| `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 블록 타입별 규칙으로 문서 한 건을 청크 DataFrame으로 변환 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩을 순서대로 실행하고 `PipelineResult`를 반환 |
-| `embedding.py` | `build_embedding_text()`, `embed_texts()`, `embed_chunks()` | 임베딩 입력 구성, API 호출, 청크 ID와 벡터 연결 |
-| `storage.py` | 미구현 | 청크 콘텐츠·임베딩 입력·벡터·식별 정보의 Chroma 저장 담당 |
+| `embedding.py` | `build_embedding_text()`, `embed_texts()`, `embed_chunks()` | 임베딩 입력을 구성해 API를 호출하고 같은 청크 행에 문자열과 벡터를 추가 |
+| `storage.py` | `select_storage_chunks(chunks)` | 문서 전체의 임베딩이 성공한 행만 선택하고 보류 문서는 로그로 기록 |
 
 설정 로딩은 `config.py`, 데이터 형식 정의는 `schemas.py`, 처리 순서 관리는 `pipeline.py`가 담당한다.
 개별 처리 모듈은 설정 파일을 직접 읽거나 실행 진입점을 갖지 않는다.
@@ -27,8 +28,8 @@ main.py: prepare_data()
   └─ run_pipeline(config)
        ├─ load_documents(config.input_path)
        │    └─ validate_document(data)
-       ├─ 문서별 chunk_document(document, chunk_size=..., chunk_overlap=...)
-       ├─ embed_chunks(chunks, config.embedding)
+       ├─ 문서별 chunk_document(...) → DataFrame들을 행 방향으로 결합
+       ├─ chunks = embed_chunks(chunks, config.embedding)
        └─ PipelineResult(chunks=chunks)
 ```
 
@@ -128,7 +129,8 @@ storage:
 
 ## 청크와 반환 결과
 
-`Chunk`는 다음 정보를 담는다.
+`chunk_document()`는 청크 한 개를 한 행으로 담은 DataFrame을 반환한다.
+`Chunk`는 각 행의 기본 필드를 정의한다.
 
 | 필드 | 의미 |
 | --- | --- |
@@ -139,16 +141,40 @@ storage:
 | `source_path`, `metadata`, `position`, `attributes` | 원본 경로와 문서·블록의 부가 정보 |
 
 같은 해시 입력값으로 다시 청킹하면 같은 `chunk_id`가 생성된다.
-메타데이터·위치·서식 정보는 깊은 복사로 보존하므로 청크의 값을 수정해도 원본에 영향을 주지 않는다.
-`run_pipeline()`은 `PipelineResult(chunks=...)`를 반환하며, 청크가 없으면 빈 목록을 담는다.
+청킹 시 메타데이터·위치·서식 정보는 원본 문서에서 깊은 복사한다.
+`metadata`, `position`, `attributes`는 DataFrame 셀 안에서 딕셔너리 형태로 보존한다.
+`run_pipeline()`은 `PipelineResult(chunks=...)`를 반환하며 `chunks`는 임베딩 결과까지 포함한 DataFrame이다.
+청크가 없으면 기본 컬럼과 임베딩 컬럼을 가진 빈 DataFrame을 반환한다.
 현재 `main.py`는 반환 결과를 터미널에 출력한다.
+
+## 임베딩 결과와 저장 대상
+
+`embed_chunks()`는 입력 DataFrame을 변경하지 않고 같은 청크 행에 다음 컬럼을 추가해 반환한다.
+
+| 컬럼 | 의미 |
+| --- | --- |
+| `content` | 원래 청크 콘텐츠. 이미지라면 파일명 또는 경로 |
+| `embedding_text` | 해당 행을 위해 구성한 API 입력 문자열. 이미지라면 생성된 캡션 |
+| `embedding` | 실제 API가 반환한 벡터. 실패한 행은 `None` |
+
+임베딩 입력은 행마다 한 번 구성하고 API 요청과 반환 DataFrame에서 같은 문자열을 사용한다.
+요청은 행 인덱스로 묶으며 응답 벡터는 해당 행에 연결한다. 반환 프레임은 0부터 시작하는 행 인덱스를 사용한다.
+빈 콘텐츠·잘못된 이미지 참조·토큰 한도 초과·API 실패도 행을 삭제하지 않고 로그를 남긴다.
+벡터의 빈 값·잘못된 숫자·차원 불일치는 임베딩 단계에서 검사한다.
+
+`select_storage_chunks()`는 이 DataFrame에서 문서 전체의 임베딩이 성공한 행만 반환한다.
+한 행이라도 임베딩 입력이나 벡터가 없으면 해당 문서 전체를 제외하고 문서·실패 청크 ID를 로그로 기록한다.
+별도의 보류 ID 결과 객체는 반환하지 않으며 다른 문서는 계속 선택한다.
+문자열이나 벡터를 재생성하지 않고 기존 컬럼을 그대로 사용한다.
+실제 저장에서는 선택된 문서만 교체하여 보류 문서의 기존 결과를 유지하도록 구현할 예정이다.
+이 함수는 API·DB를 호출하지 않는다. 저장 대상 선별의 파이프라인 연결과 실제 DB 쓰기는 후속 구현 범위다.
 
 ## 임베딩·저장 연계
 
 `pipeline.py`는 임베딩을 실행하며 Chroma 저장 연결은 의사코드로 남겨두었다.
 
-- `embedding.py`: `text-embedding-3-small`로 임베딩을 생성하고 청크 ID에 연결한다.
-- `storage.py`: 청크 콘텐츠·실제 임베딩 입력·벡터·식별 정보와 필터용 메타데이터를 Chroma에 저장하도록 구현할 예정이다.
+- `embedding.py`: `text-embedding-3-small`로 임베딩을 생성하고 같은 청크 행에 API 입력과 벡터를 유지한다.
+- `storage.py`: 전달받은 DataFrame에서 저장할 문서의 행을 선택한다. Chroma에 기록하는 기능은 후속 구현 범위다.
 
 검색 결과와 원본 블록은 `document_id`, `block_id`로 연결한다.
 원본 문서·전체 블록·표 구조·서식은 파싱 JSON에서 보존한다. 데이터 파이프라인에서 같은 문서를 별도로 복사하지 않는다.

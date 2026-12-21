@@ -2,6 +2,7 @@ import hashlib
 import json
 from copy import deepcopy
 
+import pandas as pd
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from .schemas import Chunk, ParsedDocument
@@ -12,10 +13,12 @@ def chunk_document(
     *,
     chunk_size: int,
     chunk_overlap: int,
-) -> list[Chunk]:
-    """문서의 블록 순서를 유지하면서 타입별로 청킹한다."""
+) -> pd.DataFrame:
+    """문서의 블록 순서를 유지하면서 청크 한 개를 한 행으로 반환한다."""
     if chunk_size <= 0 or not 0 <= chunk_overlap < chunk_size:
-        raise ValueError("chunk_size는 양수이고, chunk_overlap은 0 이상 chunk_size 미만이어야 합니다.")
+        raise ValueError(
+            "chunk_size는 양수이고, chunk_overlap은 0 이상 chunk_size 미만이어야 합니다."
+        )
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size,
@@ -32,14 +35,24 @@ def chunk_document(
             continue
 
         if block["type"] == "text":
-            content_segments = (splitter.split_text(block["content"]) if block["content"].strip() else [])
+            content_segments = (
+                splitter.split_text(block["content"])
+                if block["content"].strip()
+                else []
+            )
         else:
             # 표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
             content_segments = [block["content"]]
 
         for sequence_in_block, content in enumerate(content_segments):
             identity = json.dumps(
-                [document["document_id"], block["block_id"], block["type"], sequence_in_block, content],
+                [
+                    document["document_id"],
+                    block["block_id"],
+                    block["type"],
+                    sequence_in_block,
+                    content,
+                ],
                 ensure_ascii=False,
             )
             chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
@@ -58,4 +71,4 @@ def chunk_document(
             }
             chunks.append(chunk)
 
-    return chunks
+    return pd.DataFrame(chunks, columns=list(Chunk.__annotations__))

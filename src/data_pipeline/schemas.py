@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypedDict
 
+import pandas as pd
+
 BlockType = Literal["text", "table", "diagram", "image", "cover", "toc"]
 
 
@@ -49,7 +51,7 @@ class ParsedDocument(TypedDict):
 
 
 class Chunk(TypedDict):
-    """검색용 청크와 원본 블록의 연결 정보."""
+    """청크 DataFrame 한 행의 필드와 원본 블록 연결 정보."""
 
     chunk_id: str
     document_id: str
@@ -67,4 +69,4 @@ class Chunk(TypedDict):
 class PipelineResult:
     """파이프라인이 호출자(main.py)에 전달하는 결과."""
 
-    chunks: list[Chunk]
+    chunks: pd.DataFrame
