@@ -1,4 +1,6 @@
+import re
 from dataclasses import dataclass
+from ipaddress import ip_address
 from pathlib import Path
 
 import yaml
@@ -17,10 +19,17 @@ class EmbeddingConfig:
 
 
 @dataclass(frozen=True)
+class StorageConfig:
+    persist_directory: Path
+    collection_name: str
+
+
+@dataclass(frozen=True)
 class PipelineConfig:
     input_path: Path
     chunking: ChunkingConfig
     embedding: EmbeddingConfig
+    storage: StorageConfig
 
 
 
@@ -66,8 +75,49 @@ def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig
     if embedding.batch_size <= 0:
         raise ValueError("embedding.batch_size는 0보다 커야 합니다.")
 
+    # storage validation
+    storage_data = data["storage"]
+    if not isinstance(storage_data, dict):
+        raise TypeError("storage 설정은 YAML 객체 형식이어야 합니다.")
+
+    for field in ("persist_directory", "collection_name"):
+        value = storage_data[field]
+        if not isinstance(value, str):
+            raise TypeError(f"storage.{field}는 문자열이어야 합니다.")
+        if not value.strip():
+            raise ValueError(f"storage.{field}는 비어 있을 수 없습니다.")
+
+    persist_directory = Path(storage_data["persist_directory"])
+    if not persist_directory.is_absolute():
+        persist_directory = project_root / persist_directory
+    persist_directory = persist_directory.resolve()
+    if persist_directory.exists() and not persist_directory.is_dir():
+        raise ValueError(f"저장 경로가 디렉터리가 아닙니다: {persist_directory}")
+
+    collection_name = storage_data["collection_name"]
+    if (
+        re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,510}[a-z0-9]", collection_name) is None
+        or ".." in collection_name
+    ):
+        raise ValueError(
+            "storage.collection_name은 3~512자이며 영문 소문자·숫자로 시작하고 끝나야 합니다. "
+            "중간에는 영문 소문자·숫자·점·하이픈·밑줄을 허용하며 연속된 점은 사용할 수 없습니다."
+        )
+    try:
+        ip_address(collection_name)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("storage.collection_name에는 IP 주소를 사용할 수 없습니다.")
+
+    storage = StorageConfig(
+        persist_directory=persist_directory,
+        collection_name=collection_name,
+    )
+
     return PipelineConfig(
         input_path=input_path,
         chunking=chunking,
         embedding=embedding,
+        storage=storage,
     )

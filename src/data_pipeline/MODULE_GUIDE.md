@@ -1,20 +1,20 @@
 # data_pipeline 모듈 가이드
 
-파싱된 RFP 문서를 입력받아 검색용 청크를 생성하는 모듈이다.
-현재 입력 검증과 청킹을 구현했으며, 임베딩과 저장은 후속 구현 범위다.
+파싱된 RFP 문서를 입력받아 검색용 청크와 임베딩을 생성하는 모듈이다.
+입력 검증·청킹·임베딩과 저장 설정을 구현했으며, DB 저장 로직은 후속 구현 범위다.
 실행 진입점은 프로젝트 루트의 `main.py`이며 각 모듈은 함수로 호출한다.
 
 ## 모듈별 역할
 
 | 모듈 | 주요 정의·함수 | 역할 |
 | --- | --- | --- |
-| `config.py` | `ChunkingConfig`, `PipelineConfig`, `load_config(path, *, project_root)` | YAML 설정을 읽고 경로와 청킹 설정을 검증 |
+| `config.py` | `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`, `PipelineConfig`, `load_config(path, *, project_root)` | YAML 설정을 읽고 경로와 처리 설정을 검증 |
 | `schemas.py` | `BlockType`, `PositionInfo`, `DocumentMetadata`, `ParsedBlock`, `ParsedDocument`, `Chunk`, `PipelineResult` | 단계 사이에서 전달하는 데이터 형식을 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)` | JSON 입력을 읽고 문서 구조와 값의 기본 규칙을 검증 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 블록 타입별 규칙으로 문서 한 건을 청크 목록으로 변환 |
-| `pipeline.py` | `run_pipeline(config)` | 입력과 청킹을 순서대로 실행하고 `PipelineResult`를 반환 |
-| `embedding.py` | 미구현 | 청크별 임베딩 생성 담당 |
-| `storage.py` | 미구현 | 원본 문서 보존과 검색 인덱스 저장 담당 |
+| `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩을 순서대로 실행하고 `PipelineResult`를 반환 |
+| `embedding.py` | `build_embedding_text()`, `embed_texts()`, `embed_chunks()` | 임베딩 입력 구성, API 호출, 청크 ID와 벡터 연결 |
+| `storage.py` | 미구현 | 청크 콘텐츠·임베딩 입력·벡터·식별 정보의 Chroma 저장 담당 |
 
 설정 로딩은 `config.py`, 데이터 형식 정의는 `schemas.py`, 처리 순서 관리는 `pipeline.py`가 담당한다.
 개별 처리 모듈은 설정 파일을 직접 읽거나 실행 진입점을 갖지 않는다.
@@ -28,10 +28,11 @@ main.py: prepare_data()
        ├─ load_documents(config.input_path)
        │    └─ validate_document(data)
        ├─ 문서별 chunk_document(document, chunk_size=..., chunk_overlap=...)
+       ├─ embed_chunks(chunks, config.embedding)
        └─ PipelineResult(chunks=chunks)
 ```
 
-`configs/data_pipeline.yaml`에서 입력 경로와 청킹 설정을 지정한다.
+`configs/data_pipeline.yaml`에서 입력 경로와 청킹·임베딩·저장 설정을 지정한다.
 설정 파일은 프로젝트 루트의 `configs/` 바로 아래에 있어야 하며,
 상대 입력 경로는 프로젝트 루트를 기준으로 해석한다.
 
@@ -41,9 +42,22 @@ input_path: data/examples/sample-rfp-001.json
 chunking:
   chunk_size: 1500
   chunk_overlap: 150
+
+embedding:
+  model: text-embedding-3-small
+  batch_size: 32
+
+storage:
+  persist_directory: data/vector_store
+  collection_name: rfp_chunks
 ```
 
 `chunk_size`는 양수이고, `chunk_overlap`은 0 이상 `chunk_size` 미만이어야 한다.
+`storage.persist_directory`는 Chroma DB를 보관할 디렉터리이며 상대 경로는 프로젝트 루트를 기준으로 해석한다.
+설정을 읽는 시점에는 디렉터리나 DB를 생성하지 않는다. 기존 파일을 저장 디렉터리로 지정하면 오류를 발생시킨다.
+`storage.collection_name`은 DB 내부에서 청크를 모아둘 컬렉션의 이름이다.
+이름은 3~512자로 영문 소문자·숫자로 시작하고 끝나야 하며 중간에 점·하이픈·밑줄을 허용한다.
+연속된 점과 IP 주소는 허용하지 않는다.
 예제 JSON은 Git 추적 대상이 아니므로 실행 환경에 별도로 준비해야 한다.
 
 ## 입력 규격
@@ -131,11 +145,12 @@ chunking:
 
 ## 임베딩·저장 연계
 
-`pipeline.py`에는 다음 단계의 연결을 의사코드로 남겨두었다.
+`pipeline.py`는 임베딩을 실행하며 Chroma 저장 연결은 의사코드로 남겨두었다.
 
 - `embedding.py`: `text-embedding-3-small`로 임베딩을 생성하고 청크 ID에 연결한다.
-- `storage.py`: 원본 문서·블록·구조·서식을 별도로 보존하고, 검색용 청크·벡터·메타데이터를 Chroma에 저장한다.
+- `storage.py`: 청크 콘텐츠·실제 임베딩 입력·벡터·식별 정보와 필터용 메타데이터를 Chroma에 저장하도록 구현할 예정이다.
 
 검색 결과와 원본 블록은 `document_id`, `block_id`로 연결한다.
+원본 문서·전체 블록·표 구조·서식은 파싱 JSON에서 보존한다. 데이터 파이프라인에서 같은 문서를 별도로 복사하지 않는다.
 이미지 캡션 생성은 별도 작업이며 데이터 파이프라인은 제공된 캡션을 입력으로 받는다.
-임베딩·저장 설정과 실제 API·DB 호출은 아직 구현하지 않았다.
+임베딩 API 호출과 저장 설정은 구현했으며 실제 DB 저장은 아직 구현하지 않았다.
