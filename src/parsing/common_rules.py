@@ -177,6 +177,12 @@ def find_bars(table):
 
 
 # ─── ③ 표 종류 구분: 꾸미기 / 일정 / 도식 / 일반 ─────────────────────────────
+def is_layout(rows, cols, texts):
+    """[꾸미기용 표] 1칸짜리이거나 서로 다른 글이 2개 이하인 표. texts: 칸마다 글.
+    classify_table과 olefile 추출(표 안의 표를 나누기 전에 꾸미기용 표부터 걷어 냄)이 함께 쓴다."""
+    return rows * cols <= 1 or len({t.strip() for t in texts} - {""}) <= 2
+
+
 def classify_table(table):
     """표를 네 종류로 나눈다. 어떤 근거로 나눴는지도 함께 돌려준다.
 
@@ -192,7 +198,7 @@ def classify_table(table):
     texts = [cell_text(c) for c in table["cells"]]
     distinct = set(texts) - {""}
     n = len(table["cells"])
-    if table["rows"] * table["cols"] <= 1 or len(distinct) <= 2:
+    if is_layout(table["rows"], table["cols"], texts):
         return "layout", {"distinct_texts": len(distinct)}
     bars = find_bars(table)
     if bars:
