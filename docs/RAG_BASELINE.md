@@ -32,6 +32,7 @@
 | 답변 모델 | `gpt-6-luna` |
 | 토큰 예산 | 상위 5개 청크와 기본 생성 설정으로 시작. 별도 예산 튜닝·요약·절단 최적화는 후속 작업 |
 | 실행 환경 | CLI와 독립 노트북이 같은 RAG 처리 모듈을 호출 |
+| 실행 조합 | LangChain LCEL의 Runnable과 `\|` 연산자로 단계 연결 |
 
 현재 문서 벡터를 그대로 사용한다. 제목·절 정보를 답변에 제공하는 것만으로 이미 생성된 임베딩이나 검색 순위가 바뀌지는 않는다.
 
@@ -49,6 +50,27 @@
 
 검색은 답변 생성이나 대화 상태에 의존하지 않게 구성한다.
 대명사 해소·질문 재작성·반복 검색·에이전트의 도구 선택은 후속 작업이다.
+
+### LCEL 구성과 실행
+
+`pipeline.py`가 검색·컨텍스트·생성 단계를 LCEL 체인으로 조합한다.
+초기화 시 `build_rag_chain(config)`로 체인을 한 번 준비하고 질문마다 `run_rag(question, chain)`에서 `.invoke()`를 호출한다.
+질문마다 체인·모델·검색 클라이언트를 새로 구성하지 않는다.
+
+`RunnablePassthrough.assign()`으로 다음 값을 순서대로 보존·추가한다.
+
+```text
+question → question + chunks → question + chunks + context
+         → question + chunks + context + answer → 최종 결과
+```
+
+검색 결과는 DataFrame으로 유지하고, 파일 읽기 등 일반 Python 함수는 `RunnableLambda`로 연결한다.
+답변 생성은 멀티모달 메시지 구성·`ChatOpenAI`·출력 파서의 조합으로 구성한다.
+모델의 답변을 파싱한 뒤에도 컨텍스트의 출처 정보가 최종 반환 결과에 연결되도록 보존한다.
+
+LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
+부분 이미지 실패는 컨텍스트 단계에서 처리하고, 근거 없음 분기와 검색·모델 예외 처리는 반환 형식과 공통 로깅 구현 후 연결한다.
+공식 구성 방식은 [RunnableSequence](https://reference.langchain.com/python/langchain-core/runnables/base/RunnableSequence)를 참고한다.
 
 ## 검색 결과와 답변 컨텍스트
 
