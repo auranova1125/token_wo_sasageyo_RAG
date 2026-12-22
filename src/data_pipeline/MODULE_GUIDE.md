@@ -9,6 +9,7 @@
 
 | 모듈 | 주요 정의·함수 | 역할과 입출력 |
 | --- | --- | --- |
+| `__main__.py` | `main()`, `prepare_data()` | 모듈 CLI 진입점. 환경변수·로그·설정을 준비해 데이터 파이프라인을 한 번 실행 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
 | `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `PipelineResult` | 입력 문서, 청크 행, 반환 결과의 형식 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)` | 문서 객체 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
@@ -20,12 +21,13 @@
 
 `PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
 각 처리 모듈은 전달받은 설정을 사용한다.
-루트 `main.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
+`src/data_pipeline/__main__.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
+데이터 준비는 별도 사전 작업이며, 루트 `main.py`는 RAG용으로 둔다.
 
 ## 실행과 설정
 
 ```text
-main.py / notebooks/data_pipeline.ipynb
+src/data_pipeline/__main__.py / notebooks/data_pipeline.ipynb
   ├─ load_dotenv(project_root / ".env", override=False)
   ├─ configure_logging(log_path)
   ├─ load_config(config_path, project_root=project_root)
@@ -41,7 +43,7 @@ main.py / notebooks/data_pipeline.ipynb
 두 진입점 모두 `.env`를 읽으며 이미 설정된 환경변수는 덮어쓰지 않는다.
 
 ```bash
-uv run --locked python main.py
+uv run --locked python -m src.data_pipeline
 ```
 
 설정 파일은 루트 `configs/` 바로 아래의 `data_pipeline.yaml`이다.
