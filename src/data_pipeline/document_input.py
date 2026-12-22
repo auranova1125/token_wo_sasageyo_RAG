@@ -88,6 +88,9 @@ def validate_document(data: object) -> ParsedDocument:
         if not document[field].strip():
             raise ValueError(f"{field}는 비어 있을 수 없습니다.")
 
+    if not re.fullmatch(r"F[0-9]{3}", document["document_id"]):
+        raise ValueError("document_id는 F와 세 자리 숫자로 구성되어야 합니다. 예: F001")
+
     source_path = document["source_path"]
     if Path(source_path).is_absolute() or PureWindowsPath(source_path).is_absolute():
         raise ValueError("source_path는 원본 파일의 상대 경로여야 합니다.")

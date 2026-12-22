@@ -1,9 +1,12 @@
+import logging
 import re
 from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
 
 import yaml
+
+from .logging_utils import log_event
 
 
 @dataclass(frozen=True)
@@ -32,8 +35,25 @@ class PipelineConfig:
     storage: StorageConfig
 
 
-
 def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig:
+    """설정 파일을 검증하고 성공·실패를 공통 로그로 기록한다."""
+    try:
+        config = _load_config(path, project_root=project_root)
+    except Exception as error:
+        log_event(
+            __name__,
+            "configuration_failed",
+            level=logging.ERROR,
+            config_path=Path(path),
+            reason=f"{type(error).__name__}: {error}",
+            exc_info=True,
+        )
+        raise
+    log_event(__name__, "configuration_loaded", config_path=Path(path))
+    return config
+
+
+def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig:
     project_root = Path(project_root).resolve()
     config_path = Path(path).resolve()
     expected_directory = project_root / "configs"
@@ -52,7 +72,7 @@ def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig
         data = yaml.safe_load(file)
 
     if not isinstance(data, dict):
-        raise ValueError("설정 파일은 YAML 객체 형식이어야 합니다.")
+        raise TypeError("설정 파일은 YAML 객체 형식이어야 합니다.")
 
     # input_path validation
     input_path = Path(data["input_path"])

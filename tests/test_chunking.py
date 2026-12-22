@@ -8,7 +8,7 @@ from src.data_pipeline.chunking import chunk_document
 from src.data_pipeline.document_input import load_documents
 from src.data_pipeline.schemas import Chunk
 
-SAMPLE = Path(__file__).resolve().parents[1] / "data/examples/sample-rfp-001.json"
+SAMPLE = Path(__file__).resolve().parents[1] / "data/examples/parsed/F001.json"
 
 
 def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
@@ -16,8 +16,8 @@ def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
     before = deepcopy(document)
     chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
     assert isinstance(chunks, pd.DataFrame)
-    assert chunks["type"].tolist() == ["text", "table", "diagram", "image"]
-    assert chunks["chunk_id"].nunique() == 4
+    assert chunks["type"].tolist() == ["text", "table", "schedule", "diagram", "image"]
+    assert chunks["chunk_id"].nunique() == 5
     pd.testing.assert_frame_equal(
         chunks, chunk_document(document, chunk_size=1500, chunk_overlap=150)
     )
@@ -57,13 +57,15 @@ def test_long_korean_body_splits_with_overlap_without_losing_content():
     assert chunks["block_id"].eq("text-001").all()
 
 
-def test_large_tables_and_diagrams_are_not_split():
+def test_large_tables_schedules_and_diagrams_are_not_split():
     document = load_documents(SAMPLE)[0]
     document["blocks"] = [
-        block for block in document["blocks"] if block["type"] in ("table", "diagram")
+        block
+        for block in document["blocks"]
+        if block["type"] in ("table", "schedule", "diagram")
     ]
     chunks = chunk_document(document, chunk_size=30, chunk_overlap=3)
-    assert len(chunks) == 2
+    assert len(chunks) == 3
     for block, row in zip(
         document["blocks"], chunks.itertuples(index=False), strict=True
     ):
@@ -72,18 +74,20 @@ def test_large_tables_and_diagrams_are_not_split():
         assert row.attributes == block["attributes"]
 
 
-def test_empty_diagram_retains_structure_and_empty_body_is_skipped():
+@pytest.mark.parametrize("block_type", ["schedule", "diagram"])
+def test_empty_whole_block_keeps_attributes_and_empty_body_is_skipped(block_type):
     document = load_documents(SAMPLE)[0]
     for block in document["blocks"]:
         if block["type"] == "text":
             block["content"] = " "
-        elif block["type"] == "diagram":
+        elif block["type"] == block_type:
             block["content"] = ""
     chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
-    assert chunks["type"].tolist() == ["table", "diagram", "image"]
-    assert chunks.at[1, "content"] == ""
-    diagram = next(block for block in document["blocks"] if block["type"] == "diagram")
-    assert chunks.at[1, "attributes"] == diagram["attributes"]
+    assert chunks["type"].tolist() == ["table", "schedule", "diagram", "image"]
+    chunk = chunks.loc[chunks["type"].eq(block_type)].iloc[0]
+    assert chunk["content"] == ""
+    block = next(block for block in document["blocks"] if block["type"] == block_type)
+    assert chunk["attributes"] == block["attributes"]
 
 
 def test_excluded_blocks_return_empty_frame_with_chunk_columns():

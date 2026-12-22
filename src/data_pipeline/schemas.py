@@ -4,7 +4,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 import pandas as pd
 
-BlockType = Literal["text", "table", "diagram", "image", "cover", "toc"]
+BlockType = Literal["text", "table", "schedule", "diagram", "image", "cover", "toc"]
 
 
 class PositionInfo(TypedDict, total=False):
@@ -45,7 +45,7 @@ class DocumentMetadata(TypedDict):
 class ParsedDocument(TypedDict):
     """원본 문서 한 건과 그 안의 블록 목록."""
 
-    document_id: str
+    document_id: str  # F와 세 자리 숫자. 실제 문서와의 대응은 문서 목록 기준.
     source_path: str
     metadata: DocumentMetadata
     blocks: list[ParsedBlock]
@@ -71,7 +71,7 @@ class Chunk(TypedDict):
 
 @dataclass
 class PipelineResult:
-    """파이프라인이 호출자(main.py)에 전달하는 결과."""
+    """파이프라인이 터미널·노트북 진입점에 전달하는 결과."""
 
     chunks: pd.DataFrame
     index_path: Path | None

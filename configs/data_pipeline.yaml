@@ -1,4 +1,4 @@
-input_path: data/examples/sample-rfp-001.json
+input_path: data/examples/parsed/F001.json
 
 chunking:
   chunk_size: 1500
@@ -9,5 +9,5 @@ embedding:
   batch_size: 32
 
 storage:
-  persist_directory: data/vector_store
+  persist_directory: data/examples/vector_store
   collection_name: rfp_chunks

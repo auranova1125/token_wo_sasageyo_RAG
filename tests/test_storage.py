@@ -116,7 +116,7 @@ def test_save_and_reload_keeps_content_caption_vectors_and_metadata(
 ):
     before = stored_chunks.copy(deep=True)
     assert (
-        storage.save_index(stored_chunks, storage_config)
+        storage.save_chunks(stored_chunks, storage_config)
         == storage_config.persist_directory
     )
     pd.testing.assert_frame_equal(stored_chunks, before)
@@ -171,12 +171,12 @@ print(collection.count())
 def test_replacement_removes_old_chunk_ids_and_keeps_other_document(
     stored_chunks, storage_config
 ):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     replacement = stored_chunks.iloc[[0]].copy()
     replacement["chunk_id"] = "a-new"
     replacement["content"] = "새 본문"
     replacement["embedding_text"] = "새 본문"
-    assert storage.save_index(replacement, storage_config) is not None
+    assert storage.save_chunks(replacement, storage_config) is not None
     collection = get_collection(storage_config)
     assert set(collection.get()["ids"]) == {"a-new", "b-text"}
     assert collection.get(ids=["a-new"])["documents"] == ["새 본문"]
@@ -186,12 +186,12 @@ def test_replacement_removes_old_chunk_ids_and_keeps_other_document(
 def test_partial_embedding_failure_preserves_a_and_still_updates_b(
     stored_chunks, storage_config
 ):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     changed = stored_chunks.copy(deep=True)
     changed.at[1, "embedding"] = None
     changed.at[0, "embedding_text"] = "저장되면 안 되는 본문"
     changed.at[2, "embedding_text"] = "새 본문 B"
-    assert storage.save_index(changed, storage_config) is not None
+    assert storage.save_chunks(changed, storage_config) is not None
     collection = get_collection(storage_config)
     assert set(collection.get()["ids"]) == {"a-text", "a-image", "b-text"}
     assert collection.get(ids=["a-text"])["documents"] == ["원래 본문 A"]
@@ -202,27 +202,27 @@ def test_partial_embedding_failure_preserves_a_and_still_updates_b(
 def test_no_completed_document_does_not_create_database(stored_chunks, storage_config):
     changed = stored_chunks.iloc[:2].copy()
     changed.at[1, "embedding"] = None
-    assert storage.save_index(changed, storage_config) is None
-    assert storage.save_index(stored_chunks.iloc[:0], storage_config) is None
+    assert storage.save_chunks(changed, storage_config) is None
+    assert storage.save_chunks(stored_chunks.iloc[:0], storage_config) is None
     assert not storage_config.persist_directory.exists()
 
 
 def test_null_metadata_clears_previous_filter_value(stored_chunks, storage_config):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     changed = stored_chunks.iloc[[0]].copy()
     changed.at[0, "metadata"] = {**changed.at[0, "metadata"], "budget": None}
-    storage.save_index(changed, storage_config)
+    storage.save_chunks(changed, storage_config)
     metadata = get_collection(storage_config).get(ids=["a-text"])["metadatas"][0]
     assert "budget" not in metadata
     assert json.loads(metadata["metadata"])["budget"] is None
 
 
 def test_incompatible_dimensions_leave_previous_records(stored_chunks, storage_config):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     changed = stored_chunks.iloc[:2].copy()
     changed["embedding"] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
     with pytest.raises(ValueError, match="임베딩 모델·차원"):
-        storage.save_index(changed, storage_config)
+        storage.save_chunks(changed, storage_config)
     collection = get_collection(storage_config)
     assert set(collection.get()["ids"]) == {"a-text", "a-image", "b-text"}
     np.testing.assert_allclose(
@@ -232,10 +232,10 @@ def test_incompatible_dimensions_leave_previous_records(stored_chunks, storage_c
 
 
 def test_other_document_cannot_take_existing_chunk_id(stored_chunks, storage_config):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     changed = stored_chunks.iloc[[0]].copy()
     changed["chunk_id"] = "b-text"
-    assert storage.save_index(changed, storage_config) is None
+    assert storage.save_chunks(changed, storage_config) is None
     metadata = get_collection(storage_config).get(ids=["b-text"])["metadatas"][0]
     assert metadata["document_id"] == "doc-b"
     assert get_collection(storage_config).count() == 3
@@ -244,7 +244,7 @@ def test_other_document_cannot_take_existing_chunk_id(stored_chunks, storage_con
 def test_failed_later_write_batch_restores_previous_document(
     stored_chunks, storage_config, monkeypatch
 ):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     client = chromadb.PersistentClient(
         path=str(storage_config.persist_directory),
         settings=Settings(anonymized_telemetry=False),
@@ -266,7 +266,7 @@ def test_failed_later_write_batch_restores_previous_document(
     changed["chunk_id"] = ["a-new-0", "a-new-1"]
     changed["parsed_document_sha256"] = "c" * 64
     changed["library_versions"] = '{"python": "failed-runtime"}'
-    assert storage.save_index(changed, storage_config) is None
+    assert storage.save_chunks(changed, storage_config) is None
     assert failed
     collection = client.get_collection(
         storage_config.collection_name, embedding_function=None
@@ -282,12 +282,12 @@ def test_failed_later_write_batch_restores_previous_document(
 def test_reproducibility_update_is_scoped_to_replaced_document(
     stored_chunks, storage_config
 ):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     changed = stored_chunks.iloc[:2].copy()
     changed["parsed_document_sha256"] = "c" * 64
     changed["chunk_size"] = 2000
     changed["library_versions"] = '{"python": "new-runtime"}'
-    storage.save_index(changed, storage_config)
+    storage.save_chunks(changed, storage_config)
     collection = get_collection(storage_config)
     a = collection.get(ids=["a-text"])["metadatas"][0]
     b = collection.get(ids=["b-text"])["metadatas"][0]
@@ -302,11 +302,11 @@ def test_reproducibility_update_is_scoped_to_replaced_document(
 def test_model_change_is_rejected_even_when_dimensions_match(
     stored_chunks, storage_config
 ):
-    storage.save_index(stored_chunks, storage_config)
+    storage.save_chunks(stored_chunks, storage_config)
     changed = stored_chunks.copy(deep=True)
     changed["embedding_model"] = "text-embedding-3-large"
     with pytest.raises(ValueError, match="임베딩 모델·차원"):
-        storage.save_index(changed, storage_config)
+        storage.save_chunks(changed, storage_config)
     collection = get_collection(storage_config)
     assert collection.metadata["embedding_model"] == "text-embedding-3-small"
     assert collection.count() == 3
@@ -329,8 +329,30 @@ def test_collection_without_model_provenance_is_not_relabelled(
         metadatas=[{"document_id": "doc-a"}],
     )
     with pytest.raises(ValueError, match="해당 정보가 없습니다"):
-        storage.save_index(stored_chunks, storage_config)
+        storage.save_chunks(stored_chunks, storage_config)
     collection = get_collection(storage_config)
     assert collection.metadata is None
     assert collection.get()["ids"] == ["legacy"]
     assert collection.get()["documents"] == ["기존 본문"]
+
+
+def test_read_chunks_filters_documents_and_returns_original_content(
+    stored_chunks, storage_config
+):
+    storage.save_chunks(stored_chunks, storage_config)
+    result = storage.read_chunks(storage_config, document_ids=["doc-a"])
+    assert set(result["chunk_id"]) == {"a-text", "a-image"}
+    assert "embedding" not in result.columns
+    image = result.loc[result["type"].eq("image")].iloc[0]
+    assert image["content"] == "images/a.png"
+    assert image["embedding_text"] == "이미지 캡션"
+    assert (
+        len(storage.read_chunks(storage_config, document_ids=["doc-a"], limit=1)) == 1
+    )
+
+
+def test_read_chunks_does_not_create_missing_database(storage_config):
+    assert storage.read_chunks(storage_config, document_ids=[]).empty
+    with pytest.raises(FileNotFoundError, match="Chroma DB"):
+        storage.read_chunks(storage_config, document_ids=["doc-a"])
+    assert not storage_config.persist_directory.exists()

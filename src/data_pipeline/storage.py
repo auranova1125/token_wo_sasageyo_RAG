@@ -74,7 +74,7 @@ def _upsert_batches(
         )
 
 
-def save_index(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
+def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
     """완료된 문서만 Chroma에 교체 저장한다. 저장한 문서가 없으면 None을 반환한다."""
     chunks = select_storage_chunks(chunks)
     if chunks.empty:
@@ -207,3 +207,29 @@ def save_index(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
         )
 
     return config.persist_directory if saved else None
+
+
+def read_chunks(
+    config: StorageConfig, *, document_ids: list[str], limit: int = 20
+) -> pd.DataFrame:
+    """저장된 청크 본문과 메타데이터를 확인한다. 벡터와 임베딩 API는 사용하지 않는다."""
+    if not document_ids:
+        return pd.DataFrame()
+    if not (config.persist_directory / "chroma.sqlite3").is_file():
+        raise FileNotFoundError(
+            f"Chroma DB를 찾을 수 없습니다: {config.persist_directory}"
+        )
+    client = chromadb.PersistentClient(
+        path=str(config.persist_directory),
+        settings=Settings(anonymized_telemetry=False),
+    )
+    collection = client.get_collection(config.collection_name, embedding_function=None)
+    stored = collection.get(
+        where={"document_id": {"$in": document_ids}},
+        include=["documents", "metadatas"],
+        limit=limit,
+    )
+    chunks = pd.DataFrame(stored["metadatas"])
+    chunks.insert(0, "chunk_id", stored["ids"])
+    chunks["embedding_text"] = stored["documents"]
+    return chunks

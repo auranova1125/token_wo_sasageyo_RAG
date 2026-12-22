@@ -1,4 +1,5 @@
 import json
+import os
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -7,6 +8,7 @@ import chromadb
 import httpx
 import pandas as pd
 import pytest
+import yaml
 from chromadb.config import Settings
 from openai import APIConnectionError
 
@@ -238,7 +240,13 @@ def test_main_saves_pipeline_result_and_reloads_image_caption(api, pipeline_conf
 
     result = prepare_data()
     assert isinstance(result.chunks, pd.DataFrame)
-    assert result.chunks["type"].tolist() == ["text", "table", "diagram", "image"]
+    assert result.chunks["type"].tolist() == [
+        "text",
+        "table",
+        "schedule",
+        "diagram",
+        "image",
+    ]
     assert result.chunks["embedding"].notna().all()
     assert result.index_path == pipeline_config.storage.persist_directory
     collection = chromadb.PersistentClient(
@@ -319,28 +327,55 @@ def notebook_cells():
             encoding="utf-8"
         )
     )
-    # 첫 코드 셀은 커널의 작업 경로 설정이므로 결과 확인 셀부터 실행한다.
     return [
         "".join(cell["source"])
         for cell in notebook["cells"]
         if cell["cell_type"] == "code"
-    ][1:]
+    ]
+
+
+@pytest.fixture
+def notebook_project(tmp_path, pipeline_config, monkeypatch):
+    import main
+
+    root = tmp_path / "notebook-project"
+    (root / "configs").mkdir(parents=True)
+    (root / "notebooks").mkdir()
+    (root / "src").symlink_to(main.PROJECT_ROOT / "src", target_is_directory=True)
+    data = yaml.safe_load(main.DATA_CONFIG_PATH.read_text(encoding="utf-8"))
+    data["input_path"] = str(pipeline_config.input_path)
+    data["storage"]["persist_directory"] = str(
+        pipeline_config.storage.persist_directory
+    )
+    (root / "configs/data_pipeline.yaml").write_text(
+        yaml.safe_dump(data), encoding="utf-8"
+    )
+    (root / ".env").write_text("OPENAI_API_KEY=notebook-env-key\n", encoding="utf-8")
+    monkeypatch.setenv("OPENAI_API_KEY", "notebook-existing-key")
+    monkeypatch.syspath_prepend(str(root))
+    monkeypatch.chdir(root / "notebooks")
+    monkeypatch.setattr(
+        main,
+        "prepare_data",
+        Mock(side_effect=AssertionError("노트북은 main.py에 의존하면 안 됩니다.")),
+    )
+    return root
 
 
 def test_notebook_displays_current_logs_chunks_and_persisted_results(
-    api, pipeline_config, notebook_cells
+    api, pipeline_config, notebook_cells, notebook_project
 ):
-    import main
-
-    main.DATA_LOG_PATH.parent.mkdir(parents=True)
-    main.DATA_LOG_PATH.write_text('{"event": "previous_run"}\n', encoding="utf-8")
-    namespace = {"project_root": main.PROJECT_ROOT}
+    log_path = notebook_project / "artifacts/logs/data_pipeline.jsonl"
+    log_path.parent.mkdir(parents=True)
+    log_path.write_text('{"event": "previous_run"}\n', encoding="utf-8")
+    namespace = {}
     with patch("IPython.display.display"):
         for cell in notebook_cells:
             exec(compile(cell, "data_pipeline.ipynb", "exec"), namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 API로 검증한다.
     assert "previous_run" not in namespace["run_logs"]["event"].tolist()
     assert namespace["run_logs"]["event"].iloc[-1] == "pipeline_completed"
-    assert len(namespace["chunk_view"]) == 4
+    assert len(namespace["chunk_view"]) == 5
+    assert namespace["result"].index_path == pipeline_config.storage.persist_directory
     assert set(namespace["stored_chunks"]["chunk_id"]) == set(
         namespace["chunks"]["chunk_id"]
     )
@@ -348,21 +383,72 @@ def test_notebook_displays_current_logs_chunks_and_persisted_results(
     client.embeddings.create.assert_called_once()
 
 
-def test_notebook_shows_input_failure_logs_and_reraises(
-    api, pipeline_config, notebook_cells
+@pytest.mark.parametrize("failure", ["input", "config"])
+def test_notebook_shows_failure_logs_and_reraises(
+    api, pipeline_config, notebook_cells, notebook_project, failure
+):
+    if failure == "input":
+        pipeline_config.input_path.write_text("{}", encoding="utf-8")
+    else:
+        (notebook_project / "configs/data_pipeline.yaml").write_text(
+            "[]", encoding="utf-8"
+        )
+    namespace = {}
+    with patch("IPython.display.display"), pytest.raises((ValueError, TypeError)):
+        for cell in notebook_cells:
+            exec(compile(cell, "data_pipeline.ipynb", "exec"), namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 API로 검증한다.
+    error = namespace["run_logs"].iloc[-1]
+    assert error["event"] == (
+        "pipeline_failed" if failure == "input" else "configuration_failed"
+    )
+    if failure == "input":
+        assert error["stage"] == "input"
+    assert error["level"] == "ERROR"
+    assert error["exception"]
+    api.assert_not_called()
+
+
+def test_notebook_empty_result_skips_api_and_index_read(
+    api, pipeline_config, notebook_cells, notebook_project
+):
+    document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
+    document["blocks"] = [
+        block for block in document["blocks"] if block["type"] in {"cover", "toc"}
+    ]
+    pipeline_config.input_path.write_text(json.dumps(document), encoding="utf-8")
+    namespace = {}
+    with patch("IPython.display.display"):
+        for cell in notebook_cells:
+            exec(compile(cell, "data_pipeline.ipynb", "exec"), namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 API로 검증한다.
+    assert namespace["chunk_view"].empty
+    assert namespace["stored_chunks"].empty
+    assert namespace["result"].index_path is None
+    api.assert_not_called()
+    assert not pipeline_config.storage.persist_directory.exists()
+
+
+@pytest.mark.parametrize("existing_key", [None, "already-configured-key"])
+def test_main_loads_root_dotenv_before_api_and_preserves_environment(
+    api, pipeline_config, tmp_path, monkeypatch, existing_key
 ):
     import main
 
-    pipeline_config.input_path.write_text("{}", encoding="utf-8")
-    namespace = {"project_root": main.PROJECT_ROOT}
-    with patch("IPython.display.display"), pytest.raises(ValueError):
-        exec(compile(notebook_cells[0], "data_pipeline.ipynb", "exec"), namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 API로 검증한다.
-    error = namespace["run_logs"].iloc[-1]
-    assert error["event"] == "pipeline_failed"
-    assert error["stage"] == "input"
-    assert error["level"] == "ERROR"
-    assert "ValidationError" in error["exception"]
-    api.assert_not_called()
+    (tmp_path / ".env").write_text("OPENAI_API_KEY=dotenv-test-key\n", encoding="utf-8")
+    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", existing_key or "temporary-key")
+    if existing_key is None:
+        monkeypatch.delenv("OPENAI_API_KEY")
+    seen_keys = []
+    context = api.return_value
+
+    def client_with_environment(**kwargs):
+        seen_keys.append(os.environ.get("OPENAI_API_KEY"))
+        return context
+
+    api.side_effect = client_with_environment
+    main.main()
+    assert seen_keys == [existing_key or "dotenv-test-key"]
+    assert pipeline_config.storage.persist_directory.is_dir()
 
 
 def test_invalid_chunking_is_logged_with_document_and_stage(
@@ -380,6 +466,6 @@ def test_invalid_chunking_is_logged_with_document_and_stage(
     chunking_error = next(
         event for event in events if event["event"] == "chunking_failed"
     )
-    assert chunking_error["document_id"] == "sample-rfp-001"
+    assert chunking_error["document_id"] == "F001"
     assert events[-1]["stage"] == "chunking"
     api.assert_not_called()

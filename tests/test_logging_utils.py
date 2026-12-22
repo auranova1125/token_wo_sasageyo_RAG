@@ -4,7 +4,7 @@ import logging
 import pandas as pd
 import pytest
 
-from src.data_pipeline.logging_utils import configure_logging, log_event
+from src.data_pipeline.logging_utils import configure_logging, log_event, read_logs
 
 
 @pytest.fixture
@@ -104,3 +104,16 @@ def test_plain_python_log_messages_remain_readable(tmp_path, pipeline_logger):
     configure_logging(path)
     logging.getLogger("src.data_pipeline.chunking").info("일반 로그 %s", "내용")
     assert json.loads(path.read_text())["message"] == "일반 로그 내용"
+
+
+def test_read_logs_uses_byte_offset_after_unicode_records(tmp_path, pipeline_logger):
+    path = tmp_path / "events.jsonl"
+    configure_logging(path)
+    log_event("src.data_pipeline.pipeline", "previous_run", document_id="이전 문서")
+    offset = path.stat().st_size
+    log_event("src.data_pipeline.pipeline", "pipeline_started", document_id="F001")
+    logs = read_logs(path, offset=offset)
+    assert logs["event"].tolist() == ["pipeline_started"]
+    assert logs.iloc[0]["document_id"] == "F001"
+    assert read_logs(path, offset=path.stat().st_size).empty
+    assert read_logs(tmp_path / "missing.jsonl").empty

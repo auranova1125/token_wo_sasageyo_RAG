@@ -8,7 +8,7 @@ from .document_input import load_documents
 from .embedding import embed_chunks
 from .logging_utils import log_event
 from .schemas import PipelineResult
-from .storage import save_index
+from .storage import save_chunks
 
 
 def run_pipeline(config: PipelineConfig) -> PipelineResult:
@@ -45,7 +45,7 @@ def run_pipeline(config: PipelineConfig) -> PipelineResult:
 
         # 4. Chroma에 검색용 청크·벡터·메타데이터 저장
         stage = "storage"
-        index_path = save_index(chunks, config.storage)
+        index_path = save_chunks(chunks, config.storage)
     except Exception as error:
         log_event(
             __name__,

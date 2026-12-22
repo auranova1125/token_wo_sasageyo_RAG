@@ -5,10 +5,9 @@ import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    import pandas as pd
+import pandas as pd
 
 _IDENTITY_FIELDS = (
     "document_id",
@@ -82,3 +81,13 @@ def log_event(
         json.dumps(payload, ensure_ascii=False, default=str),
         exc_info=exc_info,
     )
+
+
+def read_logs(log_path: str | Path, *, offset: int = 0) -> pd.DataFrame:
+    """지정한 바이트 위치부터 JSONL 로그를 읽어 이벤트별 DataFrame으로 반환한다."""
+    log_path = Path(log_path)
+    if not log_path.is_file():
+        return pd.DataFrame()
+    with log_path.open(encoding="utf-8") as file:
+        file.seek(offset)
+        return pd.DataFrame(json.loads(line) for line in file if line.strip())

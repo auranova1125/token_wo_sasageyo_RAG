@@ -69,7 +69,7 @@ def chunk_document(
                 else []
             )
         else:
-            # 표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
+            # 표·일정표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
             content_segments = [block["content"]]
 
         for sequence_in_block, content in enumerate(content_segments):
