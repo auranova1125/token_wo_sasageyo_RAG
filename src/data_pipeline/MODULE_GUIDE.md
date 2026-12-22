@@ -14,22 +14,23 @@
 | `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `PipelineResult` | 입력 문서, 청크 행, 반환 결과의 형식 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)` | 문서 객체 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
-| `embedding.py` | `build_embedding_text(chunk)`, `embed_texts(texts, *, client, model)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성, API 요청, 청크 DataFrame에 입력 문자열·벡터 추가 |
+| `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |
 | `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
-| `logging_utils.py` | `configure_logging(log_path)`, `log_event(module_name, event, ...)`, `read_logs(log_path, *, offset=0)` | 공통 형식의 로그 기록과 이벤트 DataFrame 조회 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행해 `PipelineResult` 반환 |
 
 `PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
 각 처리 모듈은 전달받은 설정을 사용한다.
 `src/data_pipeline/__main__.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
 데이터 준비는 별도 사전 작업이며, 루트 `main.py`는 RAG용으로 둔다.
+문자열 목록의 임베딩 요청은 `src/common/embedding.py`의 `embed_texts()`를 사용한다.
+로그 설정·기록·조회는 `src/common/logging_utils.py`를 사용한다.
 
 ## 실행과 설정
 
 ```text
 src/data_pipeline/__main__.py / notebooks/data_pipeline.ipynb
   ├─ load_dotenv(project_root / ".env", override=False)
-  ├─ configure_logging(log_path)
+  ├─ configure_logging(log_path, logger_name="src.data_pipeline")
   ├─ load_config(config_path, project_root=project_root)
   └─ run_pipeline(config)
        ├─ load_documents(config.input_path)
@@ -211,7 +212,8 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 각 모듈은 `log_event()`로 이벤트를 기록한다. `context`에 문서·블록 딕셔너리 또는 청크 행을 전달하면
 식별정보만 추출하며, `reason`·토큰 수·처리 건수 등은 추가 필드로 전달한다.
-각 진입점은 `configure_logging()`으로 출력을 설정하며 재실행 시 핸들러를 중복 생성하지 않는다.
+각 진입점은 `configure_logging(log_path, logger_name="src.data_pipeline")`으로 출력을 설정한다.
+재실행 시 핸들러를 중복 생성하지 않으며, `src.rag`의 로그 설정과 파일에 영향을 주지 않는다.
 설정 로딩의 성공·실패는 `load_config()`가 기록하므로 어느 진입점에서 호출해도 같은 로그를 남긴다.
 `read_logs(log_path, *, offset=0)`는 지정한 바이트 위치 이후의 이벤트를 DataFrame으로 반환한다.
 

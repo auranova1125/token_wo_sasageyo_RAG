@@ -77,6 +77,7 @@ LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
 [configs/rag.yaml](../configs/rag.yaml)을 [config.py](../src/rag/config.py)의 `load_config()`로 읽는다.
 설정 파일은 프로젝트 루트의 `configs/` 바로 아래에 두며, DB 상대 경로는 실행 위치와 무관하게 프로젝트 루트에서 해석한다.
 설정을 읽는 동안 DB를 생성하거나 모델을 호출하지 않는다. 기존 DB의 존재·컬렉션·임베딩 호환성 검사는 검색 모듈에서 처리한다.
+설정 로딩의 성공·실패는 `src.rag.config` 이름으로 공통 로그에 기록한다.
 
 - `retrieval`: DB 경로, 컬렉션, 질문 임베딩 모델, `top_k`.
 - `context`: 답변에 제공할 문서 메타데이터 필드 목록. 기준값은 아래의 9개 필드다.
@@ -96,6 +97,22 @@ LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
 출처의 `evidence_type`은 `content`, `metadata`, `image`로 구분한다.
 메타데이터 출처에는 무관한 블록·페이지를 붙이지 않고, 이미지 출처에는 실제 전달한 이미지 경로를 연결한다.
 컨텍스트의 이미지 입력은 [LangChain 표준 콘텐츠 블록](https://docs.langchain.com/oss/python/langchain/messages#multimodal-content)을 사용한다.
+
+### 공통 임베딩과 로그
+
+`src/common/embedding.py`의 `embed_texts(texts, *, client, model)`은 문자열 목록을 요청하고 응답 인덱스를 기준으로
+벡터를 입력 순서에 맞춘다. 개수·인덱스·유효한 숫자·응답 내 차원을 검사하며, 오류는 호출자에게 전달한다.
+데이터 파이프라인의 청크 임베딩과 RAG의 질문 임베딩에서 재사용한다.
+청크의 캡션 선택과 배치 구성은 데이터 파이프라인에 두고, 질문 처리·컬렉션 호환성 검사는 검색 모듈에 둔다.
+LCEL은 이 공통 함수를 호출하는 검색 단계를 연결한다.
+
+`src/common/logging_utils.py`는 로그 설정·이벤트 기록·조회 함수를 제공한다.
+진입점에서 `configure_logging(log_path, logger_name="src.rag")`를 호출하면
+`src.rag` 하위 모듈의 로그를 `artifacts/logs/rag.jsonl`에 기록할 수 있다.
+데이터 준비는 같은 함수에 `logger_name="src.data_pipeline"`과 별도 파일 경로를 전달한다.
+파일에는 `INFO` 이상, 터미널에는 `WARNING` 이상을 기록하며 같은 패키지의 출력을 재설정해도 중복되지 않는다.
+`read_logs(log_path, *, offset=0)`로 해당 실행 이후의 로그를 DataFrame으로 확인한다.
+루트 진입점의 실제 RAG 초기화는 검색·컨텍스트·생성 모듈을 연결할 때 활성화한다.
 
 ## 검색 결과와 답변 컨텍스트
 

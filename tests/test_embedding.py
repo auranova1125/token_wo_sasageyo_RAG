@@ -12,6 +12,7 @@ import yaml
 from chromadb.config import Settings
 from openai import APIConnectionError
 
+from src.common.embedding import embed_texts
 from src.data_pipeline import embedding
 from src.data_pipeline.config import EmbeddingConfig
 from src.data_pipeline.storage import select_storage_chunks
@@ -184,22 +185,43 @@ def test_embed_texts_rejects_invalid_vectors(vector):
         data=[SimpleNamespace(index=0, embedding=vector)]
     )
     with pytest.raises(ValueError):
-        embedding.embed_texts(["문장"], client=client, model=CONFIG.model)
+        embed_texts(["문장"], client=client, model=CONFIG.model)
 
 
-def test_embed_texts_rejects_missing_response_items():
+@pytest.mark.parametrize("indices", [[0], [0, 0], [0, 2], [0, 1, 2]])
+def test_embed_texts_rejects_missing_or_invalid_response_indices(indices):
     client = Mock()
     client.embeddings.create.return_value = SimpleNamespace(
-        data=[SimpleNamespace(index=0, embedding=[0.1, 0.2])]
+        data=[SimpleNamespace(index=index, embedding=[0.1, 0.2]) for index in indices]
     )
     with pytest.raises(ValueError, match="인덱스"):
-        embedding.embed_texts(["문장1", "문장2"], client=client, model=CONFIG.model)
+        embed_texts(["문장1", "문장2"], client=client, model=CONFIG.model)
 
 
 def test_embed_texts_empty_input_does_not_call_api():
     client = Mock()
-    assert embedding.embed_texts([], client=client, model=CONFIG.model) == []
+    assert embed_texts([], client=client, model=CONFIG.model) == []
     client.embeddings.create.assert_not_called()
+
+
+def test_common_embedding_restores_input_order_and_rejects_dimension_mismatch():
+    client = Mock()
+    client.embeddings.create.return_value = SimpleNamespace(
+        data=[
+            SimpleNamespace(index=1, embedding=[0.3, 0.4]),
+            SimpleNamespace(index=0, embedding=[0.1, 0.2]),
+        ]
+    )
+    assert embed_texts(["문서", "질문"], client=client, model=CONFIG.model) == [
+        [0.1, 0.2],
+        [0.3, 0.4],
+    ]
+    client.embeddings.create.assert_called_once_with(
+        model=CONFIG.model, input=["문서", "질문"], encoding_format="float"
+    )
+    client.embeddings.create.return_value.data[0].embedding = [0.3]
+    with pytest.raises(ValueError, match="차원"):
+        embed_texts(["문서", "질문"], client=client, model=CONFIG.model)
 
 
 def test_failed_rerun_does_not_reuse_previous_vectors(chunks, api):

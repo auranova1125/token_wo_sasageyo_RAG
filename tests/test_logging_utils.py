@@ -1,27 +1,31 @@
 import json
 import logging
+from io import StringIO
 
 import pandas as pd
 import pytest
 
-from src.data_pipeline.logging_utils import configure_logging, log_event, read_logs
+from src.common.logging_utils import configure_logging, log_event, read_logs
 
 
 @pytest.fixture
-def pipeline_logger():
-    logger = logging.getLogger("src.data_pipeline")
-    handlers, level = logger.handlers[:], logger.level
-    for handler in handlers:
-        logger.removeHandler(handler)
-    try:
-        yield logger
-    finally:
+def app_loggers():
+    saved = []
+    for name in ("src.data_pipeline", "src.rag"):
+        logger = logging.getLogger(name)
+        saved.append((logger, logger.handlers[:], logger.level))
         for handler in logger.handlers[:]:
             logger.removeHandler(handler)
-            handler.close()
-        for handler in handlers:
-            logger.addHandler(handler)
-        logger.setLevel(level)
+    try:
+        yield
+    finally:
+        for logger, handlers, level in saved:
+            for handler in logger.handlers[:]:
+                logger.removeHandler(handler)
+                handler.close()
+            for handler in handlers:
+                logger.addHandler(handler)
+            logger.setLevel(level)
 
 
 def test_common_event_extracts_identity_without_copying_content(caplog):
@@ -55,13 +59,13 @@ def test_common_event_extracts_identity_without_copying_content(caplog):
 
 
 def test_configuration_appends_jsonl_without_duplicate_handlers(
-    tmp_path, pipeline_logger, capsys
+    tmp_path, app_loggers, capsys
 ):
     root_handlers = logging.getLogger().handlers[:]
     path = tmp_path / "logs" / "data_pipeline.jsonl"
-    configure_logging(path)
+    configure_logging(path, logger_name="src.data_pipeline")
     log_event("src.data_pipeline.document_input", "document_loaded", document_id="한글")
-    configure_logging(path)
+    configure_logging(path, logger_name="src.data_pipeline")
     log_event(
         "src.data_pipeline.storage", "storage_document_failed", level=logging.ERROR
     )
@@ -78,9 +82,9 @@ def test_configuration_appends_jsonl_without_duplicate_handlers(
     assert "document_loaded" not in capsys.readouterr().err
 
 
-def test_traceback_is_saved_on_one_jsonl_line(tmp_path, pipeline_logger):
+def test_traceback_is_saved_on_one_jsonl_line(tmp_path, app_loggers):
     path = tmp_path / "events.jsonl"
-    configure_logging(path)
+    configure_logging(path, logger_name="src.data_pipeline")
     try:
         raise ValueError("잘못된 입력")
     except ValueError as error:
@@ -99,16 +103,16 @@ def test_traceback_is_saved_on_one_jsonl_line(tmp_path, pipeline_logger):
     assert "ValueError: 잘못된 입력" in event["exception"]
 
 
-def test_plain_python_log_messages_remain_readable(tmp_path, pipeline_logger):
+def test_plain_python_log_messages_remain_readable(tmp_path, app_loggers):
     path = tmp_path / "events.jsonl"
-    configure_logging(path)
+    configure_logging(path, logger_name="src.data_pipeline")
     logging.getLogger("src.data_pipeline.chunking").info("일반 로그 %s", "내용")
     assert json.loads(path.read_text())["message"] == "일반 로그 내용"
 
 
-def test_read_logs_uses_byte_offset_after_unicode_records(tmp_path, pipeline_logger):
+def test_read_logs_uses_byte_offset_after_unicode_records(tmp_path, app_loggers):
     path = tmp_path / "events.jsonl"
-    configure_logging(path)
+    configure_logging(path, logger_name="src.data_pipeline")
     log_event("src.data_pipeline.pipeline", "previous_run", document_id="이전 문서")
     offset = path.stat().st_size
     log_event("src.data_pipeline.pipeline", "pipeline_started", document_id="F001")
@@ -117,3 +121,66 @@ def test_read_logs_uses_byte_offset_after_unicode_records(tmp_path, pipeline_log
     assert logs.iloc[0]["document_id"] == "F001"
     assert read_logs(path, offset=path.stat().st_size).empty
     assert read_logs(tmp_path / "missing.jsonl").empty
+
+
+def test_package_logs_remain_separate_after_reconfiguration(tmp_path, app_loggers):
+    data_path = tmp_path / "data_pipeline.jsonl"
+    rag_path = tmp_path / "rag.jsonl"
+    next_rag_path = tmp_path / "next_rag.jsonl"
+    configure_logging(data_path, logger_name="src.data_pipeline")
+    configure_logging(rag_path, logger_name="src.rag")
+    log_event("src.rag.pipeline", "first_question", question="제출 기한은?")
+    configure_logging(next_rag_path, logger_name="src.rag")
+    log_event("src.data_pipeline.pipeline", "pipeline_completed")
+    log_event("src.rag.pipeline", "next_question", question="사업 예산은?")
+
+    assert read_logs(data_path)["event"].tolist() == ["pipeline_completed"]
+    assert read_logs(rag_path)["event"].tolist() == ["first_question"]
+    assert read_logs(next_rag_path)["event"].tolist() == ["next_question"]
+
+
+def test_other_handlers_are_preserved(tmp_path, app_loggers):
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    logger = logging.getLogger("src.rag")
+    logger.addHandler(handler)
+    path = tmp_path / "rag.jsonl"
+    configure_logging(path, logger_name="src.rag")
+    configure_logging(path, logger_name="src.rag")
+    log_event("src.rag.pipeline", "question_received")
+
+    assert handler in logger.handlers
+    assert len(stream.getvalue().splitlines()) == 1
+    assert read_logs(path)["event"].tolist() == ["question_received"]
+
+
+def test_rag_configuration_success_and_failure_are_persisted(tmp_path, app_loggers):
+    from src.rag.config import load_config
+
+    path = tmp_path / "rag.jsonl"
+    configure_logging(path, logger_name="src.rag")
+    root = tmp_path / "project"
+    (root / "configs").mkdir(parents=True)
+    config_path = root / "configs" / "rag.yaml"
+    config_path.write_text(
+        "retrieval:\n"
+        "  persist_directory: data/vector_store\n"
+        "  collection_name: rfp_chunks\n"
+        "  embedding_model: text-embedding-3-small\n"
+        "  top_k: 5\n"
+        "context:\n"
+        "  metadata_fields: [project_name, budget]\n"
+        "generation:\n"
+        "  model: gpt-6-luna\n",
+        encoding="utf-8",
+    )
+    load_config(config_path, project_root=root)
+    config_path.write_text("[]", encoding="utf-8")
+    with pytest.raises(TypeError):
+        load_config(config_path, project_root=root)
+
+    events = read_logs(path)
+    assert events["event"].tolist() == ["configuration_loaded", "configuration_failed"]
+    assert events["module"].eq("src.rag.config").all()
+    assert events.iloc[1]["level"] == "ERROR"
+    assert "TypeError" in events.iloc[1]["exception"]

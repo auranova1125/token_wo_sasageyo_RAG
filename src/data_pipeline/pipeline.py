@@ -2,11 +2,12 @@ import logging
 
 import pandas as pd
 
+from src.common.logging_utils import log_event
+
 from .chunking import chunk_document
 from .config import PipelineConfig
 from .document_input import load_documents
 from .embedding import embed_chunks
-from .logging_utils import log_event
 from .schemas import PipelineResult
 from .storage import save_chunks
 

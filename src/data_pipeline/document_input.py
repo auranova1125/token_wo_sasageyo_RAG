@@ -7,7 +7,8 @@ from typing import cast
 
 from pydantic import TypeAdapter
 
-from .logging_utils import log_event
+from src.common.logging_utils import log_event
+
 from .schemas import ParsedBlock, ParsedDocument
 
 _DOCUMENT_ADAPTER = TypeAdapter(ParsedDocument)

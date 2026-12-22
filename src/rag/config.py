@@ -1,9 +1,11 @@
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from src.common.logging_utils import log_event
 from src.data_pipeline.schemas import DocumentMetadata
 
 
@@ -50,6 +52,24 @@ def _required_text(section: dict[str, Any], field: str, *, name: str) -> str:
 
 
 def load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
+    """RAG 설정을 검증하고 성공·실패를 공통 형식으로 기록한다."""
+    try:
+        config = _load_config(path, project_root=project_root)
+    except Exception as error:
+        log_event(
+            __name__,
+            "configuration_failed",
+            level=logging.ERROR,
+            config_path=Path(path),
+            reason=f"{type(error).__name__}: {error}",
+            exc_info=True,
+        )
+        raise
+    log_event(__name__, "configuration_loaded", config_path=Path(path))
+    return config
+
+
+def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
     """configs 바로 아래의 설정을 읽는다. DB·모델은 초기화하지 않는다."""
     project_root = Path(project_root).resolve()
     config_path = Path(path).resolve()

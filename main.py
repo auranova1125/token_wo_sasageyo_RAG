@@ -18,7 +18,7 @@ def main() -> None:
     load_dotenv(PROJECT_ROOT / ".env", override=False)
 
     # 2. 로그·설정 준비 — 모듈 구현 후 연결할 의사코드
-    # configure_logging(LOG_PATH)
+    # configure_logging(LOG_PATH, logger_name="src.rag")
     # config = load_config(CONFIG_PATH, project_root=PROJECT_ROOT)
     # chain = build_rag_chain(config)  # 질문 루프 밖에서 한 번만 구성
 

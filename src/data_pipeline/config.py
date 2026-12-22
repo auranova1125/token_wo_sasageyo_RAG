@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from .logging_utils import log_event
+from src.common.logging_utils import log_event
 
 
 @dataclass(frozen=True)

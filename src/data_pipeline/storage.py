@@ -8,8 +8,9 @@ from chromadb.api.models.Collection import Collection
 from chromadb.config import Settings
 from chromadb.errors import ChromaError
 
+from src.common.logging_utils import log_event
+
 from .config import StorageConfig
-from .logging_utils import log_event
 from .schemas import DocumentMetadata
 
 
