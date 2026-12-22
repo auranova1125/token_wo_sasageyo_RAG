@@ -227,6 +227,7 @@ def blocks_to_text(blocks, table_as="markdown"):
 import re
 from pathlib import Path
 
+from .common_rules import TOC_LINE, toc_mark
 from .equation import equation_text
 
 TAG_BIN_DATA = 18        # DocInfo: 그림 파일 목록
@@ -348,11 +349,44 @@ def number_tables(table, tid, parent, out):
         number_tables(child, f"{tid}-{k}", tid, out)
 
 
+def box_texts(table):
+    """상자 안의 문단 글 (안쪽 표의 칸 글까지)."""
+    out = [p for c in table.cells for p in c["parts"] if isinstance(p, str)]
+    return out + [t for child in table.children for t in box_texts(child)]
+
+
+def is_box(table):
+    """[1칸 상자] 안에 다른 표가 있는 1칸 표인가 (크기는 보지 않는다).
+    작성자가 표·설명을 테두리로 두르려고 만든 상자다 (예: F084 서식 상자 안의 "가. 주요 사업 내용" + 사업 목록 표).
+    목차를 담은 상자는 빼고 예전처럼 둔다. 풀면 쪽 번호 없는 목차 줄("1. 사업개요")에서 목차 찾기가 끊긴다 (F009).
+    안에 표가 없는 1칸 상자(서식 양식, 안내문)는 풀지 않는다: 풀면 양식의 번호 줄(Ⅰ.~Ⅵ.)이 본문 제목이 된다."""
+    if not (table.rows * table.cols == 1 and len(table.cells) == 1 and table.children):
+        return False
+    texts = [t.strip() for t in box_texts(table)]
+    return not (any(toc_mark(t) is not None for t in texts) or sum(bool(TOC_LINE.search(t)) for t in texts) >= 3)
+
+
+def number_top_table(table, tid, out):
+    """본문 바로 아래의 표를 블록으로 꺼낸다. 1칸 상자(is_box)는 블록으로 만들지 않고,
+    상자 안의 문단과 표를 원래 순서대로 하나씩 꺼낸다 (예전: 문단을 한 줄로 이어 붙이고 표는 상자 뒤로 몰았다).
+    표 번호는 그대로 쓴다: 61번 상자 안의 표는 "61-1", "61-2". 상자 안의 상자도 다시 푼다.
+    꺼낸 블록에는 in_box(상자 번호)를 남긴다 (제목 판단에 쓰고, 규격 JSON에는 넣지 않는다)."""
+    if not is_box(table):
+        return number_tables(table, tid, None, out)
+    for part in [" ".join(p for p in table.caption if p), *table.cells[0]["parts"]]:
+        if isinstance(part, tuple):                       # 안쪽 표 자리: 그 표를 바로 여기에 꺼낸다
+            start = len(out)
+            number_top_table(table.children[part[1]], f"{tid}-{part[1] + 1}", out)
+            out[start].setdefault("in_box", tid)
+        elif part.strip():
+            out.append({"type": "text", "text": part, "in_box": tid})
+
+
 def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
     """[olefile 추출] hwp를 서식 정보까지 담은 블록 목록으로 읽는다 (공통 블록 형식: common_rules.py 참고).
 
     읽는 것: 본문 글, 수식(글로 바꿔 원래 자리에), 표(칸 위치·합침·높이·배경색·테두리·캡션), 표 안의 표(따로),
-            그림 자리(+파일 저장).
+            표를 감싼 1칸 상자(풀어서 안의 문단·표를 원래 순서로), 그림 자리(+파일 저장).
     버리는 것: 머리말·꼬리말 (쪽마다 반복되는 장식).
     """
     f = olefile.OleFileIO(str(path))
@@ -398,7 +432,7 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
                         outer.cells[-1]["parts"].append(("NESTED", len(outer.children) - 1))
                     elif not stack:
                         top_tables += 1
-                        number_tables(done, str(top_tables), None, blocks)
+                        number_top_table(done, str(top_tables), blocks)
             top = stack[-1] if stack else None
             if top is not None and not isinstance(top, RichTable):
                 continue                                    # 머리말·꼬리말 안쪽은 버림
@@ -446,7 +480,7 @@ def extract_hwp_rich(path, image_dir=None, doc_id="doc"):
             done = stack.pop()
             if isinstance(done, RichTable) and not stack:
                 top_tables += 1
-                number_tables(done, str(top_tables), None, blocks)
+                number_top_table(done, str(top_tables), blocks)
     f.close()
     fill_equations(blocks, equations)
     # 본문에서 쓰지 않은 그림 파일은 지운다 (머리말·꼬리말 그림 등). 본문에 자리 표시가 없어 아무도 가리키지
@@ -497,6 +531,11 @@ def detect_headings(blocks, max_depth=3):
     order = [name for name, _ in HEAD_PATTERNS if count.get(name, 0) >= 2]
     level_of = {name: k + 1 for k, name in enumerate(order[:max_depth])}
     for i, name in cands:
-        if name in level_of:
+        # 1칸 상자에서 꺼낸 "1.", "1)" 줄은 제목으로 보지 않는다. 서식 상자 안의 숫자 줄은 대부분 작성 요령·참고
+        # 목록이다 (예: "※ 참고" 아래 "1. 용지가 부족할 경우 별지사용"). 목차에 있는 줄은 목차로 제목이 된다.
+        if name in level_of and not (blocks[i].get("in_box") and name in BOX_SKIP_SHAPES):
             blocks[i]["heading_level"] = level_of[name]
     return {"heading_order": order[:max_depth]}
+
+
+BOX_SKIP_SHAPES = {"숫자", "숫자)"}
