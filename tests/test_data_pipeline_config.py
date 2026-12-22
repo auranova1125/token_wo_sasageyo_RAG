@@ -1,0 +1,30 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from src.data_pipeline.config import load_config
+
+
+@pytest.fixture
+def config_file(tmp_path):
+    baseline = Path(__file__).resolve().parents[1] / "configs/data_pipeline.yaml"
+    path = tmp_path / "configs/data_pipeline.yaml"
+    path.parent.mkdir()
+    path.write_text(baseline.read_text(encoding="utf-8"), encoding="utf-8")
+    return path
+
+
+def test_storage_metric_is_explicit_without_creating_database(config_file, tmp_path):
+    config = load_config(config_file, project_root=tmp_path)
+    assert config.storage.distance_metric == "cosine"
+    assert not config.storage.persist_directory.exists()
+
+
+@pytest.mark.parametrize("metric", ["euclidean", "", None, 1])
+def test_invalid_storage_metric_is_rejected(config_file, tmp_path, metric):
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    data["storage"]["distance_metric"] = metric
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises((ValueError, TypeError), match="distance_metric"):
+        load_config(config_file, project_root=tmp_path)

@@ -22,7 +22,9 @@
 | 문서 저장소 | 데이터 파이프라인이 생성한 Chroma 컬렉션 |
 | 질문 임베딩 | `text-embedding-3-small`. 저장된 벡터의 모델·차원과 일치 |
 | 문서 검색용 텍스트 | 저장된 `embedding_text`. 본문 또는 이미지 캡션을 사용 |
-| 검색 방식 | 타입 구분 없는 통합 벡터 검색 |
+| 검색 방식 | 타입 구분 없는 밀집 벡터 검색. 키워드 검색·하이브리드 결합·재정렬 미적용 |
+| 검색 인덱스·거리 기준 | Chroma HNSW, `distance_metric=cosine` |
+| 반환 거리 | `distance = 1 - cosine_similarity`. 작을수록 가까움 |
 | 제목·섹션 필터 | 사용하지 않음 |
 | 검색 개수 | `top_k=5` |
 | 거리 임계값 | 초기에는 사용하지 않으며 검색 순위와 거리값을 기록 |
@@ -79,7 +81,7 @@ LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
 설정을 읽는 동안 DB를 생성하거나 모델을 호출하지 않는다. 기존 DB의 존재·컬렉션·임베딩 호환성 검사는 검색 모듈에서 처리한다.
 설정 로딩의 성공·실패는 `src.rag.config` 이름으로 공통 로그에 기록한다.
 
-- `retrieval`: DB 경로, 컬렉션, 질문 임베딩 모델, `top_k`.
+- `retrieval`: DB 경로, 컬렉션, 질문 임베딩 모델, 거리 기준 `distance_metric`, `top_k`.
 - `context`: 답변에 제공할 문서 메타데이터 필드 목록. 기준값은 아래의 9개 필드다.
 - `generation`: 답변 모델. 생성 옵션은 모델 연결 단계에서 확인한다.
 
@@ -113,6 +115,36 @@ LCEL은 이 공통 함수를 호출하는 검색 단계를 연결한다.
 파일에는 `INFO` 이상, 터미널에는 `WARNING` 이상을 기록하며 같은 패키지의 출력을 재설정해도 중복되지 않는다.
 `read_logs(log_path, *, offset=0)`로 해당 실행 이후의 로그를 DataFrame으로 확인한다.
 루트 진입점의 실제 RAG 초기화는 검색·컨텍스트·생성 모듈을 연결할 때 활성화한다.
+
+### 검색 모듈
+
+`src/rag/retrieval.py`의 `open_collection(config.retrieval)`은 기존 컬렉션을 열어 반환한다.
+초기화 시 한 번 호출하고 여러 질문에서 같은 컬렉션을 사용한다. OpenAI 클라이언트도 진입점에서 생성·종료하며 재사용한다.
+DB 파일이 없거나 컬렉션·임베딩 모델·차원·거리 기준이 맞지 않으면 초기화 실패를 기록하고 예외를 전달한다.
+DB나 컬렉션을 새로 만드는 함수는 호출하지 않는다.
+거리 기준은 데이터 파이프라인의 `storage.distance_metric`으로 컬렉션 생성 시 지정한다.
+RAG의 `retrieval.distance_metric`은 컬렉션의 실제 HNSW `space`와 비교할 기대값이며 두 설정은 일치해야 한다.
+`cosine`, `l2`, `ip`를 허용하며 베이스라인은 두 설정 모두 `cosine`이다.
+
+`retrieve_chunks(question, *, config, collection, client)`는 공통 `embed_texts()`로 질문을 임베딩하고, 컬렉션의 차원과 비교한 뒤
+`query_embeddings`로 상위 청크를 검색한다. 컬렉션이 비어 있으면 임베딩 API를 호출하지 않는다.
+검색 개수는 `top_k`와 저장된 청크 수 중 작은 값이다. 타입 필터·거리 임계값은 적용하지 않는다.
+Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원문으로 복원한다.
+`metadata`, `position`, `attributes`의 JSON 문자열은 객체로 복원한다.
+이 응답 변환은 `_parse_query_result()`가 담당하며 원본 문서를 다시 읽는 과정은 아니다.
+검색 모듈은 일반 Python 함수로 구성하고, LCEL Runnable 연결은 `pipeline.py`에서 담당한다.
+
+로그에는 질문·순위·거리·문서·블록·청크 ID를 연결한다.
+`retriever_ready`에는 컬렉션에서 확인한 거리 기준과 `search_method="dense"`를,
+`retrieval_started`에는 적용할 검색 방식·거리 기준·검색 개수를 기록한다.
+손상된 결과 행은 `retrieval_chunk_skipped`로 기록하고 제외하며, 나머지 행의 원래 검색 순위는 유지한다.
+질문 검증·임베딩·DB 검색·응답 복원 중 전체 실패는 `retrieval_failed`에 발생 단계를 기록하고 예외를 전달한다.
+상위 파이프라인의 사용자 안내·실패 분기는 전체 체인을 연결할 때 구현한다.
+검색 API 동작은 [Chroma Query and Get](https://docs.trychroma.com/docs/querying-collections/query-and-get)을 따른다.
+거리 기준과 반환값 정의는 [Chroma 컬렉션 설정](https://docs.trychroma.com/docs/collections/configure)을 따른다.
+후속 하이브리드 검색은 `retrieve_chunks()`의 벡터 검색 구간에 키워드 후보 검색·결과 통합을 추가하는 작업이며,
+거리 기준 변경과는 별개의 실험이다.
+질문 입력 한도는 [OpenAI Embeddings API](https://developers.openai.com/api/reference/resources/embeddings/methods/create)의 8,192토큰을 사용한다.
 
 ## 검색 결과와 답변 컨텍스트
 

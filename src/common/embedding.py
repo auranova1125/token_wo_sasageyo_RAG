@@ -2,6 +2,8 @@ from math import isfinite
 
 from openai import OpenAI
 
+MAX_INPUT_TOKENS = 8192
+
 
 def embed_texts(
     texts: list[str],

@@ -64,10 +64,14 @@ embedding:
 storage:
   persist_directory: data/examples/vector_store
   collection_name: rfp_chunks
+  distance_metric: cosine
 ```
 
 `chunk_size`와 `batch_size`는 양수이며, `chunk_overlap`은 0 이상 `chunk_size` 미만이다.
 `persist_directory`는 Chroma DB 디렉터리, `collection_name`은 그 안의 컬렉션 이름이다.
+`distance_metric`은 검색 인덱스의 거리 기준으로 `cosine`, `l2`, `ip`를 허용한다. 베이스라인은 `cosine`이다.
+컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
+임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 데이터와 예제 JSON은 Git 추적에서 제외되므로 실행 환경에 별도로 준비한다.
 위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed/{document_id}.json`을 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다.
 
@@ -207,6 +211,7 @@ DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
 | 감지한 문서별 DB 쓰기·정리 실패 | 해당 문서의 저장본을 복구하고 다른 문서 처리 계속 |
 | DB 복구 실패 | 오류를 기록하고 실행 중단 |
 | 컬렉션의 모델·차원 불일치 또는 모델 정보 누락 | 저장 전에 실행 중단 |
+| 컬렉션의 거리 기준과 설정 불일치 | 저장 전에 실행 중단. 기존 컬렉션을 자동으로 변경하지 않음 |
 
 DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강제 종료까지 보장하지 않는다.
 
@@ -232,6 +237,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 청크마다 청킹 설정·모델명과 Python·pandas·NumPy·LangChain Text Splitters·tiktoken·OpenAI SDK·Chroma 버전을 기록한다.
 컬렉션에는 `embedding_model`과 실제 벡터 길이인 `embedding_dimensions`를 기록한다.
+실제 거리 기준은 컬렉션의 HNSW `space` 설정에 저장하며, `storage_document_saved` 로그에도 기록한다.
 모델이 다른 실험은 별도 컬렉션을 사용한다.
 
 이 정보는 생성 조건 추적을 위한 것이며 외부 API 재호출 결과의 완전한 동일성을 보장하지 않는다.

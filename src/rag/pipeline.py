@@ -8,7 +8,7 @@ from .schemas import RagResult, RagState
 # 각 모듈 구현 후 연결할 import
 # from .context import build_context
 # from .generation import build_answer_chain
-# from .retrieval import retrieve_chunks
+# from .retrieval import open_collection, retrieve_chunks
 # from src.common.logging_utils import log_event
 # from langchain_core.runnables import RunnableLambda
 
@@ -32,8 +32,13 @@ def _compose_chain(
 def build_rag_chain(config: RagConfig) -> Runnable[RagState, RagResult]:
     """설정으로 구성 요소를 준비하고 재사용할 체인을 만든다. 현재는 연결 골격이다."""
     # 초기화할 때 한 번만 구성한다. 설정·모델·검색 클라이언트도 이때 준비한다.
+    # embedding_client = OpenAI(timeout=60.0, max_retries=2)
+    # collection = open_collection(config.retrieval)
     # retrieval_step = RunnableLambda(
-    #     lambda state: retrieve_chunks(state["question"], config)
+    #     lambda state: retrieve_chunks(
+    #         state["question"], config=config.retrieval,
+    #         collection=collection, client=embedding_client,
+    #     )
     # )
     # context_step = RunnableLambda(
     #     lambda state: build_context(state["chunks"], config)

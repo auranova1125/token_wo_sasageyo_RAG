@@ -166,6 +166,7 @@ def test_rag_configuration_success_and_failure_are_persisted(tmp_path, app_logge
         "retrieval:\n"
         "  persist_directory: data/vector_store\n"
         "  collection_name: rfp_chunks\n"
+        "  distance_metric: cosine\n"
         "  embedding_model: text-embedding-3-small\n"
         "  top_k: 5\n"
         "context:\n"

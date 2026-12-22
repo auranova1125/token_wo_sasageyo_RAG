@@ -15,6 +15,7 @@ class RetrievalConfig:
     collection_name: str
     embedding_model: str
     top_k: int
+    distance_metric: str = "cosine"
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,12 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
     if top_k <= 0:
         raise ValueError("retrieval.top_k는 0보다 커야 합니다.")
 
+    distance_metric = _required_text(retrieval, "distance_metric", name="retrieval")
+    if distance_metric not in {"cosine", "l2", "ip"}:
+        raise ValueError(
+            "retrieval.distance_metric은 cosine, l2, ip 중 하나여야 합니다."
+        )
+
     context = _section(data, "context")
     metadata_fields = context.get("metadata_fields")
     if not isinstance(metadata_fields, list) or not all(
@@ -129,6 +136,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
                 retrieval, "embedding_model", name="retrieval"
             ),
             top_k=top_k,
+            distance_metric=distance_metric,
         ),
         context=ContextConfig(metadata_fields=tuple(metadata_fields)),
         generation=GenerationConfig(

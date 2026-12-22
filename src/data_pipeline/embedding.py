@@ -7,12 +7,11 @@ import pandas as pd
 import tiktoken
 from openai import APIError, OpenAI
 
-from src.common.embedding import embed_texts
+from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
 
 from .config import EmbeddingConfig
 
-MAX_INPUT_TOKENS = 8192
 MAX_REQUEST_TOKENS = 300_000
 MAX_REQUEST_INPUTS = 2048
 

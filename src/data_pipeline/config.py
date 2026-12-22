@@ -25,6 +25,7 @@ class EmbeddingConfig:
 class StorageConfig:
     persist_directory: Path
     collection_name: str
+    distance_metric: str = "cosine"
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
     if not isinstance(storage_data, dict):
         raise TypeError("storage 설정은 YAML 객체 형식이어야 합니다.")
 
-    for field in ("persist_directory", "collection_name"):
+    for field in ("persist_directory", "collection_name", "distance_metric"):
         value = storage_data[field]
         if not isinstance(value, str):
             raise TypeError(f"storage.{field}는 문자열이어야 합니다.")
@@ -130,9 +131,14 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
     else:
         raise ValueError("storage.collection_name에는 IP 주소를 사용할 수 없습니다.")
 
+    distance_metric = storage_data["distance_metric"]
+    if distance_metric not in {"cosine", "l2", "ip"}:
+        raise ValueError("storage.distance_metric은 cosine, l2, ip 중 하나여야 합니다.")
+
     storage = StorageConfig(
         persist_directory=persist_directory,
         collection_name=collection_name,
+        distance_metric=distance_metric,
     )
 
     return PipelineConfig(

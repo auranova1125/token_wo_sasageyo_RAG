@@ -11,7 +11,7 @@ class RetrievedChunk(TypedDict):
     """검색 결과 DataFrame 한 행. 벡터 대신 본문과 원본 연결 정보를 유지한다."""
 
     rank: int  # 검색 순위, 1부터 시작
-    distance: float  # Chroma가 반환한 거리. 유사도 점수로 변환하지 않는다.
+    distance: float  # 베이스라인: 1 - cosine_similarity. 작을수록 가깝다.
     chunk_id: str
     document_id: str
     block_id: str

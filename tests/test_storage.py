@@ -141,6 +141,7 @@ def test_save_and_reload_keeps_content_caption_vectors_and_metadata(
     assert metadata["library_versions"] == stored_chunks.at[1, "library_versions"]
     assert collection.metadata["embedding_model"] == "text-embedding-3-small"
     assert collection.metadata["embedding_dimensions"] == 2
+    assert collection.configuration["hnsw"]["space"] == "cosine"
     assert json.loads(metadata["metadata"]) == stored_chunks.at[1, "metadata"]
     assert json.loads(metadata["position"]) == stored_chunks.at[1, "position"]
     assert json.loads(metadata["attributes"]) == stored_chunks.at[1, "attributes"]
@@ -334,6 +335,38 @@ def test_collection_without_model_provenance_is_not_relabelled(
     assert collection.metadata is None
     assert collection.get()["ids"] == ["legacy"]
     assert collection.get()["documents"] == ["기존 본문"]
+
+
+def test_save_uses_cosine_distance_for_non_unit_vectors(stored_chunks, storage_config):
+    chunks = stored_chunks.iloc[[0]].copy()
+    chunks.at[0, "embedding"] = [2.0, 0.0]
+    storage.save_chunks(chunks, storage_config)
+    result = get_collection(storage_config).query(
+        query_embeddings=[[1.0, 0.0]], n_results=1, include=["distances"]
+    )
+    assert result["ids"] == [["a-text"]]
+    assert result["distances"][0][0] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_distance_mismatch_preserves_existing_collection(stored_chunks, storage_config):
+    client = chromadb.PersistentClient(
+        path=str(storage_config.persist_directory),
+        settings=Settings(anonymized_telemetry=False),
+    )
+    collection = client.create_collection(
+        storage_config.collection_name,
+        embedding_function=None,
+        metadata={
+            "embedding_model": "text-embedding-3-small",
+            "embedding_dimensions": 2,
+        },
+        configuration={"hnsw": {"space": "l2"}},
+    )
+    collection.upsert(ids=["legacy"], embeddings=[[1.0, 0.0]], documents=["기존 본문"])
+    with pytest.raises(ValueError, match="거리 기준"):
+        storage.save_chunks(stored_chunks, storage_config)
+    assert collection.get()["ids"] == ["legacy"]
+    assert get_collection(storage_config).configuration["hnsw"]["space"] == "l2"
 
 
 def test_read_chunks_filters_documents_and_returns_original_content(

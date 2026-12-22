@@ -27,6 +27,7 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     assert config.project_root == tmp_path
     assert config.retrieval.persist_directory == tmp_path / "data/examples/vector_store"
     assert config.retrieval.collection_name == "rfp_chunks"
+    assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
     assert config.retrieval.top_k == 5
     assert config.generation.model == "gpt-6-luna"
@@ -97,4 +98,11 @@ def test_file_cannot_be_used_as_database_directory(tmp_path, config_data):
     target.write_text("existing file", encoding="utf-8")
     config_data["retrieval"]["persist_directory"] = str(target)
     with pytest.raises(ValueError, match="디렉터리가 아닙니다"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+@pytest.mark.parametrize("metric", ["euclidean", "", None, 1])
+def test_invalid_distance_metric_is_rejected(tmp_path, config_data, metric):
+    config_data["retrieval"]["distance_metric"] = metric
+    with pytest.raises((ValueError, TypeError), match="distance_metric"):
         load_config(write_config(tmp_path, config_data), project_root=tmp_path)
