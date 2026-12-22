@@ -1,0 +1,145 @@
+# 데이터 경로 규격
+
+원본 문서·파싱 JSON·추출 이미지·Chroma DB를 연결하기 위한 폴더와 파일명 규칙이다.
+모든 경로는 프로젝트 루트를 기준으로 한다. `data/`는 Git 추적에서 제외하며 이 규격 문서는 Git으로 관리한다.
+
+## 폴더 구조
+
+```text
+data/
+├── raw/
+│   ├── documents/
+│   │   ├── 원본파일명.hwp
+│   │   └── 원본파일명.pdf
+│   ├── data_list.csv
+│   └── data_list.xlsx
+├── parsed/
+│   └── {document_id}.json
+├── images/
+│   └── {document_id}/
+│       └── {image_filename}
+├── vector_store/              # 실제 데이터의 Chroma DB 전체
+└── examples/                  # 합성 예시 전용 영역
+    ├── parsed/
+    │   └── F001.json
+    ├── images/
+    │   └── F001/
+    │       └── system_architecture.png
+    └── vector_store/          # 합성 예시의 Chroma DB 전체
+```
+
+| 경로 | 저장 내용 |
+| --- | --- |
+| `data/raw/documents/` | 원본 HWP·PDF. 원래 파일명과 확장자 유지 |
+| `data/raw/data_list.csv`, `data/raw/data_list.xlsx` | 원천 문서 목록과 메타데이터 |
+| `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
+| `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
+| `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
+| `data/examples/` | 합성 예시의 JSON·이미지·DB. 실제 데이터와 독립적으로 사용 |
+
+파이프라인 로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`에 기록한다.
+
+## 문서 ID와 파일명
+
+`document_id`는 대문자 `F`와 세 자리 숫자로 구성한 문자열이다. 형식은 `F[0-9]{3}`이다.
+현재 문서 목록의 ID 범위는 `F001`~`F100`이며, 각 ID와 실제 원본의 대응은 팀에서 확정한 목록을 따른다.
+파일명·공고번호·행의 정렬 순서로 ID를 임의 생성하거나 재배정하지 않는다.
+
+문서 ID는 공고번호인 `metadata.notice_id`와 별개의 식별자다.
+파싱 JSON의 파일명과 이미지 폴더명은 JSON의 `document_id`와 일치해야 한다.
+
+```text
+document_id: F001
+파싱 JSON: data/parsed/F001.json
+이미지 폴더: data/images/F001/
+```
+
+이 문서의 `F001`은 이름 규격을 설명하는 예시이며 특정 실제 원본에 ID를 배정한 것이 아니다.
+입력 검증은 ID 형식과 JSON 파일명의 일치를 검사한다. 목록에 해당 ID가 있는지와 실제 원본의 대응 여부는 검사하지 않는다.
+
+## JSON 안의 파일 참조
+
+파일 참조는 프로젝트 루트 기준 상대 경로와 `/` 구분자를 사용한다.
+각자의 컴퓨터에만 유효한 절대 경로와 파싱 JSON 파일 위치 기준의 상대 경로는 사용하지 않는다.
+
+| 필드 | 실제 데이터의 경로 규칙 |
+| --- | --- |
+| 문서의 `source_path` | `data/raw/documents/{원본파일명}` |
+| 이미지 블록의 `content` | `data/images/{document_id}/{image_filename}` |
+| 블록의 `position.image_path` | 연결된 이미지가 있으면 `data/images/{document_id}/{image_filename}` |
+
+이미지는 문서별 폴더에 저장하고, 서로 다른 이미지의 파일명은 그 폴더 안에서 고유하게 지정한다.
+파일명과 확장자는 파서가 실제로 저장한 파일과 일치해야 한다.
+
+실제 문서의 경로 표현 예시는 다음과 같다.
+
+```json
+{
+  "document_id": "F001",
+  "source_path": "data/raw/documents/원본파일명.hwp",
+  "blocks": [
+    {
+      "block_id": "image-001",
+      "type": "image",
+      "content": "data/images/F001/image-001.png",
+      "attributes": {
+        "generated_image_caption": "검색에 사용할 이미지 설명"
+      }
+    }
+  ]
+}
+```
+
+위 JSON은 경로 필드의 발췌 예시다. 전체 입력에는 `metadata`의 필수 필드도 필요하다.
+입력 형식은 [data_pipeline 모듈 가이드](../src/data_pipeline/MODULE_GUIDE.md)를 따른다.
+이미지 캡션 생성은 별도 작업이며 파이프라인에는 생성된 캡션을 전달한다.
+
+파싱 JSON의 `source_path`는 원본 파일을 가리키며, 검색 결과의 `parsed_document_file`은 `{document_id}.json`이다.
+실제 데이터의 검색 결과에서는 `data/parsed/` 아래에서 해당 JSON을 찾는다.
+`block_id`로 JSON 내부의 블록을 참조하고 이미지 블록의 `content`로 이미지 파일을 찾는다.
+
+## 합성 예시와 실행 설정
+
+합성 예시에도 같은 ID·파일명 규칙을 사용하되 `data/examples/` 아래에 보관한다.
+예시 ID가 실제 문서 ID와 같아도 데이터와 DB를 서로 섞지 않는다.
+예시의 이미지 경로는 `data/examples/images/{document_id}/{image_filename}`이다.
+`F001.json`은 표지·목차·본문·일반 표·일정표(`schedule`)·흐름도(`diagram`)·이미지 중 각 종류를 한 블록씩 포함한다.
+일정표는 `■` 표시와 기간 설명을, 흐름도는 `flowchart TD` 콘텐츠를 사용하며 원시 셀 서식 없이 전달한다.
+
+`configs/data_pipeline.yaml`의 합성 예시 설정은 다음과 같다.
+
+```yaml
+input_path: data/examples/parsed/F001.json
+
+storage:
+  persist_directory: data/examples/vector_store
+  collection_name: rfp_chunks
+```
+
+실제 데이터로 실행할 때는 다음과 같이 입력과 DB 경로를 함께 지정한다.
+
+```yaml
+input_path: data/parsed/F001.json
+
+storage:
+  persist_directory: data/vector_store
+  collection_name: rfp_chunks
+```
+
+위 설정은 경로 항목의 발췌다. 청킹·임베딩 설정은 설정 파일의 값을 사용한다.
+파이프라인은 JSON 한 파일을 입력으로 처리한다. `parsed/` 디렉터리 전체를 자동 순회하지 않는다.
+노트북도 같은 설정을 사용하며 실행 셀을 실행하면 실제 임베딩 API를 호출하고 지정한 DB를 갱신한다.
+
+합성 예시의 원본·이미지 경로는 규격 확인용 참조일 수 있다. 현재 입력 검증은 참조 파일의 존재 여부를 검사하지 않는다.
+실제 데이터를 공유할 때는 참조된 파일이 규격의 위치에 존재해야 한다.
+
+## 공유 규칙
+
+- 파싱 결과는 JSON과 그 JSON에서 참조하는 이미지를 함께 전달한다. 원본 열람이 필요하면 대응하는 `raw/documents/`와 목록도 포함한다.
+- DB 공유본에는 생성에 사용한 파싱 JSON·이미지와 실행 설정을 함께 전달한다. 합성 예시 DB와 실제 데이터 DB를 구분한다.
+- Chroma의 쓰기가 종료된 상태에서 DB 디렉터리 전체를 복사한다. 내부 파일을 개별적으로 선택하거나 이름을 변경하지 않는다.
+- 받은 데이터는 프로젝트 루트의 `data/` 아래에 같은 구조로 배치한다. JSON에 기록한 상대 경로를 유지한다.
+- JSON의 ID·콘텐츠·참조 경로를 바꿨다면 해당 입력으로 DB를 다시 생성해 저장된 청크와 원본의 연결을 맞춘다.
+
+수신자는 목록의 ID, JSON 파일명과 `document_id`, 이미지 경로가 서로 일치하는지 확인한다.
+사용한 코드 커밋과 설정을 공유본에 함께 기록해 생성 조건을 추적할 수 있게 한다.

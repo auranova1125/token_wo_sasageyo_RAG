@@ -1,0 +1,141 @@
+import json
+import logging
+import re
+from datetime import datetime
+from pathlib import Path, PureWindowsPath
+from typing import cast
+
+from pydantic import TypeAdapter
+
+from .logging_utils import log_event
+from .schemas import ParsedBlock, ParsedDocument
+
+_DOCUMENT_ADAPTER = TypeAdapter(ParsedDocument)
+
+
+def _validate_metadata_dates(document: ParsedDocument) -> None:
+    for field in ("published_date", "bid_start_date", "bid_end_date"):
+        value = document["metadata"][field]
+        if value is None:
+            continue
+
+        message = (
+            f"metadata.{field}는 YYYY-MM-DD 또는 날짜·시각 형식의 "
+            "유효한 값이어야 합니다."
+        )
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ].+)?", value):
+            raise ValueError(message)
+        try:
+            datetime.fromisoformat(value)
+        except ValueError as error:
+            raise ValueError(message) from error
+
+
+def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
+    """이미지 오류는 기록하고 원본 블록을 유지한다."""
+    reasons = []
+    if not block["content"].strip():
+        reasons.append("missing_image_path")
+
+    caption = block.get("attributes", {}).get("generated_image_caption")
+    if not isinstance(caption, str) or not caption.strip():
+        reasons.append("invalid_generated_image_caption")
+
+    for reason in reasons:
+        log_event(
+            __name__,
+            "image_validation_failed",
+            level=logging.ERROR,
+            context=block,
+            document_id=document_id,
+            reason=reason,
+        )
+
+
+def load_documents(path: str | Path) -> list[ParsedDocument]:
+    """파일명과 문서 규격을 확인하고 JSON 문서 한 건을 목록으로 반환한다."""
+    document_path = Path(path)
+    with document_path.open(encoding="utf-8-sig") as file:
+        data = json.load(file)
+
+    document = validate_document(data)
+    expected_filename = f"{document['document_id']}.json"
+    if document_path.name != expected_filename:
+        raise ValueError(
+            "파싱 JSON 파일명은 {document_id}.json 형식이어야 합니다. "
+            f"기대 파일명: {expected_filename}, 전달된 파일명: {document_path.name}"
+        )
+
+    log_event(
+        __name__,
+        "document_loaded",
+        context=document,
+        input_path=document_path,
+        block_count=len(document["blocks"]),
+    )
+    return [document]
+
+
+def validate_document(data: object) -> ParsedDocument:
+    """문서 규격을 검사한다. 이미지 참조 오류는 기록하고 원본을 반환한다."""
+    # schemas.py의 필수 필드·타입을 검사한다.
+    # strict=True: 문자열 숫자 등을 자동 변환하지 않는다.
+    _DOCUMENT_ADAPTER.validate_python(data, strict=True)
+
+    document = cast(ParsedDocument, data)
+
+    for field in ("document_id", "source_path"):
+        if not document[field].strip():
+            raise ValueError(f"{field}는 비어 있을 수 없습니다.")
+
+    if not re.fullmatch(r"F[0-9]{3}", document["document_id"]):
+        raise ValueError("document_id는 F와 세 자리 숫자로 구성되어야 합니다. 예: F001")
+
+    source_path = document["source_path"]
+    if Path(source_path).is_absolute() or PureWindowsPath(source_path).is_absolute():
+        raise ValueError("source_path는 원본 파일의 상대 경로여야 합니다.")
+
+    _validate_metadata_dates(document)
+
+    if not document["blocks"]:
+        raise ValueError("blocks에는 하나 이상의 블록이 필요합니다.")
+
+    seen_block_ids: set[str] = set()
+
+    for block in document["blocks"]:
+        block_id = block["block_id"]
+
+        if not block_id.strip():
+            raise ValueError("block_id는 비어 있을 수 없습니다.")
+
+        if block_id in seen_block_ids:
+            raise ValueError(f"중복된 block_id: {block_id}")
+
+        seen_block_ids.add(block_id)
+
+        position = block.get("position", {})
+        start = position.get("page_start")
+        end = position.get("page_end")
+
+        for field, page in (
+            ("page_start", start),
+            ("page_end", end),
+        ):
+            if page is not None and page < 1:
+                raise ValueError(f"{block_id}: {field}는 1 이상이어야 합니다.")
+
+        if end is not None:
+            if start is None:
+                raise ValueError(
+                    f"{block_id}: page_end가 있으면 page_start도 필요합니다."
+                )
+
+            if end < start:
+                raise ValueError(
+                    f"{block_id}: page_end는 page_start보다 작을 수 없습니다."
+                )
+
+        if block["type"] == "image":
+            _validate_image_block(document["document_id"], block)
+
+    return document

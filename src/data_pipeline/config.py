@@ -1,0 +1,143 @@
+import logging
+import re
+from dataclasses import dataclass
+from ipaddress import ip_address
+from pathlib import Path
+
+import yaml
+
+from .logging_utils import log_event
+
+
+@dataclass(frozen=True)
+class ChunkingConfig:
+    chunk_size: int
+    chunk_overlap: int
+
+
+@dataclass(frozen=True)
+class EmbeddingConfig:
+    model: str
+    batch_size: int
+
+
+@dataclass(frozen=True)
+class StorageConfig:
+    persist_directory: Path
+    collection_name: str
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    input_path: Path
+    chunking: ChunkingConfig
+    embedding: EmbeddingConfig
+    storage: StorageConfig
+
+
+def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig:
+    """설정 파일을 검증하고 성공·실패를 공통 로그로 기록한다."""
+    try:
+        config = _load_config(path, project_root=project_root)
+    except Exception as error:
+        log_event(
+            __name__,
+            "configuration_failed",
+            level=logging.ERROR,
+            config_path=Path(path),
+            reason=f"{type(error).__name__}: {error}",
+            exc_info=True,
+        )
+        raise
+    log_event(__name__, "configuration_loaded", config_path=Path(path))
+    return config
+
+
+def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig:
+    project_root = Path(project_root).resolve()
+    config_path = Path(path).resolve()
+    expected_directory = project_root / "configs"
+
+    # data_pipeline.yaml validation
+    if config_path.parent != expected_directory:
+        raise ValueError(
+            f"설정 파일은 {expected_directory} 바로 아래에 있어야 합니다. "
+            f"전달된 경로: {config_path}"
+        )
+
+    if not config_path.is_file():
+        raise FileNotFoundError(f"설정 파일을 찾을 수 없습니다: {config_path}")
+
+    with config_path.open(encoding="utf-8") as file:
+        data = yaml.safe_load(file)
+
+    if not isinstance(data, dict):
+        raise TypeError("설정 파일은 YAML 객체 형식이어야 합니다.")
+
+    # input_path validation
+    input_path = Path(data["input_path"])
+
+    if not input_path.is_absolute():
+        input_path = (project_root / input_path).resolve()
+
+    # chunking validation
+    chunking = ChunkingConfig(**data["chunking"])
+
+    if chunking.chunk_size <= 0:
+        raise ValueError("chunk_size는 0보다 커야 합니다.")
+
+    if not 0 <= chunking.chunk_overlap < chunking.chunk_size:
+        raise ValueError("chunk_overlap은 0 이상, chunk_size 미만이어야 합니다.")
+
+    # embedding validation
+    embedding = EmbeddingConfig(**data["embedding"])
+
+    if embedding.batch_size <= 0:
+        raise ValueError("embedding.batch_size는 0보다 커야 합니다.")
+
+    # storage validation
+    storage_data = data["storage"]
+    if not isinstance(storage_data, dict):
+        raise TypeError("storage 설정은 YAML 객체 형식이어야 합니다.")
+
+    for field in ("persist_directory", "collection_name"):
+        value = storage_data[field]
+        if not isinstance(value, str):
+            raise TypeError(f"storage.{field}는 문자열이어야 합니다.")
+        if not value.strip():
+            raise ValueError(f"storage.{field}는 비어 있을 수 없습니다.")
+
+    persist_directory = Path(storage_data["persist_directory"])
+    if not persist_directory.is_absolute():
+        persist_directory = project_root / persist_directory
+    persist_directory = persist_directory.resolve()
+    if persist_directory.exists() and not persist_directory.is_dir():
+        raise ValueError(f"저장 경로가 디렉터리가 아닙니다: {persist_directory}")
+
+    collection_name = storage_data["collection_name"]
+    if (
+        re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,510}[a-z0-9]", collection_name) is None
+        or ".." in collection_name
+    ):
+        raise ValueError(
+            "storage.collection_name은 3~512자이며 영문 소문자·숫자로 시작하고 끝나야 합니다. "
+            "중간에는 영문 소문자·숫자·점·하이픈·밑줄을 허용하며 연속된 점은 사용할 수 없습니다."
+        )
+    try:
+        ip_address(collection_name)
+    except ValueError:
+        pass
+    else:
+        raise ValueError("storage.collection_name에는 IP 주소를 사용할 수 없습니다.")
+
+    storage = StorageConfig(
+        persist_directory=persist_directory,
+        collection_name=collection_name,
+    )
+
+    return PipelineConfig(
+        input_path=input_path,
+        chunking=chunking,
+        embedding=embedding,
+        storage=storage,
+    )

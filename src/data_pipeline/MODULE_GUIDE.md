@@ -1,0 +1,248 @@
+# data_pipeline 모듈 가이드
+
+파싱된 RFP JSON을 검증하고, 검색용 청크와 임베딩을 생성해 Chroma에 저장한다.
+입력은 문서 한 건의 JSON 파일이며, 처리 결과는 청크 DataFrame과 DB 저장 경로다.
+파서가 추출·변환한 콘텐츠와 메타데이터, 별도로 생성된 이미지 캡션을 입력으로 사용한다.
+데이터 폴더와 파일 참조 규칙은 [데이터 경로 규격](../../docs/DATA_LAYOUT.md)을 따른다.
+
+## 모듈과 함수
+
+| 모듈 | 주요 정의·함수 | 역할과 입출력 |
+| --- | --- | --- |
+| `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
+| `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `PipelineResult` | 입력 문서, 청크 행, 반환 결과의 형식 정의 |
+| `document_input.py` | `load_documents(path)`, `validate_document(data)` | 문서 객체 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
+| `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
+| `embedding.py` | `build_embedding_text(chunk)`, `embed_texts(texts, *, client, model)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성, API 요청, 청크 DataFrame에 입력 문자열·벡터 추가 |
+| `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
+| `logging_utils.py` | `configure_logging(log_path)`, `log_event(module_name, event, ...)`, `read_logs(log_path, *, offset=0)` | 공통 형식의 로그 기록과 이벤트 DataFrame 조회 |
+| `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행해 `PipelineResult` 반환 |
+
+`PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
+각 처리 모듈은 전달받은 설정을 사용한다.
+루트 `main.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
+
+## 실행과 설정
+
+```text
+main.py / notebooks/data_pipeline.ipynb
+  ├─ load_dotenv(project_root / ".env", override=False)
+  ├─ configure_logging(log_path)
+  ├─ load_config(config_path, project_root=project_root)
+  └─ run_pipeline(config)
+       ├─ load_documents(config.input_path)
+       ├─ 문서별 chunk_document(...) → 청크 DataFrame 결합
+       ├─ embed_chunks(chunks, config.embedding)
+       ├─ save_chunks(chunks, config.storage)
+       └─ PipelineResult(chunks, index_path)
+```
+
+프로젝트 루트에서 실행한다. `OPENAI_API_KEY`는 실행 환경 또는 루트 `.env`에 설정한다.
+두 진입점 모두 `.env`를 읽으며 이미 설정된 환경변수는 덮어쓰지 않는다.
+
+```bash
+uv run --locked python main.py
+```
+
+설정 파일은 루트 `configs/` 바로 아래의 `data_pipeline.yaml`이다.
+입력 경로와 DB 저장 경로가 상대 경로이면 프로젝트 루트를 기준으로 해석한다.
+
+```yaml
+input_path: data/examples/parsed/F001.json
+
+chunking:
+  chunk_size: 1500
+  chunk_overlap: 150
+
+embedding:
+  model: text-embedding-3-small
+  batch_size: 32
+
+storage:
+  persist_directory: data/examples/vector_store
+  collection_name: rfp_chunks
+```
+
+`chunk_size`와 `batch_size`는 양수이며, `chunk_overlap`은 0 이상 `chunk_size` 미만이다.
+`persist_directory`는 Chroma DB 디렉터리, `collection_name`은 그 안의 컬렉션 이름이다.
+설정 검증에서는 DB를 생성하지 않는다. 데이터와 예제 JSON은 Git 추적에서 제외되므로 실행 환경에 별도로 준비한다.
+위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed/{document_id}.json`을 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다.
+
+## 입력 문서
+
+`document_id`는 `F`와 세 자리 숫자로 구성하며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
+실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 형식과 파일명의 일치 여부를 검사한다.
+`load_documents()`는 파일 한 개를 읽고 검증한 문서 한 건을 목록으로 반환한다.
+
+| 형식 | 필드 |
+| --- | --- |
+| `ParsedDocument` | 필수: `document_id`, `source_path`, `metadata`, `blocks` |
+| `ParsedBlock` | 필수: `block_id`, `type`, `content` / 선택: `position`, `attributes` |
+| `PositionInfo` | 선택: `page_start`, `page_end`, `section`, `image_path` |
+
+- `source_path`: 원본 HWP·PDF 파일의 상대 경로.
+- `blocks`: 원본의 읽기 순서대로 배치한 블록 목록.
+- `content`: 블록 콘텐츠 문자열. 이미지 블록에는 파일명 또는 경로를 담는다.
+- `position`: 페이지 범위, 소속 절, 연결된 이미지 경로. 각 값은 `null`을 허용한다.
+- `attributes`: 제목·단위·이미지 캡션 등 부가 정보와 제공된 표 구조를 담는 딕셔너리.
+
+`metadata`는 다음 11개 키가 모두 필요하며 원본 값이 없으면 `null`을 전달한다.
+
+| 필드 | 값이 있을 때의 자료형 |
+| --- | --- |
+| `notice_id` | 문자열 |
+| `notice_round` | 정수 |
+| `project_name` | 문자열 |
+| `budget` | 정수 |
+| `organization` | 문자열 |
+| `published_date` | 날짜 또는 날짜·시각 문자열 |
+| `bid_start_date` | 날짜 또는 날짜·시각 문자열 |
+| `bid_end_date` | 날짜 또는 날짜·시각 문자열 |
+| `summary` | 문자열 |
+| `file_format` | 문자열 |
+| `file_name` | 문자열 |
+
+입력 검증은 타입을 자동 변환하지 않는다. 추가 메타데이터와 블록의 서식 정보는 보존한다.
+문서 ID·원본 경로·블록 ID는 비어 있을 수 없고, 블록은 하나 이상이며 블록 ID는 문서 내에서 고유해야 한다.
+날짜는 `YYYY-MM-DD`, 날짜·시각은 `YYYY-MM-DD HH:MM:SS` 또는 ISO 8601의 `T` 구분 형식으로 전달하며 실제 값도 검사한다.
+날짜 필드의 반환 타입은 문자열이다.
+
+페이지 번호는 제공된 경우 1 이상이어야 한다. `page_end`에는 `page_start`가 필요하며 시작 페이지 이상이어야 한다.
+확인되지 않은 페이지는 `null` 또는 생략으로 표현한다. 참조된 원본·이미지 파일의 존재 여부는 검사하지 않는다.
+
+이미지는 비어 있지 않은 `content`와 `attributes["generated_image_caption"]` 문자열이 필요하다.
+누락되면 로그를 남기고 블록을 보존하며, 임베딩 단계에서 해당 행을 실패로 처리한다.
+
+## 청킹과 임베딩
+
+| 블록 타입 | 청킹 규칙 | 임베딩 입력 |
+| --- | --- | --- |
+| `text` | 블록 안에서 `RecursiveCharacterTextSplitter`로 문자 수 기준 분할 | 청크의 `content` |
+| `table` | 블록 하나를 청크 하나로 유지 | 표의 `content` |
+| `schedule` | 블록 하나를 청크 하나로 유지 | 업무·시간 헤더와 `■` 표시·일정 설명을 포함한 일정표 |
+| `diagram` | 블록 하나를 청크 하나로 유지 | 조직도·흐름도의 관계를 표현한 Mermaid `flowchart TD` |
+| `image` | 블록 하나를 청크 하나로 유지 | `attributes["generated_image_caption"]` |
+| `cover` | 청크 생성 제외 | 없음 |
+| `toc` | 청크 생성 제외 | 없음 |
+
+서로 다른 블록의 콘텐츠를 합치지 않는다. 텍스트에는 `chunk_size`와 중첩 목표인 `chunk_overlap`을 적용한다.
+공백뿐인 텍스트는 로그를 남기고 제외한다. 표·일정표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
+일정표와 도식은 파싱 단계에서 서식의 의미를 `content`에 표현하므로 원시 셀·색·테두리를 필수로 전달하지 않는다.
+제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
+표지·목차는 원본 파싱 JSON에 보존된다.
+
+임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 경로 대신 캡션을 사용한다.
+원래 `content`와 실제 API 입력인 `embedding_text`를 각각 보존한다.
+요청은 `batch_size`와 입력 수·토큰 상한에 맞춰 나누며, 개별 입력의 상한은 8,192토큰이다.
+빈 입력·토큰 초과·요청 실패·유효하지 않은 응답은 로그를 남기고 해당 행의 `embedding`을 `None`으로 유지한다.
+
+## 청크와 반환 결과
+
+청킹 이후에는 청크 한 개를 DataFrame의 한 행으로 유지하고 같은 행에 임베딩 결과를 추가한다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `chunk_id` | 문서 ID·블록 ID·타입·블록 내 순번·콘텐츠를 사용한 SHA-256 식별자 |
+| `document_id`, `block_id` | 원본 문서와 블록의 식별자 |
+| `sequence_in_block` | 블록 안에서 0부터 시작하는 청크 순번 |
+| `type`, `content` | 블록 타입과 원래 청크 콘텐츠 |
+| `source_path` | 원본 문서 경로 |
+| `metadata`, `position`, `attributes` | 문서 메타데이터와 블록 위치·서식. 셀 안의 딕셔너리로 보존 |
+| `parsed_document_sha256` | 입력 파싱 JSON 내용의 해시 |
+| `chunk_size`, `chunk_overlap` | 청크 생성에 사용한 설정 |
+| `embedding_text` | 실제 임베딩 API 입력 문자열. 입력 구성에 실패하면 `None` |
+| `embedding` | 임베딩 벡터. 실패하면 `None` |
+| `embedding_model` | 임베딩에 사용한 모델명 |
+| `library_versions` | Python과 주요 라이브러리 버전을 담은 JSON 문자열 |
+
+`run_pipeline()`의 반환 형식은 `PipelineResult`다.
+
+| 필드 | 타입 | 의미 |
+| --- | --- | --- |
+| `chunks` | `pd.DataFrame` | 실패한 행과 저장 보류 문서도 포함한 전체 청크·임베딩 결과 |
+| `index_path` | `Path \| None` | 이번 실행에서 한 문서 이상 저장한 DB 경로. 저장한 문서가 없으면 `None` |
+
+청크가 없으면 컬럼을 갖춘 빈 DataFrame을 반환한다.
+`index_path`는 전체 문서의 성공 여부가 아니므로 문서별 저장 결과는 로그에서 확인한다.
+
+## Chroma 저장과 원본 연결
+
+`select_storage_chunks()`는 해당 문서의 모든 청크에 임베딩 입력과 벡터가 있는 문서만 선택한다.
+`save_chunks()`는 선택한 문서를 `persist_directory`의 `collection_name`에 저장한다.
+저장 대상이 없으면 DB를 생성하거나 변경하지 않는다.
+
+| Chroma 필드 | 저장 값 |
+| --- | --- |
+| `ids` | `chunk_id` |
+| `documents` | `embedding_text` |
+| `embeddings` | 생성된 `embedding` 벡터 |
+| `metadatas` | 원래 `content`, 식별정보, 원본 참조, 메타데이터·위치·서식, 생성 조건 |
+
+중첩된 `metadata`, `position`, `attributes`는 JSON 문자열로 저장한다.
+문서 메타데이터의 11개 필드는 필터용 개별 필드로도 저장하며, `null`이면 필터 값을 제거하고 원래 값은 JSON에 보존한다.
+Chroma에는 생성된 벡터를 직접 전달하므로 저장 과정에서 임베딩 API를 호출하지 않는다.
+
+`read_chunks(config, *, document_ids, limit=20)`는 지정한 문서의 저장 레코드를 DataFrame으로 반환한다.
+조회 결과에는 `chunk_id`, `embedding_text`와 저장된 메타데이터가 포함되며 벡터를 읽거나 임베딩 API를 호출하지 않는다.
+DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
+
+교체 범위는 입력 문서다. A를 다시 저장하면 A의 청크를 교체하고 B의 저장본은 유지한다.
+새 청크를 저장한 뒤 A의 결과에 남아 있지 않은 이전 청크 ID를 삭제한다.
+한 청크라도 임베딩에 실패한 문서는 교체를 보류하고 저장본을 유지한다.
+
+검색 결과의 `document_id`로 `{document_id}.json`을 찾고 `block_id`로 원본 블록을 참조한다.
+파일명은 `parsed_document_file`, 원본 HWP·PDF 경로는 `source_path`에 저장한다.
+이미지는 `content`의 경로와 캡션을 함께 보존한다.
+
+## 오류 처리와 로그
+
+| 상황 | 처리 |
+| --- | --- |
+| 설정·입력 규격 오류, 청킹 중 예외 | 발생 단계와 오류를 기록하고 예외 전달 |
+| 청크 임베딩 입력 오류·요청 실패 | 실패 행을 보존하고 나머지 청크 처리 계속 |
+| 문서의 일부 청크 임베딩 실패 | 해당 문서의 저장을 보류하고 다른 문서 처리 계속 |
+| 감지한 문서별 DB 쓰기·정리 실패 | 해당 문서의 저장본을 복구하고 다른 문서 처리 계속 |
+| DB 복구 실패 | 오류를 기록하고 실행 중단 |
+| 컬렉션의 모델·차원 불일치 또는 모델 정보 누락 | 저장 전에 실행 중단 |
+
+DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강제 종료까지 보장하지 않는다.
+
+각 모듈은 `log_event()`로 이벤트를 기록한다. `context`에 문서·블록 딕셔너리 또는 청크 행을 전달하면
+식별정보만 추출하며, `reason`·토큰 수·처리 건수 등은 추가 필드로 전달한다.
+각 진입점은 `configure_logging()`으로 출력을 설정하며 재실행 시 핸들러를 중복 생성하지 않는다.
+설정 로딩의 성공·실패는 `load_config()`가 기록하므로 어느 진입점에서 호출해도 같은 로그를 남긴다.
+`read_logs(log_path, *, offset=0)`는 지정한 바이트 위치 이후의 이벤트를 DataFrame으로 반환한다.
+
+- 파일: `artifacts/logs/data_pipeline.jsonl`에 `INFO` 이상을 JSON 한 줄씩 누적한다.
+- 터미널: `WARNING`과 `ERROR`를 출력한다.
+- 공통 필드: UTC `timestamp`, `level`, `module`, `event`.
+- 오류 추적: 해당 이벤트의 문서·블록·청크 ID와 `reason`을 확인한다. 실행 중단은 `pipeline_failed`의 `stage`와 예외 정보로 확인한다.
+
+`pipeline_completed`는 처리 종료를 뜻한다. 개별 문서의 성공·보류는 `storage_document_saved`, `storage_document_deferred` 등의 이벤트로 구분한다.
+
+## 생성 조건 추적
+
+`chunk_id`는 같은 식별정보·콘텐츠로 다시 청킹하면 동일하게 생성된다.
+`parsed_document_sha256`는 파싱 JSON 객체를 키 순서와 파일 들여쓰기에 영향받지 않는 형식으로 직렬화해 계산한다.
+이미지 경로·캡션은 해시에 포함하지만 원본 HWP·PDF와 이미지 파일 자체의 바이트는 해싱하지 않는다.
+
+청크마다 청킹 설정·모델명과 Python·pandas·NumPy·LangChain Text Splitters·tiktoken·OpenAI SDK·Chroma 버전을 기록한다.
+컬렉션에는 `embedding_model`과 실제 벡터 길이인 `embedding_dimensions`를 기록한다.
+모델이 다른 실험은 별도 컬렉션을 사용한다.
+
+이 정보는 생성 조건 추적을 위한 것이며 외부 API 재호출 결과의 완전한 동일성을 보장하지 않는다.
+팀에서 같은 결과를 사용하려면 Chroma 저장본과 대응하는 파싱 JSON·이미지를 함께 보관한다.
+
+## 노트북에서 결과 확인
+
+`notebooks/data_pipeline.ipynb`는 `main.py`에 의존하지 않고 모듈의 공개 함수를 직접 호출한다.
+프로젝트 가상환경의 커널에서 위부터 실행한다.
+
+1. 프로젝트 루트와 `.env`를 읽고 로그 출력을 설정한다.
+2. `load_config()`로 설정을 한 번 읽고 `run_pipeline()`을 실행한다.
+3. `read_logs()`로 이번 실행의 로그를 표시한다. 중단되는 오류도 로그 표시 후 예외를 전달한다.
+4. `result.chunks`에서 청크 원문·임베딩 입력·차원과 선택한 행의 위치·부가 정보를 확인한다.
+5. 같은 설정을 `read_chunks()`에 전달해 저장 레코드를 최대 20개 확인한다.
+
+실행 셀은 실제 임베딩 API를 호출하고 DB를 갱신한다.
+결과 조회 셀은 API를 호출하지 않으며 이번 실행에서 저장한 문서가 없으면 DB 조회를 건너뛴다.

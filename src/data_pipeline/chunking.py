@@ -1,0 +1,112 @@
+import hashlib
+import json
+import logging
+from copy import deepcopy
+
+import pandas as pd
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+from .logging_utils import log_event
+from .schemas import Chunk, ParsedDocument
+
+
+def chunk_document(
+    document: ParsedDocument,
+    *,
+    chunk_size: int,
+    chunk_overlap: int,
+) -> pd.DataFrame:
+    """문서의 블록 순서를 유지하면서 청크 한 개를 한 행으로 반환한다."""
+    if chunk_size <= 0 or not 0 <= chunk_overlap < chunk_size:
+        log_event(
+            __name__,
+            "chunking_failed",
+            level=logging.ERROR,
+            context=document,
+            reason="invalid_chunking_settings",
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
+        )
+        raise ValueError(
+            "chunk_size는 양수이고, chunk_overlap은 0 이상 chunk_size 미만이어야 합니다."
+        )
+
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        length_function=len,
+        strip_whitespace=False,
+    )
+
+    chunks: list[Chunk] = []
+    document_json = json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    document_sha256 = hashlib.sha256(document_json.encode("utf-8")).hexdigest()
+
+    for block in document["blocks"]:
+        # 표지·목차는 원본에 보존하되 검색용 청크에서는 제외한다.
+        if block["type"] in ("cover", "toc"):
+            continue
+
+        if block["type"] == "text":
+            if not block["content"].strip():
+                log_event(
+                    __name__,
+                    "chunk_skipped",
+                    level=logging.WARNING,
+                    context=block,
+                    document_id=document["document_id"],
+                    reason="empty_text_content",
+                )
+            content_segments = (
+                splitter.split_text(block["content"])
+                if block["content"].strip()
+                else []
+            )
+        else:
+            # 표·일정표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
+            content_segments = [block["content"]]
+
+        for sequence_in_block, content in enumerate(content_segments):
+            identity = json.dumps(
+                [
+                    document["document_id"],
+                    block["block_id"],
+                    block["type"],
+                    sequence_in_block,
+                    content,
+                ],
+                ensure_ascii=False,
+            )
+            chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+            chunk: Chunk = {
+                "chunk_id": chunk_id,
+                "document_id": document["document_id"],
+                "block_id": block["block_id"],
+                "type": block["type"],
+                "sequence_in_block": sequence_in_block,
+                "content": content,
+                "source_path": document["source_path"],
+                "metadata": deepcopy(document["metadata"]),
+                "position": deepcopy(block.get("position", {})),
+                "attributes": deepcopy(block.get("attributes", {})),
+                "parsed_document_sha256": document_sha256,
+                "chunk_size": chunk_size,
+                "chunk_overlap": chunk_overlap,
+            }
+            chunks.append(chunk)
+
+    log_event(
+        __name__,
+        "document_chunked",
+        context=document,
+        block_count=len(document["blocks"]),
+        chunk_count=len(chunks),
+    )
+    return pd.DataFrame(chunks, columns=list(Chunk.__annotations__))

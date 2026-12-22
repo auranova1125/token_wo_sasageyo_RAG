@@ -1,0 +1,13 @@
+input_path: data/examples/parsed/F001.json
+
+chunking:
+  chunk_size: 1500
+  chunk_overlap: 150
+
+embedding:
+  model: text-embedding-3-small
+  batch_size: 32
+
+storage:
+  persist_directory: data/examples/vector_store
+  collection_name: rfp_chunks
