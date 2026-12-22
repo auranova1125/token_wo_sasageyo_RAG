@@ -26,6 +26,7 @@ cp .env.example .env
 ```
 
 필요한 환경변수는 `.env` 파일에 설정한다.
+루트 `main.py`와 데이터 파이프라인 노트북은 이 파일을 자동으로 읽으며 이미 설정된 환경변수를 우선한다.
 
 ## 의존성 관리
 
@@ -48,8 +49,11 @@ uv sync --locked
 ## 코드 실행
 
 ```bash
-uv run python <script.py>
+uv run python main.py
 ```
+
+데이터 파이프라인은 [확인 노트북](notebooks/data_pipeline.ipynb)에서도 독립적으로 실행할 수 있다.
+두 진입점은 `src/data_pipeline`의 같은 설정·실행·로깅 함수를 사용한다.
 
 ## Jupyter Kernel 등록
 
@@ -61,6 +65,19 @@ uv run python -m ipykernel install \
 ```
 
 Notebook 실행 시 `Python (RFP RAG)` 커널을 선택한다.
+
+## Notebook Git 설정
+
+```bash
+uv tool install nbstripout
+nbstripout --install --attributes .gitattributes
+git config --local filter.nbstripout.extrakeys metadata.language_info.version
+nbstripout --status
+```
+
+`nbstripout`은 노트북의 출력과 실행 횟수를 Git 저장본에서 제거한다. 위 추가 설정은 실행 환경에 따라 달라지는 Python 버전 메타데이터도 제거한다.
+코드·Markdown·커널 선택 등 나머지 변경은 Git으로 추적한다. 노트북을 추적 제외하는 도구는 아니다.
+필터 설정은 각 로컬 저장소에서 설치해야 하며, 커밋된 출력·메타데이터가 있으면 다음 스테이징 때 정규화된다.
 
 ## 협업 규칙
 
@@ -75,14 +92,18 @@ Notebook 실행 시 `Python (RFP RAG)` 커널을 선택한다.
 ```text
 rfp-rag/
 ├── data/                  # 데이터 (Git 추적 제외)
-│   ├── raw/               # 원본 문서 및 메타데이터
-│   └── processed/         # 파싱 및 전처리 데이터
+│   ├── raw/               # 원본 문서(documents/) 및 문서 목록
+│   ├── parsed/            # 문서별 파싱 JSON
+│   ├── images/            # 문서 ID별 추출 이미지
+│   ├── vector_store/      # 실제 데이터의 Chroma DB
+│   └── examples/          # 합성 예시의 파싱 JSON·이미지·DB
+├── docs/                  # 코드와 함께 관리하는 기술 규격
 ├── src/                   # 공통 모듈 및 파이프라인
 ├── notebooks/             # EDA 및 탐색적 실험
 ├── experiments/           # 비교 실험 코드
 ├── evaluation/            # 평가 코드 및 평가 데이터셋
 ├── configs/               # 모델 및 파이프라인 설정
-├── artifacts/             # 모델, 인덱스, 실험 결과물 (Git 추적 제외)
+├── artifacts/             # 모델, 로그, 실험 결과물 (Git 추적 제외)
 ├── tests/                 # 단위 및 통합 테스트
 ├── .env.example           # 환경변수 설정 양식
 ├── .gitignore             # Git 추적 제외 설정
@@ -100,7 +121,10 @@ rfp-rag/
 - 공통 평가 로직은 `evaluation/`에서 관리한다.
 - 실험에 사용되는 모델 및 파라미터 설정은 `configs/`에서 관리한다.
 - 원천 데이터, 가공 데이터 및 실험 출력은 Git에 커밋하지 않는다.
-- 기술 문서, 실험 분석 결과 및 참고 자료는 Notion에서 관리한다.
+- 데이터 경로 등 코드와 함께 관리하는 규격은 `docs/`에 기록한다.
+- 실험 분석 결과 및 참고 자료는 Notion에서 관리한다.
+
+데이터 폴더의 상세 규칙은 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
 
 세부 디렉터리 구조는 프로젝트 진행에 따라 확장하며, 공통 구조 변경이 필요한 경우 팀원 간 협의 후 반영한다.
 

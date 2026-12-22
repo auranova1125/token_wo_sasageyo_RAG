@@ -2,7 +2,8 @@
 
 파싱된 RFP JSON을 검증하고, 검색용 청크와 임베딩을 생성해 Chroma에 저장한다.
 입력은 문서 한 건의 JSON 파일이며, 처리 결과는 청크 DataFrame과 DB 저장 경로다.
-파서가 추출한 콘텐츠·메타데이터·서식과 별도로 생성된 이미지 캡션을 입력으로 사용한다.
+파서가 추출·변환한 콘텐츠와 메타데이터, 별도로 생성된 이미지 캡션을 입력으로 사용한다.
+데이터 폴더와 파일 참조 규칙은 [데이터 경로 규격](../../docs/DATA_LAYOUT.md)을 따른다.
 
 ## 모듈과 함수
 
@@ -13,28 +14,31 @@
 | `document_input.py` | `load_documents(path)`, `validate_document(data)` | 문서 객체 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
 | `embedding.py` | `build_embedding_text(chunk)`, `embed_texts(texts, *, client, model)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성, API 요청, 청크 DataFrame에 입력 문자열·벡터 추가 |
-| `storage.py` | `select_storage_chunks(chunks)`, `save_index(chunks, config)` | 저장 가능한 문서를 선별하고 Chroma에 문서별 교체 저장 |
-| `logging_utils.py` | `configure_logging(log_path)`, `log_event(module_name, event, ...)` | 로그 출력 설정과 공통 형식의 이벤트 기록 |
+| `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
+| `logging_utils.py` | `configure_logging(log_path)`, `log_event(module_name, event, ...)`, `read_logs(log_path, *, offset=0)` | 공통 형식의 로그 기록과 이벤트 DataFrame 조회 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행해 `PipelineResult` 반환 |
 
 `PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
-각 처리 모듈은 전달받은 설정을 사용하고, 실행 진입점은 루트 `main.py`에 둔다.
+각 처리 모듈은 전달받은 설정을 사용한다.
+루트 `main.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
 
 ## 실행과 설정
 
 ```text
-main.py: prepare_data()
-  ├─ configure_logging(DATA_LOG_PATH)
-  ├─ load_config(DATA_CONFIG_PATH, project_root=PROJECT_ROOT)
+main.py / notebooks/data_pipeline.ipynb
+  ├─ load_dotenv(project_root / ".env", override=False)
+  ├─ configure_logging(log_path)
+  ├─ load_config(config_path, project_root=project_root)
   └─ run_pipeline(config)
        ├─ load_documents(config.input_path)
        ├─ 문서별 chunk_document(...) → 청크 DataFrame 결합
        ├─ embed_chunks(chunks, config.embedding)
-       ├─ save_index(chunks, config.storage)
+       ├─ save_chunks(chunks, config.storage)
        └─ PipelineResult(chunks, index_path)
 ```
 
-프로젝트 루트에서 실행한다. 실행 환경에 `OPENAI_API_KEY`가 필요하다.
+프로젝트 루트에서 실행한다. `OPENAI_API_KEY`는 실행 환경 또는 루트 `.env`에 설정한다.
+두 진입점 모두 `.env`를 읽으며 이미 설정된 환경변수는 덮어쓰지 않는다.
 
 ```bash
 uv run --locked python main.py
@@ -44,7 +48,7 @@ uv run --locked python main.py
 입력 경로와 DB 저장 경로가 상대 경로이면 프로젝트 루트를 기준으로 해석한다.
 
 ```yaml
-input_path: data/examples/sample-rfp-001.json
+input_path: data/examples/parsed/F001.json
 
 chunking:
   chunk_size: 1500
@@ -55,17 +59,19 @@ embedding:
   batch_size: 32
 
 storage:
-  persist_directory: data/vector_store
+  persist_directory: data/examples/vector_store
   collection_name: rfp_chunks
 ```
 
 `chunk_size`와 `batch_size`는 양수이며, `chunk_overlap`은 0 이상 `chunk_size` 미만이다.
 `persist_directory`는 Chroma DB 디렉터리, `collection_name`은 그 안의 컬렉션 이름이다.
 설정 검증에서는 DB를 생성하지 않는다. 데이터와 예제 JSON은 Git 추적에서 제외되므로 실행 환경에 별도로 준비한다.
+위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed/{document_id}.json`을 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다.
 
 ## 입력 문서
 
-파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
+`document_id`는 `F`와 세 자리 숫자로 구성하며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
+실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 형식과 파일명의 일치 여부를 검사한다.
 `load_documents()`는 파일 한 개를 읽고 검증한 문서 한 건을 목록으로 반환한다.
 
 | 형식 | 필드 |
@@ -78,7 +84,7 @@ storage:
 - `blocks`: 원본의 읽기 순서대로 배치한 블록 목록.
 - `content`: 블록 콘텐츠 문자열. 이미지 블록에는 파일명 또는 경로를 담는다.
 - `position`: 페이지 범위, 소속 절, 연결된 이미지 경로. 각 값은 `null`을 허용한다.
-- `attributes`: 표의 셀·병합·색·테두리 등 구조·서식과 이미지 캡션을 담는 딕셔너리.
+- `attributes`: 제목·단위·이미지 캡션 등 부가 정보와 제공된 표 구조를 담는 딕셔너리.
 
 `metadata`는 다음 11개 키가 모두 필요하며 원본 값이 없으면 `null`을 전달한다.
 
@@ -113,14 +119,17 @@ storage:
 | --- | --- | --- |
 | `text` | 블록 안에서 `RecursiveCharacterTextSplitter`로 문자 수 기준 분할 | 청크의 `content` |
 | `table` | 블록 하나를 청크 하나로 유지 | 표의 `content` |
-| `diagram` | 블록 하나를 청크 하나로 유지 | 추출된 도식의 `content` |
+| `schedule` | 블록 하나를 청크 하나로 유지 | 업무·시간 헤더와 `■` 표시·일정 설명을 포함한 일정표 |
+| `diagram` | 블록 하나를 청크 하나로 유지 | 조직도·흐름도의 관계를 표현한 Mermaid `flowchart TD` |
 | `image` | 블록 하나를 청크 하나로 유지 | `attributes["generated_image_caption"]` |
 | `cover` | 청크 생성 제외 | 없음 |
 | `toc` | 청크 생성 제외 | 없음 |
 
 서로 다른 블록의 콘텐츠를 합치지 않는다. 텍스트에는 `chunk_size`와 중첩 목표인 `chunk_overlap`을 적용한다.
-공백뿐인 텍스트는 로그를 남기고 제외한다. 표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
-원본 문서의 표지·목차와 표·도식의 구조·서식은 파싱 JSON에 보존된다.
+공백뿐인 텍스트는 로그를 남기고 제외한다. 표·일정표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
+일정표와 도식은 파싱 단계에서 서식의 의미를 `content`에 표현하므로 원시 셀·색·테두리를 필수로 전달하지 않는다.
+제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
+표지·목차는 원본 파싱 JSON에 보존된다.
 
 임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 경로 대신 캡션을 사용한다.
 원래 `content`와 실제 API 입력인 `embedding_text`를 각각 보존한다.
@@ -159,7 +168,7 @@ storage:
 ## Chroma 저장과 원본 연결
 
 `select_storage_chunks()`는 해당 문서의 모든 청크에 임베딩 입력과 벡터가 있는 문서만 선택한다.
-`save_index()`는 선택한 문서를 `persist_directory`의 `collection_name`에 저장한다.
+`save_chunks()`는 선택한 문서를 `persist_directory`의 `collection_name`에 저장한다.
 저장 대상이 없으면 DB를 생성하거나 변경하지 않는다.
 
 | Chroma 필드 | 저장 값 |
@@ -172,6 +181,10 @@ storage:
 중첩된 `metadata`, `position`, `attributes`는 JSON 문자열로 저장한다.
 문서 메타데이터의 11개 필드는 필터용 개별 필드로도 저장하며, `null`이면 필터 값을 제거하고 원래 값은 JSON에 보존한다.
 Chroma에는 생성된 벡터를 직접 전달하므로 저장 과정에서 임베딩 API를 호출하지 않는다.
+
+`read_chunks(config, *, document_ids, limit=20)`는 지정한 문서의 저장 레코드를 DataFrame으로 반환한다.
+조회 결과에는 `chunk_id`, `embedding_text`와 저장된 메타데이터가 포함되며 벡터를 읽거나 임베딩 API를 호출하지 않는다.
+DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
 
 교체 범위는 입력 문서다. A를 다시 저장하면 A의 청크를 교체하고 B의 저장본은 유지한다.
 새 청크를 저장한 뒤 A의 결과에 남아 있지 않은 이전 청크 ID를 삭제한다.
@@ -196,7 +209,9 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 각 모듈은 `log_event()`로 이벤트를 기록한다. `context`에 문서·블록 딕셔너리 또는 청크 행을 전달하면
 식별정보만 추출하며, `reason`·토큰 수·처리 건수 등은 추가 필드로 전달한다.
-`configure_logging()`은 `prepare_data()`에서 호출하며 재실행 시 핸들러를 중복 생성하지 않는다.
+각 진입점은 `configure_logging()`으로 출력을 설정하며 재실행 시 핸들러를 중복 생성하지 않는다.
+설정 로딩의 성공·실패는 `load_config()`가 기록하므로 어느 진입점에서 호출해도 같은 로그를 남긴다.
+`read_logs(log_path, *, offset=0)`는 지정한 바이트 위치 이후의 이벤트를 DataFrame으로 반환한다.
 
 - 파일: `artifacts/logs/data_pipeline.jsonl`에 `INFO` 이상을 JSON 한 줄씩 누적한다.
 - 터미널: `WARNING`과 `ERROR`를 출력한다.
@@ -220,14 +235,14 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 ## 노트북에서 결과 확인
 
-`notebooks/data_pipeline.ipynb`는 루트 `main.py`의 `prepare_data()`를 호출한다.
+`notebooks/data_pipeline.ipynb`는 `main.py`에 의존하지 않고 모듈의 공개 함수를 직접 호출한다.
 프로젝트 가상환경의 커널에서 위부터 실행한다.
 
-1. 프로젝트 루트 설정.
-2. 파이프라인 실행 및 이번 실행에서 추가된 로그 표시. 중단되는 오류도 로그 표시 후 예외 전달.
-3. 청크별 원문·임베딩 입력·벡터 차원과 성공·실패 건수 확인.
-4. 선택한 청크의 전체 콘텐츠·위치·서식 확인.
-5. Chroma를 다시 열어 입력 문서의 저장 레코드를 최대 20개 확인.
+1. 프로젝트 루트와 `.env`를 읽고 로그 출력을 설정한다.
+2. `load_config()`로 설정을 한 번 읽고 `run_pipeline()`을 실행한다.
+3. `read_logs()`로 이번 실행의 로그를 표시한다. 중단되는 오류도 로그 표시 후 예외를 전달한다.
+4. `result.chunks`에서 청크 원문·임베딩 입력·차원과 선택한 행의 위치·부가 정보를 확인한다.
+5. 같은 설정을 `read_chunks()`에 전달해 저장 레코드를 최대 20개 확인한다.
 
 실행 셀은 실제 임베딩 API를 호출하고 DB를 갱신한다.
 결과 조회 셀은 API를 호출하지 않으며 이번 실행에서 저장한 문서가 없으면 DB 조회를 건너뛴다.
