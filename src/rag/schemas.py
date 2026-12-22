@@ -1,0 +1,65 @@
+from dataclasses import dataclass
+from typing import Any, Literal, NotRequired, TypedDict
+
+import pandas as pd
+from langchain_core.messages.content import ImageContentBlock, TextContentBlock
+
+from src.data_pipeline.schemas import BlockType, DocumentMetadata, PositionInfo
+
+
+class RetrievedChunk(TypedDict):
+    """검색 결과 DataFrame 한 행. 벡터 대신 본문과 원본 연결 정보를 유지한다."""
+
+    rank: int  # 검색 순위, 1부터 시작
+    distance: float  # Chroma가 반환한 거리. 유사도 점수로 변환하지 않는다.
+    chunk_id: str
+    document_id: str
+    block_id: str
+    type: BlockType
+    sequence_in_block: int
+    content: str
+    embedding_text: str
+    source_path: str
+    parsed_document_file: str
+    metadata: DocumentMetadata
+    position: PositionInfo
+    attributes: dict[str, Any]
+
+
+class SourceReference(TypedDict):
+    """컨텍스트의 인용 식별자와 원본 연결 정보. 메타데이터는 블록에 귀속하지 않는다."""
+
+    citation_id: str  # C1, C2, ...; 한 질문의 컨텍스트 안에서 고유
+    evidence_type: Literal["content", "metadata", "image"]
+    document_id: str
+    file_name: str | None
+    source_path: str
+    chunk_id: NotRequired[str]
+    block_id: NotRequired[str]
+    position: NotRequired[PositionInfo]
+    image_path: NotRequired[str]
+
+
+@dataclass
+class RagContext:
+    """질문과 결합할 텍스트·실제 이미지 입력 및 제공한 근거의 출처 목록."""
+
+    content: list[TextContentBlock | ImageContentBlock]
+    sources: list[SourceReference]
+
+
+@dataclass
+class RagResult:
+    """실행 진입점에 반환할 답변과 제공한 근거의 출처. 처리 통계는 로그로 남긴다."""
+
+    answer: str
+    sources: list[SourceReference]
+
+
+class RagState(TypedDict):
+    """LCEL assign이 단계별 결과를 추가하는 내부 상태. 질문 사이에는 공유하지 않는다."""
+
+    question: str
+    chunks: NotRequired[pd.DataFrame]
+    context: NotRequired[RagContext]
+    answer: NotRequired[str]

@@ -1,0 +1,117 @@
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from src.data_pipeline.schemas import DocumentMetadata
+
+
+@dataclass(frozen=True)
+class RetrievalConfig:
+    persist_directory: Path
+    collection_name: str
+    embedding_model: str
+    top_k: int
+
+
+@dataclass(frozen=True)
+class ContextConfig:
+    metadata_fields: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GenerationConfig:
+    model: str
+
+
+@dataclass(frozen=True)
+class RagConfig:
+    project_root: Path
+    retrieval: RetrievalConfig
+    context: ContextConfig
+    generation: GenerationConfig
+
+
+def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
+    value = data.get(name)
+    if not isinstance(value, dict):
+        raise TypeError(f"{name} 설정은 YAML 객체 형식이어야 합니다.")
+    return value
+
+
+def _required_text(section: dict[str, Any], field: str, *, name: str) -> str:
+    value = section.get(field)
+    if not isinstance(value, str):
+        raise TypeError(f"{name}.{field}는 문자열이어야 합니다.")
+    if not value.strip():
+        raise ValueError(f"{name}.{field}는 비어 있을 수 없습니다.")
+    return value
+
+
+def load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
+    """configs 바로 아래의 설정을 읽는다. DB·모델은 초기화하지 않는다."""
+    project_root = Path(project_root).resolve()
+    config_path = Path(path).resolve()
+    expected_directory = project_root / "configs"
+    if config_path.parent != expected_directory:
+        raise ValueError(
+            f"설정 파일은 {expected_directory} 바로 아래에 있어야 합니다. "
+            f"전달된 경로: {config_path}"
+        )
+    if not config_path.is_file():
+        raise FileNotFoundError(f"설정 파일을 찾을 수 없습니다: {config_path}")
+
+    with config_path.open(encoding="utf-8") as file:
+        data = yaml.safe_load(file)
+    if not isinstance(data, dict):
+        raise TypeError("설정 파일은 YAML 객체 형식이어야 합니다.")
+
+    retrieval = _section(data, "retrieval")
+    persist_directory = Path(
+        _required_text(retrieval, "persist_directory", name="retrieval")
+    )
+    if not persist_directory.is_absolute():
+        persist_directory = project_root / persist_directory
+    persist_directory = persist_directory.resolve()
+    if persist_directory.exists() and not persist_directory.is_dir():
+        raise ValueError(f"저장 경로가 디렉터리가 아닙니다: {persist_directory}")
+
+    top_k = retrieval.get("top_k")
+    if type(top_k) is not int:
+        raise TypeError("retrieval.top_k는 정수여야 합니다.")
+    if top_k <= 0:
+        raise ValueError("retrieval.top_k는 0보다 커야 합니다.")
+
+    context = _section(data, "context")
+    metadata_fields = context.get("metadata_fields")
+    if not isinstance(metadata_fields, list) or not all(
+        isinstance(field, str) for field in metadata_fields
+    ):
+        raise TypeError("context.metadata_fields는 문자열 목록이어야 합니다.")
+    if not metadata_fields:
+        raise ValueError("context.metadata_fields는 비어 있을 수 없습니다.")
+    unknown_fields = set(metadata_fields) - DocumentMetadata.__annotations__.keys()
+    if unknown_fields:
+        raise ValueError(f"알 수 없는 메타데이터 필드: {sorted(unknown_fields)}")
+    if len(metadata_fields) != len(set(metadata_fields)):
+        raise ValueError("context.metadata_fields에 중복 필드를 지정할 수 없습니다.")
+
+    generation = _section(data, "generation")
+    return RagConfig(
+        project_root=project_root,
+        retrieval=RetrievalConfig(
+            persist_directory=persist_directory,
+            collection_name=_required_text(
+                retrieval, "collection_name", name="retrieval"
+            ),
+            embedding_model=_required_text(
+                retrieval, "embedding_model", name="retrieval"
+            ),
+            top_k=top_k,
+        ),
+        context=ContextConfig(metadata_fields=tuple(metadata_fields)),
+        generation=GenerationConfig(
+            model=_required_text(generation, "model", name="generation")
+        ),
+    )

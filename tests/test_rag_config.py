@@ -1,0 +1,100 @@
+from pathlib import Path
+
+import pytest
+import yaml
+
+from src.rag.config import load_config
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def config_data():
+    return yaml.safe_load((PROJECT_ROOT / "configs" / "rag.yaml").read_text())
+
+
+def write_config(project_root, data):
+    path = project_root / "configs" / "rag.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return path
+
+
+def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
+    path = write_config(tmp_path, config_data)
+    config = load_config(path, project_root=tmp_path)
+
+    assert config.project_root == tmp_path
+    assert config.retrieval.persist_directory == tmp_path / "data/examples/vector_store"
+    assert config.retrieval.collection_name == "rfp_chunks"
+    assert config.retrieval.embedding_model == "text-embedding-3-small"
+    assert config.retrieval.top_k == 5
+    assert config.generation.model == "gpt-6-luna"
+    assert config.context.metadata_fields == (
+        "project_name",
+        "organization",
+        "budget",
+        "notice_id",
+        "notice_round",
+        "published_date",
+        "bid_start_date",
+        "bid_end_date",
+        "file_name",
+    )
+    assert not config.retrieval.persist_directory.exists()
+
+
+def test_relative_paths_resolve_from_project_root_not_cwd(
+    tmp_path, config_data, monkeypatch
+):
+    path = write_config(tmp_path, config_data)
+    notebook_directory = tmp_path / "notebooks"
+    notebook_directory.mkdir()
+    monkeypatch.chdir(notebook_directory)
+
+    config = load_config(path, project_root=tmp_path)
+
+    assert config.retrieval.persist_directory == tmp_path / "data/examples/vector_store"
+
+
+def test_absolute_database_path_is_preserved(tmp_path, config_data):
+    directory = tmp_path / "shared_database"
+    config_data["retrieval"]["persist_directory"] = str(directory)
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.retrieval.persist_directory == directory
+
+
+def test_config_outside_configs_directory_is_rejected(tmp_path, config_data):
+    path = tmp_path / "rag.yaml"
+    path.write_text(yaml.safe_dump(config_data), encoding="utf-8")
+    with pytest.raises(ValueError, match="바로 아래"):
+        load_config(path, project_root=tmp_path)
+
+
+def test_missing_config_is_rejected(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_config(tmp_path / "configs/rag.yaml", project_root=tmp_path)
+
+
+@pytest.mark.parametrize("top_k", [True, "5", 1.5, 0, -1])
+def test_invalid_top_k_is_rejected(tmp_path, config_data, top_k):
+    config_data["retrieval"]["top_k"] = top_k
+    with pytest.raises((TypeError, ValueError), match="retrieval.top_k"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "fields", [["unknown"], ["budget", "budget"], [], "budget", [None]]
+)
+def test_invalid_metadata_field_selection_is_rejected(tmp_path, config_data, fields):
+    config_data["context"]["metadata_fields"] = fields
+    with pytest.raises((TypeError, ValueError)):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+def test_file_cannot_be_used_as_database_directory(tmp_path, config_data):
+    target = tmp_path / "database.txt"
+    target.write_text("existing file", encoding="utf-8")
+    config_data["retrieval"]["persist_directory"] = str(target)
+    with pytest.raises(ValueError, match="디렉터리가 아닙니다"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
