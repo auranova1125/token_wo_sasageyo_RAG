@@ -47,10 +47,13 @@ def test_convert_value():
 
 def test_load_metadata(tmp_path):
     f = tmp_path / "list.csv"
-    f.write_text(",".join(METADATA_FIELDS) + "\n" + "2024,1.0,이름,,기관,d,,d,요약,hwp,a.hwp\n", encoding="utf-8")
+    f.write_text(",".join(METADATA_FIELDS) + "\n" + "2024,1.0,이름,,기관,d,,d,요약,hwp,a.hwp\n"
+                 + ",0.0,이름,0.0,기관,d,,d,요약,hwp,b.hwp\n", encoding="utf-8")
     did, meta = load_metadata(f)["a.hwp"]
     assert did == "F000"
     assert (meta["notice_id"], meta["notice_round"], meta["budget"]) == ("2024", 1, None)
+    _, meta = load_metadata(f)["b.hwp"]
+    assert (meta["notice_round"], meta["budget"]) == (0, None)      # 0차는 그대로, 0원은 금액 모름
 
 
 def test_to_spec():

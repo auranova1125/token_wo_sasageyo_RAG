@@ -47,11 +47,14 @@ def convert_value(value, typ):
 
 def load_metadata(csv_path):
     """data_list.csv를 읽어 {파일명: (document_id, metadata)}로 돌려준다.
-    document_id는 행 번호(0부터)로 만든다: 34번 행 → F034."""
+    document_id는 행 번호(0부터)로 만든다: 34번 행 → F034.
+    사업 금액 0원은 None(금액 모름)으로 바꾼다. 실제 금액이 아니라 기재되지 않은 값이고(F034 원본에는 예산이 있음),
+    0으로 두면 "1억 원 이하" 같은 금액 필터에 잘못 걸린다. 실제 예산은 본문 블록에서 찾을 수 있다."""
     out = {}
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for i, row in enumerate(csv.DictReader(f)):
             meta = {name: convert_value(row[col], typ) for col, (name, typ) in METADATA_FIELDS.items()}
+            meta["budget"] = meta["budget"] or None
             out[unicodedata.normalize("NFC", meta["file_name"])] = (f"F{i:03d}", meta)
     return out
 
