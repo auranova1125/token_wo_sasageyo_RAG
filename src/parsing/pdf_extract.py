@@ -6,12 +6,13 @@ PDF에는 표·문단 정보가 없고 글자와 선의 위치만 있어서, 다
 표지·목차 분리와 표 종류 구분은 HWP와 같이 common_rules.finalize()가 맡는다.
 """
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
 import pymupdf
 
-from .common_rules import attachment_match, title_key, toc_core, toc_headings
+from .common_rules import attachment_match, title_key, toc_core, toc_headings, toc_shape
 from .olefile_extract import detect_headings
 
 
@@ -404,4 +405,96 @@ def pdf_headings(blocks):
                                  heading_text=blocks[k]["text"])
             attachment_levels(blocks, again)
         i = run[-1] + 1
+    return info
+
+
+def pdf_headings_with_bookmarks(blocks, bookmarks):
+    """기존 목차·번호 결과에 PDF 책갈피를 연결하고 본문 제목의 계층을 조정한다.
+
+    책갈피 제목과 본문 제목의 비교 결과가 대상 페이지에서 하나로 확정되는 경우에만
+    책갈피를 적용한다. 나머지는 기존 목차·번호 판별을 유지하고 검토 목록에 남긴다.
+    """
+    info = pdf_headings(blocks)
+    matches = []
+    review = []
+    used = set()
+
+    def comparison_key(text):
+        # 문자 표현과 번호 모양은 비교에서만 정리하고 원본 제목은 그대로 둔다.
+        text = unicodedata.normalize("NFKC", text or "").strip()
+        text = re.sub(r"^[IVXLCDM]{1,7}(?:\s*[.)]\s*|\s+)(?=[가-힣])", "", text)
+        return toc_core(text) or title_key(text)
+
+    for entry in bookmarks or []:
+        if len(entry) < 3:
+            review.append({"title": "", "page": None, "reason": "책갈피 정보 부족"})
+            continue
+        level, title, page = entry[:3]
+        if not isinstance(title, str) or not title.strip():
+            review.append({"title": title or "", "page": page, "reason": "책갈피 제목 없음"})
+            continue
+        if not isinstance(level, int) or level < 1 or not isinstance(page, int) or page < 1:
+            review.append({"title": title, "page": page, "reason": "단계 또는 페이지 확인 불가"})
+            continue
+
+        key = comparison_key(title)
+        if not key:
+            review.append({"title": title, "page": page, "reason": "비교할 제목 없음"})
+            continue
+        candidates = []
+        for index, block in enumerate(blocks):
+            if block.get("type") != "text" or block.get("part") != "body":
+                continue
+            start = block.get("page")
+            end = block.get("page_end") or start
+            text = block.get("text", "").strip()
+            if start is None or not start <= page <= end or not text or len(text) > 80:
+                continue
+            if comparison_key(text) == key:
+                candidates.append(index)
+
+        if len(candidates) != 1 or candidates[0] in used:
+            review.append({"title": title, "page": page, "reason": f"본문 후보 {len(candidates)}개 또는 중복"})
+            continue
+
+        index = candidates[0]
+        used.add(index)
+        matches.append((index, level, title, page))
+
+    if not matches:
+        info.update(bookmark_total=len(bookmarks or []), bookmark_matched=0, bookmark_review=review)
+        return info
+
+    matches.sort(key=lambda item: item[0])
+    # PDF의 책갈피에는 파일명·표지 같은 상위 컨테이너가 있을 수 있다.
+    base_level = min(level for _, level, _, _ in matches)
+    anchors = {index: (level - base_level + 1, title, page) for index, level, title, page in matches}
+    active_level = None
+    child_shapes = []
+
+    for index, block in enumerate(blocks):
+        if index in anchors:
+            active_level, _, _ = anchors[index]
+            block["heading_level"] = active_level
+            block["heading_text"] = block["text"].strip()
+            block["heading_from"] = "bookmark"
+            child_shapes = []
+            continue
+
+        if active_level is None or block.get("type") != "text" or block.get("part") != "body":
+            continue
+        if not block.get("heading_level"):
+            continue
+
+        # 책갈피로 찾은 상위 제목 아래에서 기존 목차·번호 제목을 보완한다.
+        shape = toc_shape(block.get("text", "").strip())[0]
+        if shape == "없음":
+            continue
+        if shape not in child_shapes:
+            child_shapes.append(shape)
+        block["heading_level"] = active_level + child_shapes.index(shape) + 1
+        # 최종 경로의 제목은 실제 본문에서 추출한 표현을 사용한다.
+        block["heading_text"] = block["text"].strip()
+
+    info.update(bookmark_total=len(bookmarks or []), bookmark_matched=len(matches), bookmark_review=review)
     return info
