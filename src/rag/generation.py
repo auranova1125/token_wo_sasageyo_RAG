@@ -2,22 +2,19 @@ import logging
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import Runnable, RunnableBranch, RunnableLambda
 from langchain_openai import ChatOpenAI
 
 from src.common.logging_utils import log_event
 
 from .config import GenerationConfig
 from .prompts import PROMPT_VERSION, SYSTEM_PROMPT
-from .schemas import RagState
+from .schemas import RagContext
 
 NO_EVIDENCE_ANSWER = "현재 제공된 자료에서 답변 근거를 확인할 수 없습니다."
 
 
-def build_messages(state: RagState) -> list[BaseMessage]:
+def build_messages(question: str, context: RagContext) -> list[BaseMessage]:
     """질문과 content만 모델 메시지로 구성한다. sources와 대화 이력은 전달하지 않는다."""
-    question = state["question"]
-    context = state["context"]
     if not question.strip():
         raise ValueError("질문은 비어 있을 수 없습니다.")
     if not context.content:
@@ -33,15 +30,15 @@ def build_messages(state: RagState) -> list[BaseMessage]:
     ]
 
 
-def _check_answer(answer: str) -> str:
+def validate_answer(answer: str) -> str:
     """비어 있는 모델 응답을 정상 답변으로 처리하지 않는다."""
     if not answer.strip():
         raise ValueError("모델의 답변이 비어 있습니다.")
     return answer
 
 
-def build_answer_chain(config: GenerationConfig) -> Runnable[RagState, str]:
-    """메시지 구성·모델·문자열 파서를 연결한다. 모델은 여러 질문에서 재사용한다."""
+def create_model(config: GenerationConfig) -> ChatOpenAI:
+    """여러 질문에서 재사용할 답변 모델을 준비한다."""
     try:
         model = ChatOpenAI(
             model=config.model,
@@ -61,19 +58,6 @@ def build_answer_chain(config: GenerationConfig) -> Runnable[RagState, str]:
         )
         raise
 
-    answer_chain = (
-        RunnableLambda(build_messages)
-        | model
-        | StrOutputParser()
-        | RunnableLambda(_check_answer)
-    )
-    chain = RunnableBranch(
-        (
-            lambda state: not state["context"].sources,
-            RunnableLambda(lambda state: NO_EVIDENCE_ANSWER),
-        ),
-        answer_chain,
-    )
     log_event(
         __name__,
         "generation_ready",
@@ -82,29 +66,47 @@ def build_answer_chain(config: GenerationConfig) -> Runnable[RagState, str]:
         api="responses",
         store=False,
     )
-    # LCEL의 시작·종료·오류 이벤트로 기록한다. 오류는 상위 파이프라인에 전달한다.
-    return chain.with_listeners(
-        on_start=lambda run: log_event(
-            __name__,
-            "generation_started",
-            question=run.inputs.get("question"),
-            model=config.model,
-            prompt_version=PROMPT_VERSION,
-        ),
-        on_end=lambda run: log_event(
-            __name__,
-            "generation_completed",
-            question=run.inputs.get("question"),
-            model=config.model,
-            used_model=bool(run.inputs["context"].sources),
-            answer=(run.outputs or {}).get("output"),
-        ),
-        on_error=lambda run: log_event(
+    return model
+
+
+def generate_answer(question: str, context: RagContext, *, model: ChatOpenAI) -> str:
+    """질문과 컨텍스트로 답변을 생성하고 근거 없음 분기·검증·로그를 처리한다."""
+    log_event(
+        __name__,
+        "generation_started",
+        question=question,
+        model=model.model_name,
+        prompt_version=PROMPT_VERSION,
+    )
+    try:
+        if not context.sources:
+            answer = NO_EVIDENCE_ANSWER
+        else:
+            answer_chain = (
+                (lambda question: build_messages(question, context))
+                | model
+                | StrOutputParser()
+                | validate_answer
+            )
+            answer = answer_chain.invoke(question)
+    except Exception as error:
+        log_event(
             __name__,
             "generation_failed",
             level=logging.ERROR,
-            question=run.inputs.get("question"),
-            model=config.model,
-            reason=run.error,
-        ),
+            question=question,
+            model=model.model_name,
+            reason=f"{type(error).__name__}: {error}",
+            exc_info=True,
+        )
+        raise
+
+    log_event(
+        __name__,
+        "generation_completed",
+        question=question,
+        model=model.model_name,
+        model_used=bool(context.sources),
+        answer=answer,
     )
+    return answer

@@ -58,6 +58,9 @@
 `pipeline.py`가 검색·컨텍스트·생성 단계를 LCEL 체인으로 조합한다.
 초기화 시 `build_rag_chain(config)`로 체인을 한 번 준비하고 질문마다 `run_rag(question, chain)`에서 `.invoke()`를 호출한다.
 질문마다 체인·모델·검색 클라이언트를 새로 구성하지 않는다.
+`build_rag_chain()`은 리소스를 준비하고 검색·컨텍스트 구성·답변 생성 단계와 최종 반환을 연결한다.
+검색·컨텍스트 구성·답변 생성은 일반 Python 함수로 제공하고, 각 함수에 필요한 입력을 꺼내 전달하는 `RunnableLambda`는 파이프라인에서 구성한다.
+답변 생성 내부의 메시지 구성·모델 호출·응답 파싱·검증, 근거 없음 분기와 생성 로그는 `generation.py`의 `generate_answer()`가 담당한다.
 
 `RunnablePassthrough.assign()`으로 다음 값을 순서대로 보존·추가한다.
 
@@ -71,7 +74,8 @@ question → question + chunks → question + chunks + context
 모델의 답변을 파싱한 뒤에도 컨텍스트의 출처 정보가 최종 반환 결과에 연결되도록 보존한다.
 
 LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
-부분 이미지 실패는 컨텍스트 단계에서 처리하고, 근거 없음 분기와 검색·모델 예외 처리는 반환 형식과 공통 로깅 구현 후 연결한다.
+부분 이미지 실패는 컨텍스트 단계에서 처리하고, 근거 없음 분기는 답변 생성 모듈에서 처리한다.
+검색·생성 예외는 발생 모듈과 생성 단계의 로그에 남기고 호출자에게 전달한다. CLI의 실패 안내는 진입점 연결 단계에서 구현한다.
 공식 구성 방식은 [RunnableSequence](https://reference.langchain.com/python/langchain-core/runnables/base/RunnableSequence)를 참고한다.
 
 ### 설정과 모듈 입출력
@@ -164,8 +168,8 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
 모델에는 질문·지시문과 `content`를 전달하고, `sources`는 코드가 출처를 연결·표시하는 데 사용한다.
 `[C1]` 같은 출처 ID와 문서·블록·제공된 페이지·절 정보는 `content`에도 포함해 모델이 인용할 수 있게 한다.
 이미지 오류는 `context_image_failed`, 캡션 누락은 `context_image_caption_missing`, 빈 본문은 `context_chunk_skipped`로 기록한다.
-자료 누락 안내만 있을 수도 있으므로 상위 파이프라인의 근거 없음 판단은 `content`의 길이가 아니라 `sources`를 기준으로 한다.
-실제 모델 전달·답변 프롬프트·실패 분기는 생성 모듈과 전체 파이프라인 연결 단계에서 구현한다.
+자료 누락 안내만 있을 수도 있으므로 답변 생성 모듈의 근거 없음 판단은 `content`의 길이가 아니라 `sources`를 기준으로 한다.
+모델 메시지 구성·호출과 근거 없음 분기는 답변 생성 함수에 구현되어 있다. CLI 진입점 연결은 후속 단계다.
 
 이미지 형식은 [OpenAI 이미지 입력 요구사항](https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements)을,
 입력 블록은 [LangChain 멀티모달 메시지](https://docs.langchain.com/oss/python/langchain/messages#multimodal-content)를 따른다.
@@ -177,7 +181,18 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
 표·일정표·도식의 구조 확인, 원본 이미지와 보조 캡션 구분, 확인 불가 시 원본 참고 위치 안내를 지시한다.
 인용 ID 정합성과 답변 사실의 정확성을 자동 검증하는 기능은 포함하지 않는다.
 
-`src/rag/generation.py`의 `build_answer_chain(config.generation)`은 재사용할 LCEL 체인을 반환한다.
+`src/rag/generation.py`의 `generate_answer(question, context, *, model)`은 답변 문자열을 반환하는 일반 Python 함수다.
+`RagState`에 의존하지 않으며, 질문·컨텍스트와 미리 준비한 모델을 입력으로 받는다.
+모델 준비와 메시지 구성·응답 검증은 다음 함수가 담당한다.
+
+- `create_model(config.generation)`: 재사용할 ChatOpenAI 모델을 준비한다.
+- `build_messages(question, context)`: 시스템 지시문과 질문·컨텍스트를 메시지로 구성한다.
+- `validate_answer(answer)`: 빈 응답을 거부하고 유효한 답변 문자열을 반환한다.
+
+`pipeline.py`는 초기화할 때 `create_model()`을 한 번 호출하고, `generate_answer()`를 `RunnableLambda`로 감싸 답변 생성 단계로 연결한다.
+`generate_answer()`는 일반 `if`문으로 근거 유무를 판단하고, 근거가 있으면 다음 순서로 처리한다.
+함수 내부에서는 메시지 구성 → 모델 → 출력 파서 → 답변 검증을 `|`로 연결한다.
+메시지 구성 람다는 현재 컨텍스트를 참조하며, `answer_chain.invoke(question)`으로 질문을 입력하여 체인을 실행한다.
 
 ```text
 question + context
@@ -203,11 +218,13 @@ question + context
 `gpt-6-luna`의 텍스트·이미지 입력과 Responses API 지원은 [OpenAI 모델 문서](https://developers.openai.com/api/docs/models/gpt-6-luna)를 따른다.
 체인 구성은 [LangChain ChatOpenAI](https://docs.langchain.com/oss/python/integrations/chat/openai)를 따른다.
 
-로그는 LCEL `with_listeners()`의 시작·종료·오류 이벤트에서 공통 `log_event()`로 기록한다.
-`generation_ready`는 모델·프롬프트 버전·요청 방식을, `generation_started`는 질문을,
-`generation_completed`는 답변과 실제 모델 호출 여부인 `used_model`을 기록한다.
+모델 초기화 로그인 `generation_ready`는 생성 모듈에서 모델·프롬프트 버전·요청 방식을 기록한다.
+실행 로그는 `generate_answer()`에서 시작·정상 완료 시 직접 기록하며, 예외는 `try/except`에서 기록한 뒤 호출자에게 전달한다.
+`generation_started`는 질문을, `generation_completed`는 답변과 모델 사용 여부인 `model_used`를 기록한다.
+`model_used`는 근거 없음 분기에서는 `False`, 모델을 거쳐 정상 반환한 경우에는 `True`이며 API 전송 횟수 계측값은 아니다.
 요청 실패나 빈 답변은 `generation_failed`로 기록하고 예외를 전달한다. 요청 메시지 전체나 이미지 Base64는 로그로 복사하지 않는다.
-상위 파이프라인의 검색·생성 실패 안내, 반환 출처 연결, CLI 실행 연결은 전체 체인 연결 단계에서 구현한다.
+최종 반환은 파이프라인에서 `RagResult(answer, context.sources)`로 구성한다.
+검색·생성 실패에 대한 사용자 안내와 CLI 실행 연결은 진입점 연결 단계에서 구현한다.
 
 ## 검색 결과와 답변 컨텍스트
 
