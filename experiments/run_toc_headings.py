@@ -101,7 +101,7 @@ def section_of(bl, key):
 
 def main():
     docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
-    dl = pd.read_csv(ROOT / "data" / "data_list.csv").set_index("파일명")
+    dl = pd.read_csv(ROOT / "data" / "raw" / "data_list.csv").set_index("파일명")
     rows, review, ex = [], [], ["# 목차 참고 전후 대표 사례", ""]
     for _, d in docs.iterrows():
         did, fn = d["doc_id"], d["파일명"]

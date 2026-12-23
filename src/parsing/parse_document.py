@@ -2,9 +2,9 @@
 
 실행 (프로젝트 루트에서):
     uv run python src/parsing/parse_document.py F034            # document_id로 (여러 개 가능)
-출력 (RFP 내용이 들어가므로 .gitignore 대상인 data/ 아래):
-    data/processed/parsed/F034.json
-    data/processed/parsed/images/F034/
+경로는 팀 데이터 경로 규격(docs/DATA_LAYOUT.md)을 따른다. 모두 .gitignore 대상인 data/ 아래다.
+    입력: data/raw/documents/{원본파일명}, data/raw/data_list.csv
+    출력: data/parsed/F034.json, data/images/F034/
 """
 import argparse
 import json
@@ -22,18 +22,20 @@ from parsing.olefile_extract import detect_headings, extract_hwp_rich
 from parsing.pdf_extract import extract_pdf, pdf_headings
 from parsing.spec import load_metadata, to_spec, validate
 
-RAW = ROOT / "data" / "raw"
-CSV = ROOT / "data" / "data_list.csv"
-OUT = ROOT / "data" / "processed" / "parsed"
+RAW = ROOT / "data" / "raw" / "documents"
+CSV = ROOT / "data" / "raw" / "data_list.csv"
+OUT = ROOT / "data" / "parsed"
+IMAGES = ROOT / "data" / "images"
 
 
 def hwp_headings(blocks):
     return toc_headings(blocks, detect_headings)
 
 
-def parse_document(path, document_id, metadata, out_dir=OUT):
-    """원본 파일 하나 → 규격 문서(dict). 그림은 out_dir/images/{document_id}/에 저장한다."""
-    path, image_dir = Path(path).resolve(), Path(out_dir).resolve() / "images" / document_id
+def parse_document(path, document_id, metadata, image_root=IMAGES):
+    """원본 파일 하나 → 규격 문서(dict). 그림은 image_root/{document_id}/에 저장한다.
+    path와 image_root는 프로젝트 안에 있어야 한다 (JSON에 프로젝트 기준 상대 경로로 적는다)."""
+    path, image_dir = Path(path).resolve(), Path(image_root).resolve() / document_id
     suffix = path.suffix.lower()
     if suffix == ".hwp":
         blocks = extract_hwp_rich(path, image_dir, document_id)

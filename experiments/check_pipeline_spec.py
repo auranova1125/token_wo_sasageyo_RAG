@@ -100,7 +100,7 @@ def convert(tool, did, file_name, meta, blocks=None):
         t = b["type"] if b["type"] != "table" else ("diagram" if b["kind"] == "diagram" else "table")
         out.append({"block_id": f"{did}-b{i:04d}", "type": t, "text": block_markdown(b),
                     "source": source_of(b), "attributes": attributes_of(b, table_bid)})
-    return {"document_id": did, "source_path": f"data/raw/{file_name}", "metadata": meta, "blocks": out,
+    return {"document_id": did, "source_path": f"data/raw/documents/{file_name}", "metadata": meta, "blocks": out,
             "toc": merged(did, "toc", [b for b in blocks if b.get("part") == "toc"])}   # 규격 밖 필드 (따로 보관)
 
 
@@ -148,7 +148,7 @@ def check(doc):
 
 def main():
     docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
-    dl = pd.read_csv(ROOT / "data" / "data_list.csv").set_index("파일명")
+    dl = pd.read_csv(ROOT / "data" / "raw" / "data_list.csv").set_index("파일명")
     rows = []
     for _, d in docs.iterrows():
         fn = d["파일명"]

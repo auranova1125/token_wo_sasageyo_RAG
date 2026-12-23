@@ -35,7 +35,7 @@ OUT = BENCH / "extract"
 tools = sys.argv[1:] or ["olefile", "kordoc"]
 
 docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
-raw = {unicodedata.normalize("NFC", p.name): p for p in (ROOT / "data" / "raw").iterdir() if p.is_file()}
+raw = {unicodedata.normalize("NFC", p.name): p for p in (ROOT / "data" / "raw" / "documents").iterdir() if p.is_file()}
 
 rows, klog = [], []
 for _, d in docs.iterrows():
