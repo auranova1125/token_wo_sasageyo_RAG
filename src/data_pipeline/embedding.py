@@ -11,6 +11,7 @@ from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
 
 from .config import EmbeddingConfig
+from .document_input import validate_image_filename
 
 MAX_REQUEST_TOKENS = 300_000
 MAX_REQUEST_INPUTS = 2048
@@ -33,8 +34,7 @@ def _library_versions() -> str:
 def build_embedding_text(chunk: pd.Series) -> str:
     """청크 한 행에서 검색용 임베딩 문자열을 반환한다."""
     if chunk["type"] == "image":
-        if not chunk["content"].strip():
-            raise ValueError("이미지 블록에 파일명 또는 경로가 없습니다.")
+        validate_image_filename(chunk["content"])
         caption = chunk["attributes"].get("generated_image_caption")
         if not isinstance(caption, str) or not caption.strip():
             raise ValueError("이미지 블록에 유효한 generated_image_caption이 없습니다.")

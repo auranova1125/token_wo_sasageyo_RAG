@@ -32,11 +32,26 @@ def _validate_metadata_dates(document: ParsedDocument) -> None:
             raise ValueError(message) from error
 
 
+def validate_image_filename(filename: str) -> None:
+    """이미지 content는 디렉터리·드라이브 없이 파일명만 허용한다."""
+    if (
+        not isinstance(filename, str)
+        or not filename.strip()
+        or filename in {".", ".."}
+        or "\x00" in filename
+        or Path(filename).name != filename
+        or PureWindowsPath(filename).name != filename
+    ):
+        raise ValueError("이미지 content에는 경로 없이 파일명만 지정해야 합니다.")
+
+
 def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
     """이미지 오류는 기록하고 원본 블록을 유지한다."""
     reasons = []
-    if not block["content"].strip():
-        reasons.append("missing_image_path")
+    try:
+        validate_image_filename(block["content"])
+    except ValueError:
+        reasons.append("invalid_image_filename")
 
     caption = block.get("attributes", {}).get("generated_image_caption")
     if not isinstance(caption, str) or not caption.strip():
@@ -89,8 +104,8 @@ def validate_document(data: object) -> ParsedDocument:
         if not document[field].strip():
             raise ValueError(f"{field}는 비어 있을 수 없습니다.")
 
-    if not re.fullmatch(r"F[0-9]{3}", document["document_id"]):
-        raise ValueError("document_id는 F와 세 자리 숫자로 구성되어야 합니다. 예: F001")
+    if not re.fullmatch(r"F0[0-9]{2}", document["document_id"]):
+        raise ValueError("document_id는 F000~F099 범위여야 합니다.")
 
     source_path = document["source_path"]
     if Path(source_path).is_absolute() or PureWindowsPath(source_path).is_absolute():

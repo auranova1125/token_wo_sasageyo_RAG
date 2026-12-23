@@ -82,7 +82,7 @@ LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
 설정 로딩의 성공·실패는 `src.rag.config` 이름으로 공통 로그에 기록한다.
 
 - `retrieval`: DB 경로, 컬렉션, 질문 임베딩 모델, 거리 기준 `distance_metric`, `top_k`.
-- `context`: 답변에 제공할 문서 메타데이터 필드 목록. 기준값은 아래의 9개 필드다.
+- `context`: 프로젝트 기준 상대 경로인 `image_directory`와 답변에 제공할 문서 메타데이터 필드 목록. 기준값은 아래의 9개 필드다.
 - `generation`: 답변 모델. 생성 옵션은 모델 연결 단계에서 확인한다.
 
 [schemas.py](../src/rag/schemas.py)는 모듈 사이에서 전달할 형식을 정의한다.
@@ -146,6 +146,30 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
 거리 기준 변경과는 별개의 실험이다.
 질문 입력 한도는 [OpenAI Embeddings API](https://developers.openai.com/api/reference/resources/embeddings/methods/create)의 8,192토큰을 사용한다.
 
+### 컨텍스트 구성 모듈
+
+`src/rag/context.py`의 `build_context(chunks, config.context, *, project_root)`는
+검색 결과 DataFrame을 받아 `RagContext(content, sources)`를 반환하는 일반 Python 함수다.
+검색·모델 API를 호출하지 않으며, LCEL 연결은 `pipeline.py`에서 담당한다.
+
+- 문서 메타데이터는 검색 결과에 등장한 문서별로 한 번 제공하며 설정한 필드 중 `None`이 아닌 값만 포함한다.
+- 본문·표·일정표·도식은 검색 순서대로 `content` 전체와 부가 정보 `attributes`를 제공한다. 표의 병합 범위 등도 유지한다.
+- 출처마다 `[C1]` 형태의 ID를 붙인다. 메타데이터 출처에는 블록·페이지를 붙이지 않고, 본문·이미지에는 문서·청크·블록과 제공된 위치를 연결한다.
+- 이미지의 `content`는 파일명이며 `image_directory / document_id / content`로 상대 경로를 조합한다. 파일을 읽어 실제 형식·읽기 가능 여부를 확인하고 PNG·JPEG·WEBP·정적 GIF를 원본 바이트 그대로 Base64와 MIME 형식의 표준 이미지 블록으로 제공한다.
+- `attributes`는 필터링용 복사본 없이 한 번만 전달한다. 이미지에는 생성 캡션이 보조 설명이라는 표시를 붙인다. 캡션 누락 시에도 원본 이미지가 유효하면 전달하고 경고를 기록한다.
+- 이미지 실패 시 해당 이미지와 캡션을 근거에서 제외하고 로그·자료 누락 안내를 남긴다. 다른 근거는 유지한다.
+
+`context_built` 로그에는 실제 텍스트 블록·출처·이미지 경로를 기록하고 Base64 데이터는 기록하지 않는다.
+조합한 이미지 경로는 `sources`와 로그에만 보관한다. 모델용 출처 텍스트에서는 `image_path`를 제외하며, `position.image_path`도 모델에 전달하거나 이미지 로딩에 사용하지 않는다.
+모델에는 질문·지시문과 `content`를 전달하고, `sources`는 코드가 출처를 연결·표시하는 데 사용한다.
+`[C1]` 같은 출처 ID와 문서·블록·제공된 페이지·절 정보는 `content`에도 포함해 모델이 인용할 수 있게 한다.
+이미지 오류는 `context_image_failed`, 캡션 누락은 `context_image_caption_missing`, 빈 본문은 `context_chunk_skipped`로 기록한다.
+자료 누락 안내만 있을 수도 있으므로 상위 파이프라인의 근거 없음 판단은 `content`의 길이가 아니라 `sources`를 기준으로 한다.
+실제 모델 전달·답변 프롬프트·실패 분기는 생성 모듈과 전체 파이프라인 연결 단계에서 구현한다.
+
+이미지 형식은 [OpenAI 이미지 입력 요구사항](https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements)을,
+입력 블록은 [LangChain 멀티모달 메시지](https://docs.langchain.com/oss/python/langchain/messages#multimodal-content)를 따른다.
+
 ## 검색 결과와 답변 컨텍스트
 
 검색 결과에는 순위·거리, 문서·블록·청크 ID, 타입, `content`, 메타데이터·위치·부가 정보를 연결한다.
@@ -187,8 +211,9 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
       generated_image_caption → 보조 설명
 ```
 
-이미지 파일은 검색된 이미지 청크의 `content` 경로에서 찾는다.
-프로젝트 루트 기준 상대 경로를 실제 파일로 해석하고, 모델이 지원하는 이미지 입력 형태로 변환한다.
+이미지 파일은 `context.image_directory`, 검색된 청크의 `document_id`, `content`의 파일명을 조합해 찾는다.
+합성 예시는 `image_directory: data/examples/images`, 실제 데이터는 `image_directory: data/images`를 사용한다.
+조합한 프로젝트 기준 상대 경로를 현재 프로젝트 루트에 연결해 읽고, 모델이 지원하는 이미지 입력 형태로 변환한다.
 로컬 파일 경로 문자열만 전달하는 것으로 이미지 입력을 대신하지 않는다.
 
 원본 이미지 전달은 베이스라인의 범위다. 캡션만 읽은 답변을 원본 이미지를 확인한 결과로 표현하지 않는다.

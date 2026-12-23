@@ -43,7 +43,7 @@ def collection(config):
                 "block_id": f"block-{index}",
                 "sequence_in_block": 0,
                 "type": block_type,
-                "content": "data/images/F002/example.png"
+                "content": "example.png"
                 if block_type == "image"
                 else f"  {block_type} 원문  ",
                 "embedding_text": "이미지 캡션"
@@ -108,7 +108,7 @@ def test_search_restores_all_types_and_source_fields_without_changing_storage(
     assert chunks.iloc[0]["metadata"]["budget"] == 0
     assert chunks.iloc[0]["metadata"]["organization"] is None
     assert chunks.iloc[0]["position"] == {"page_start": None, "section": "제출 방법"}
-    assert chunks.iloc[-1]["content"] == "data/images/F002/example.png"
+    assert chunks.iloc[-1]["content"] == "example.png"
     assert chunks.iloc[-1]["attributes"]["generated_image_caption"] == "이미지 캡션"
     assert chunks.iloc[-1]["parsed_document_file"] == "F002.json"
     assert collection.get(include=["documents", "metadatas"]) == before

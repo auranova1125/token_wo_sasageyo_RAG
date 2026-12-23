@@ -20,7 +20,7 @@ def test_complete_documents_keep_all_columns_and_original_order():
         {
             "document_id": ["doc-b", "doc-a"],
             "chunk_id": ["b-0", "a-0"],
-            "content": ["images/b.png", "원래 본문"],
+            "content": ["b.png", "원래 본문"],
             "embedding_text": ["이미지 캡션", "원래 본문"],
             "embedding": [[0.1, 0.2], [0.3, 0.4]],
             "attributes": [{"generated_image_caption": "이미지 캡션"}, {}],
@@ -82,7 +82,7 @@ def stored_chunks():
             "block_id": ["text-001", "image-001", "text-001"],
             "sequence_in_block": [0, 0, 0],
             "type": ["text", "image", "text"],
-            "content": ["  원래 본문 A  ", "images/a.png", "본문 B"],
+            "content": ["  원래 본문 A  ", "a.png", "본문 B"],
             "embedding_text": ["원래 본문 A", "이미지 캡션", "본문 B"],
             "embedding": [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]],
             "source_path": ["a.hwp", "a.hwp", "b.hwp"],
@@ -127,7 +127,7 @@ def test_save_and_reload_keeps_content_caption_vectors_and_metadata(
     assert image["documents"] == ["이미지 캡션"]
     np.testing.assert_allclose(image["embeddings"], [[0.0, 1.0]])
     metadata = image["metadatas"][0]
-    assert metadata["content"] == "images/a.png"
+    assert metadata["content"] == "a.png"
     assert metadata["document_id"] == "doc-a"
     assert metadata["block_id"] == "image-001"
     assert metadata["sequence_in_block"] == 0
@@ -377,7 +377,7 @@ def test_read_chunks_filters_documents_and_returns_original_content(
     assert set(result["chunk_id"]) == {"a-text", "a-image"}
     assert "embedding" not in result.columns
     image = result.loc[result["type"].eq("image")].iloc[0]
-    assert image["content"] == "images/a.png"
+    assert image["content"] == "a.png"
     assert image["embedding_text"] == "이미지 캡션"
     assert (
         len(storage.read_chunks(storage_config, document_ids=["doc-a"], limit=1)) == 1

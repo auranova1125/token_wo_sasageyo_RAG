@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 import yaml
@@ -21,6 +21,7 @@ class RetrievalConfig:
 @dataclass(frozen=True)
 class ContextConfig:
     metadata_fields: tuple[str, ...]
+    image_directory: Path
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,16 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         )
 
     context = _section(data, "context")
+    image_directory = Path(_required_text(context, "image_directory", name="context"))
+    if image_directory.is_absolute() or PureWindowsPath(str(image_directory)).drive:
+        raise ValueError(
+            "context.image_directory는 프로젝트 기준 상대 경로여야 합니다."
+        )
+    image_path = (project_root / image_directory).resolve()
+    if not image_path.is_relative_to(project_root):
+        raise ValueError("context.image_directory가 프로젝트 루트 밖을 가리킵니다.")
+    if image_path.exists() and not image_path.is_dir():
+        raise ValueError("context.image_directory는 디렉터리 경로여야 합니다.")
     metadata_fields = context.get("metadata_fields")
     if not isinstance(metadata_fields, list) or not all(
         isinstance(field, str) for field in metadata_fields
@@ -138,7 +149,9 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             top_k=top_k,
             distance_metric=distance_metric,
         ),
-        context=ContextConfig(metadata_fields=tuple(metadata_fields)),
+        context=ContextConfig(
+            metadata_fields=tuple(metadata_fields), image_directory=image_directory
+        ),
         generation=GenerationConfig(
             model=_required_text(generation, "model", name="generation")
         ),

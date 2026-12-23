@@ -12,7 +12,7 @@
 | `__main__.py` | `main()`, `prepare_data()` | 모듈 CLI 진입점. 환경변수·로그·설정을 준비해 데이터 파이프라인을 한 번 실행 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
 | `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `PipelineResult` | 입력 문서, 청크 행, 반환 결과의 형식 정의 |
-| `document_input.py` | `load_documents(path)`, `validate_document(data)` | 문서 객체 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
+| `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 문서 규격과 이미지 파일명 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
 | `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |
 | `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
@@ -77,8 +77,8 @@ storage:
 
 ## 입력 문서
 
-`document_id`는 `F`와 세 자리 숫자로 구성하며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
-실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 형식과 파일명의 일치 여부를 검사한다.
+`document_id`는 `F000`~`F099` 범위이며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
+실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 ID 범위와 파일명의 일치 여부를 검사한다.
 `load_documents()`는 파일 한 개를 읽고 검증한 문서 한 건을 목록으로 반환한다.
 
 | 형식 | 필드 |
@@ -89,8 +89,8 @@ storage:
 
 - `source_path`: 원본 HWP·PDF 파일의 상대 경로.
 - `blocks`: 원본의 읽기 순서대로 배치한 블록 목록.
-- `content`: 블록 콘텐츠 문자열. 이미지 블록에는 파일명 또는 경로를 담는다.
-- `position`: 페이지 범위, 소속 절, 연결된 이미지 경로. 각 값은 `null`을 허용한다.
+- `content`: 블록 콘텐츠 문자열. 이미지 블록에는 디렉터리·드라이브가 없는 파일명만 담는다.
+- `position`: 페이지 범위와 소속 절. 선택 필드 `image_path`는 유지하되 이미지 로딩·파일명 일치 검증에는 사용하지 않는다. 각 값은 `null`을 허용한다.
 - `attributes`: 제목·단위·이미지 캡션 등 부가 정보와 제공된 표 구조를 담는 딕셔너리.
 
 `metadata`는 다음 11개 키가 모두 필요하며 원본 값이 없으면 `null`을 전달한다.
@@ -117,8 +117,10 @@ storage:
 페이지 번호는 제공된 경우 1 이상이어야 한다. `page_end`에는 `page_start`가 필요하며 시작 페이지 이상이어야 한다.
 확인되지 않은 페이지는 `null` 또는 생략으로 표현한다. 참조된 원본·이미지 파일의 존재 여부는 검사하지 않는다.
 
-이미지는 비어 있지 않은 `content`와 `attributes["generated_image_caption"]` 문자열이 필요하다.
-누락되면 로그를 남기고 블록을 보존하며, 임베딩 단계에서 해당 행을 실패로 처리한다.
+이미지는 유효한 파일명인 `content`와 비어 있지 않은 `attributes["generated_image_caption"]` 문자열이 필요하다.
+파일명 규격과 캡션 오류는 입력 단계에서 기록하고 원본 블록을 유지한다.
+임베딩 단계에서도 같은 파일명 검증 함수를 사용하며 잘못된 행의 API 요청은 건너뛴다.
+이 단계에서는 이미지 루트와 경로를 조합하거나 실제 이미지 파일을 읽지 않는다.
 
 ## 청킹과 임베딩
 
@@ -138,7 +140,7 @@ storage:
 제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
 표지·목차는 원본 파싱 JSON에 보존된다.
 
-임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 경로 대신 캡션을 사용한다.
+임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 파일명 대신 캡션을 사용한다.
 원래 `content`와 실제 API 입력인 `embedding_text`를 각각 보존한다.
 요청은 `batch_size`와 입력 수·토큰 상한에 맞춰 나누며, 개별 입력의 상한은 8,192토큰이다.
 빈 입력·토큰 초과·요청 실패·유효하지 않은 응답은 로그를 남기고 해당 행의 `embedding`을 `None`으로 유지한다.
@@ -199,7 +201,7 @@ DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
 
 검색 결과의 `document_id`로 `{document_id}.json`을 찾고 `block_id`로 원본 블록을 참조한다.
 파일명은 `parsed_document_file`, 원본 HWP·PDF 경로는 `source_path`에 저장한다.
-이미지는 `content`의 경로와 캡션을 함께 보존한다.
+이미지는 `content`의 파일명과 캡션을 함께 보존한다. 실제 경로는 RAG에서 설정·문서 ID·파일명으로 조합한다.
 
 ## 오류 처리와 로그
 

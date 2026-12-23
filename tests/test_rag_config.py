@@ -31,6 +31,8 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     assert config.retrieval.embedding_model == "text-embedding-3-small"
     assert config.retrieval.top_k == 5
     assert config.generation.model == "gpt-6-luna"
+    assert config.context.image_directory == Path("data/examples/images")
+    assert not config.context.image_directory.is_absolute()
     assert config.context.metadata_fields == (
         "project_name",
         "organization",
@@ -105,4 +107,20 @@ def test_file_cannot_be_used_as_database_directory(tmp_path, config_data):
 def test_invalid_distance_metric_is_rejected(tmp_path, config_data, metric):
     config_data["retrieval"]["distance_metric"] = metric
     with pytest.raises((ValueError, TypeError), match="distance_metric"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "directory", ["", None, "/tmp/images", "../images", r"C:\images", "C:images"]
+)
+def test_invalid_image_directory_is_rejected(tmp_path, config_data, directory):
+    config_data["context"]["image_directory"] = directory
+    with pytest.raises((ValueError, TypeError), match="image_directory"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+def test_image_directory_cannot_point_to_file(tmp_path, config_data):
+    (tmp_path / "image_file").write_text("not a directory", encoding="utf-8")
+    config_data["context"]["image_directory"] = "image_file"
+    with pytest.raises(ValueError, match="디렉터리"):
         load_config(write_config(tmp_path, config_data), project_root=tmp_path)

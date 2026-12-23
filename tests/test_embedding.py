@@ -29,7 +29,7 @@ def chunks():
             "block_id": ["text-001", "image-001", "text-001"],
             "type": ["text", "image", "text"],
             "sequence_in_block": [0, 0, 0],
-            "content": ["  제출 방법  ", "images/a.png", "문의 안내"],
+            "content": ["  제출 방법  ", "a.png", "문의 안내"],
             "source_path": ["a.hwp", "a.hwp", "b.hwp"],
             "metadata": [{}, {}, {}],
             "position": [{}, {}, {}],
@@ -94,7 +94,7 @@ def test_embedding_keeps_one_row_with_exact_api_input_and_matching_vector(chunks
         for text in call.kwargs["input"]
     ]
     assert sent == result["embedding_text"].tolist()
-    assert result.loc[1, "content"] == "images/a.png"
+    assert result.loc[1, "content"] == "a.png"
     pd.testing.assert_frame_equal(selected, result)
 
 
@@ -140,6 +140,19 @@ def test_empty_frame_keeps_schema_and_does_not_call_api(chunks, api):
         "library_versions",
     ]
     api.assert_not_called()
+
+
+@pytest.mark.parametrize("filename", ["images/a.png", "../a.png", r"C:\images\a.png"])
+def test_invalid_image_filename_does_not_get_embedded(chunks, api, caplog, filename):
+    chunks.at[7, "content"] = filename
+    result = embedding.embed_chunks(chunks, CONFIG)
+    assert result.loc[1, "embedding"] is None
+    assert result.loc[[0, 2], "embedding"].notna().all()
+    assert any(
+        json.loads(record.getMessage()).get("chunk_id") == "a-image"
+        for record in caplog.records
+    )
+    assert select_storage_chunks(result)["document_id"].tolist() == ["doc-b"]
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,189 @@
+import base64
+import json
+import logging
+from io import BytesIO
+from pathlib import Path
+
+import pandas as pd
+from langchain_core.messages.content import ImageContentBlock
+from PIL import Image
+
+from src.common.logging_utils import log_event
+
+from .config import ContextConfig
+from .schemas import RagContext, SourceReference
+
+
+def _read_image(image_path: Path, *, project_root: Path) -> ImageContentBlock:
+    """로컬 이미지의 실제 형식과 읽기 가능 여부를 확인하고 원본 바이트를 인코딩한다."""
+    if image_path.is_absolute():
+        raise ValueError("이미지 경로는 프로젝트 기준 상대 경로여야 합니다.")
+    root = project_root.resolve()
+    path = (root / image_path).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("이미지 경로가 프로젝트 루트 밖을 가리킵니다.")
+
+    data = path.read_bytes()
+    with Image.open(BytesIO(data)) as image:
+        if image.format not in {"PNG", "JPEG", "WEBP", "GIF"}:
+            raise ValueError(f"지원하지 않는 이미지 형식입니다: {image.format}")
+        if getattr(image, "is_animated", False):
+            raise ValueError("움직이는 이미지는 지원하지 않습니다.")
+        mime_type = Image.MIME[image.format]
+        image.load()
+
+    return {
+        "type": "image",
+        "base64": base64.b64encode(data).decode("ascii"),
+        "mime_type": mime_type,
+    }
+
+
+def build_context(
+    chunks: pd.DataFrame, config: ContextConfig, *, project_root: Path
+) -> RagContext:
+    """검색 청크를 원문·메타데이터·원본 이미지 입력과 출처로 구성한다."""
+    context = RagContext(content=[], sources=[])
+    if chunks.empty:
+        log_event(__name__, "context_built", source_count=0, image_count=0)
+        return context
+
+    # 문서 메타데이터는 문서별로 한 번만 제공하며 특정 본문 블록에 귀속하지 않는다.
+    for _, chunk in chunks.drop_duplicates("document_id").iterrows():
+        metadata = {
+            field: chunk["metadata"][field]
+            for field in config.metadata_fields
+            if chunk["metadata"].get(field) is not None
+        }
+        if not metadata:
+            continue
+        source: SourceReference = {
+            "citation_id": f"C{len(context.sources) + 1}",
+            "evidence_type": "metadata",
+            "document_id": chunk["document_id"],
+            "file_name": chunk["metadata"].get("file_name"),
+            "source_path": chunk["source_path"],
+        }
+        reference = {key: value for key, value in source.items() if value is not None}
+        context.content.append(
+            {
+                "type": "text",
+                "text": (
+                    f"[{source['citation_id']}] 문서 메타데이터\n"
+                    f"출처: {json.dumps(reference, ensure_ascii=False)}\n"
+                    f"{json.dumps(metadata, ensure_ascii=False, indent=2)}"
+                ),
+            }
+        )
+        context.sources.append(source)
+
+    # 검색 순서를 유지한다. 표·일정표·도식은 content 전체를 그대로 전달한다.
+    for _, chunk in chunks.iterrows():
+        is_image = chunk["type"] == "image"
+        if is_image:
+            image_path = (
+                config.image_directory / chunk["document_id"] / chunk["content"]
+            )
+            try:
+                image = _read_image(image_path, project_root=project_root)
+            except (OSError, ValueError, Image.DecompressionBombError) as error:
+                log_event(
+                    __name__,
+                    "context_image_failed",
+                    level=logging.ERROR,
+                    context=chunk,
+                    image_path=image_path.as_posix(),
+                    reason=f"{type(error).__name__}: {error}",
+                )
+                context.content.append(
+                    {
+                        "type": "text",
+                        "text": (
+                            "자료 누락 안내(답변 근거 아님): "
+                            f"문서 {chunk['document_id']}, 블록 {chunk['block_id']}의 "
+                            "원본 이미지를 전달하지 못했습니다. "
+                            "이 이미지의 내용은 확인하지 못했습니다."
+                        ),
+                    }
+                )
+                continue
+        elif not chunk["content"].strip():
+            log_event(
+                __name__,
+                "context_chunk_skipped",
+                level=logging.WARNING,
+                context=chunk,
+                reason="empty_content",
+            )
+            continue
+
+        source = {
+            "citation_id": f"C{len(context.sources) + 1}",
+            "evidence_type": "image" if is_image else "content",
+            "document_id": chunk["document_id"],
+            "file_name": chunk["metadata"].get("file_name"),
+            "source_path": chunk["source_path"],
+            "chunk_id": chunk["chunk_id"],
+            "block_id": chunk["block_id"],
+        }
+        position = {
+            key: value for key, value in chunk["position"].items() if value is not None
+        }
+        if position:
+            source["position"] = position
+        if is_image:
+            source["image_path"] = image_path.as_posix()
+
+        # 모델에는 인용에 필요한 위치만 제공하고 이미지 경로는 sources·로그에 보관한다.
+        reference = {
+            key: value
+            for key, value in source.items()
+            if value is not None and key != "image_path"
+        }
+        if "position" in reference:
+            reference["position"] = {
+                key: value for key, value in position.items() if key != "image_path"
+            }
+            if not reference["position"]:
+                del reference["position"]
+        text = (
+            f"[{source['citation_id']}] {'원본 이미지' if is_image else '청크 원문'}\n"
+            f"출처: {json.dumps(reference, ensure_ascii=False)}\n"
+            f"블록 타입: {chunk['type']}\n"
+        )
+        if chunk["attributes"]:
+            label = "부가 정보(생성 캡션은 보조 설명)" if is_image else "부가 정보"
+            text += f"{label}: {json.dumps(chunk['attributes'], ensure_ascii=False)}\n"
+        if is_image:
+            caption = chunk["attributes"].get("generated_image_caption")
+            if not isinstance(caption, str) or not caption.strip():
+                log_event(
+                    __name__,
+                    "context_image_caption_missing",
+                    level=logging.WARNING,
+                    context=chunk,
+                )
+        else:
+            text += f"내용:\n{chunk['content']}"
+
+        context.content.append({"type": "text", "text": text})
+        if is_image:
+            context.content.append(image)
+        context.sources.append(source)
+
+    # 실제 텍스트와 이미지 참조를 추적하되 Base64 이미지 자체는 로그에 복사하지 않는다.
+    image_paths = [
+        source["image_path"]
+        for source in context.sources
+        if source["evidence_type"] == "image"
+    ]
+    log_event(
+        __name__,
+        "context_built",
+        source_count=len(context.sources),
+        image_count=len(image_paths),
+        text_blocks=[block for block in context.content if block["type"] == "text"],
+        image_paths=image_paths,
+        sources=context.sources,
+    )
+    return context

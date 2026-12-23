@@ -6,6 +6,7 @@ retrieval:
   top_k: 5
 
 context:
+  image_directory: data/examples/images
   metadata_fields:
     - project_name
     - organization

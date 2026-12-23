@@ -170,6 +170,7 @@ def test_rag_configuration_success_and_failure_are_persisted(tmp_path, app_logge
         "  embedding_model: text-embedding-3-small\n"
         "  top_k: 5\n"
         "context:\n"
+        "  image_directory: data/images\n"
         "  metadata_fields: [project_name, budget]\n"
         "generation:\n"
         "  model: gpt-6-luna\n",
