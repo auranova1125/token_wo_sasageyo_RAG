@@ -1,17 +1,18 @@
 import json
 import logging
 from importlib.metadata import version
-from math import isfinite
 from platform import python_version
 
 import pandas as pd
 import tiktoken
 from openai import APIError, OpenAI
 
-from .config import EmbeddingConfig
-from .logging_utils import log_event
+from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
+from src.common.logging_utils import log_event
 
-MAX_INPUT_TOKENS = 8192
+from .config import EmbeddingConfig
+from .document_input import validate_image_filename
+
 MAX_REQUEST_TOKENS = 300_000
 MAX_REQUEST_INPUTS = 2048
 
@@ -33,8 +34,7 @@ def _library_versions() -> str:
 def build_embedding_text(chunk: pd.Series) -> str:
     """청크 한 행에서 검색용 임베딩 문자열을 반환한다."""
     if chunk["type"] == "image":
-        if not chunk["content"].strip():
-            raise ValueError("이미지 블록에 파일명 또는 경로가 없습니다.")
+        validate_image_filename(chunk["content"])
         caption = chunk["attributes"].get("generated_image_caption")
         if not isinstance(caption, str) or not caption.strip():
             raise ValueError("이미지 블록에 유효한 generated_image_caption이 없습니다.")
@@ -44,39 +44,6 @@ def build_embedding_text(chunk: pd.Series) -> str:
     if not content:
         raise ValueError("임베딩할 콘텐츠가 비어 있습니다.")
     return content
-
-
-def embed_texts(
-    texts: list[str],
-    *,
-    client: OpenAI,
-    model: str,
-) -> list[list[float]]:
-    """문자열 목록을 한 번 요청하고 입력 순서대로 정상 벡터를 반환한다."""
-    if not texts:
-        return []
-
-    response = client.embeddings.create(
-        model=model, input=texts, encoding_format="float"
-    )
-    ordered = sorted(response.data, key=lambda item: item.index)
-    if [item.index for item in ordered] != list(range(len(texts))):
-        raise ValueError("임베딩 응답의 개수 또는 인덱스가 입력과 일치하지 않습니다.")
-
-    vectors = [item.embedding for item in ordered]
-    for vector in vectors:
-        if not isinstance(vector, list) or not vector:
-            raise ValueError("임베딩 응답은 비어 있지 않은 숫자 목록이어야 합니다.")
-        if any(
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not isfinite(value)
-            for value in vector
-        ):
-            raise ValueError("임베딩 응답에 유효하지 않은 숫자가 있습니다.")
-    if len({len(vector) for vector in vectors}) > 1:
-        raise ValueError("임베딩 응답의 벡터 차원이 서로 다릅니다.")
-    return vectors
 
 
 def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:

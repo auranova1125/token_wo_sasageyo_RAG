@@ -9,25 +9,28 @@
 
 | 모듈 | 주요 정의·함수 | 역할과 입출력 |
 | --- | --- | --- |
+| `__main__.py` | `main()`, `prepare_data()` | 모듈 CLI 진입점. 환경변수·로그·설정을 준비해 데이터 파이프라인을 한 번 실행 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
 | `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `PipelineResult` | 입력 문서, 청크 행, 반환 결과의 형식 정의 |
-| `document_input.py` | `load_documents(path)`, `validate_document(data)` | 문서 객체 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
+| `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 문서 규격과 이미지 파일명 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
-| `embedding.py` | `build_embedding_text(chunk)`, `embed_texts(texts, *, client, model)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성, API 요청, 청크 DataFrame에 입력 문자열·벡터 추가 |
+| `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |
 | `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
-| `logging_utils.py` | `configure_logging(log_path)`, `log_event(module_name, event, ...)`, `read_logs(log_path, *, offset=0)` | 공통 형식의 로그 기록과 이벤트 DataFrame 조회 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행해 `PipelineResult` 반환 |
 
 `PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
 각 처리 모듈은 전달받은 설정을 사용한다.
-루트 `main.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
+`src/data_pipeline/__main__.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
+데이터 준비는 별도 사전 작업이며, 루트 `main.py`는 RAG용으로 둔다.
+문자열 목록의 임베딩 요청은 `src/common/embedding.py`의 `embed_texts()`를 사용한다.
+로그 설정·기록·조회는 `src/common/logging_utils.py`를 사용한다.
 
 ## 실행과 설정
 
 ```text
-main.py / notebooks/data_pipeline.ipynb
+src/data_pipeline/__main__.py / notebooks/data_pipeline.ipynb
   ├─ load_dotenv(project_root / ".env", override=False)
-  ├─ configure_logging(log_path)
+  ├─ configure_logging(log_path, logger_name="src.data_pipeline")
   ├─ load_config(config_path, project_root=project_root)
   └─ run_pipeline(config)
        ├─ load_documents(config.input_path)
@@ -41,7 +44,7 @@ main.py / notebooks/data_pipeline.ipynb
 두 진입점 모두 `.env`를 읽으며 이미 설정된 환경변수는 덮어쓰지 않는다.
 
 ```bash
-uv run --locked python main.py
+uv run --locked python -m src.data_pipeline
 ```
 
 설정 파일은 루트 `configs/` 바로 아래의 `data_pipeline.yaml`이다.
@@ -61,17 +64,21 @@ embedding:
 storage:
   persist_directory: data/examples/vector_store
   collection_name: rfp_chunks
+  distance_metric: cosine
 ```
 
 `chunk_size`와 `batch_size`는 양수이며, `chunk_overlap`은 0 이상 `chunk_size` 미만이다.
 `persist_directory`는 Chroma DB 디렉터리, `collection_name`은 그 안의 컬렉션 이름이다.
+`distance_metric`은 검색 인덱스의 거리 기준으로 `cosine`, `l2`, `ip`를 허용한다. 베이스라인은 `cosine`이다.
+컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
+임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 데이터와 예제 JSON은 Git 추적에서 제외되므로 실행 환경에 별도로 준비한다.
 위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed/{document_id}.json`을 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다.
 
 ## 입력 문서
 
-`document_id`는 `F`와 세 자리 숫자로 구성하며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
-실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 형식과 파일명의 일치 여부를 검사한다.
+`document_id`는 `F000`~`F099` 범위이며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
+실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 ID 범위와 파일명의 일치 여부를 검사한다.
 `load_documents()`는 파일 한 개를 읽고 검증한 문서 한 건을 목록으로 반환한다.
 
 | 형식 | 필드 |
@@ -82,8 +89,8 @@ storage:
 
 - `source_path`: 원본 HWP·PDF 파일의 상대 경로.
 - `blocks`: 원본의 읽기 순서대로 배치한 블록 목록.
-- `content`: 블록 콘텐츠 문자열. 이미지 블록에는 파일명 또는 경로를 담는다.
-- `position`: 페이지 범위, 소속 절, 연결된 이미지 경로. 각 값은 `null`을 허용한다.
+- `content`: 블록 콘텐츠 문자열. 이미지 블록에는 디렉터리·드라이브가 없는 파일명만 담는다.
+- `position`: 페이지 범위와 소속 절. 선택 필드 `image_path`는 유지하되 이미지 로딩·파일명 일치 검증에는 사용하지 않는다. 각 값은 `null`을 허용한다.
 - `attributes`: 제목·단위·이미지 캡션 등 부가 정보와 제공된 표 구조를 담는 딕셔너리.
 
 `metadata`는 다음 11개 키가 모두 필요하며 원본 값이 없으면 `null`을 전달한다.
@@ -110,8 +117,10 @@ storage:
 페이지 번호는 제공된 경우 1 이상이어야 한다. `page_end`에는 `page_start`가 필요하며 시작 페이지 이상이어야 한다.
 확인되지 않은 페이지는 `null` 또는 생략으로 표현한다. 참조된 원본·이미지 파일의 존재 여부는 검사하지 않는다.
 
-이미지는 비어 있지 않은 `content`와 `attributes["generated_image_caption"]` 문자열이 필요하다.
-누락되면 로그를 남기고 블록을 보존하며, 임베딩 단계에서 해당 행을 실패로 처리한다.
+이미지는 유효한 파일명인 `content`와 비어 있지 않은 `attributes["generated_image_caption"]` 문자열이 필요하다.
+파일명 규격과 캡션 오류는 입력 단계에서 기록하고 원본 블록을 유지한다.
+임베딩 단계에서도 같은 파일명 검증 함수를 사용하며 잘못된 행의 API 요청은 건너뛴다.
+이 단계에서는 이미지 루트와 경로를 조합하거나 실제 이미지 파일을 읽지 않는다.
 
 ## 청킹과 임베딩
 
@@ -131,7 +140,7 @@ storage:
 제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
 표지·목차는 원본 파싱 JSON에 보존된다.
 
-임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 경로 대신 캡션을 사용한다.
+임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 파일명 대신 캡션을 사용한다.
 원래 `content`와 실제 API 입력인 `embedding_text`를 각각 보존한다.
 요청은 `batch_size`와 입력 수·토큰 상한에 맞춰 나누며, 개별 입력의 상한은 8,192토큰이다.
 빈 입력·토큰 초과·요청 실패·유효하지 않은 응답은 로그를 남기고 해당 행의 `embedding`을 `None`으로 유지한다.
@@ -192,7 +201,7 @@ DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
 
 검색 결과의 `document_id`로 `{document_id}.json`을 찾고 `block_id`로 원본 블록을 참조한다.
 파일명은 `parsed_document_file`, 원본 HWP·PDF 경로는 `source_path`에 저장한다.
-이미지는 `content`의 경로와 캡션을 함께 보존한다.
+이미지는 `content`의 파일명과 캡션을 함께 보존한다. 실제 경로는 RAG에서 설정·문서 ID·파일명으로 조합한다.
 
 ## 오류 처리와 로그
 
@@ -204,12 +213,14 @@ DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
 | 감지한 문서별 DB 쓰기·정리 실패 | 해당 문서의 저장본을 복구하고 다른 문서 처리 계속 |
 | DB 복구 실패 | 오류를 기록하고 실행 중단 |
 | 컬렉션의 모델·차원 불일치 또는 모델 정보 누락 | 저장 전에 실행 중단 |
+| 컬렉션의 거리 기준과 설정 불일치 | 저장 전에 실행 중단. 기존 컬렉션을 자동으로 변경하지 않음 |
 
 DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강제 종료까지 보장하지 않는다.
 
 각 모듈은 `log_event()`로 이벤트를 기록한다. `context`에 문서·블록 딕셔너리 또는 청크 행을 전달하면
 식별정보만 추출하며, `reason`·토큰 수·처리 건수 등은 추가 필드로 전달한다.
-각 진입점은 `configure_logging()`으로 출력을 설정하며 재실행 시 핸들러를 중복 생성하지 않는다.
+각 진입점은 `configure_logging(log_path, logger_name="src.data_pipeline")`으로 출력을 설정한다.
+재실행 시 핸들러를 중복 생성하지 않으며, `src.rag`의 로그 설정과 파일에 영향을 주지 않는다.
 설정 로딩의 성공·실패는 `load_config()`가 기록하므로 어느 진입점에서 호출해도 같은 로그를 남긴다.
 `read_logs(log_path, *, offset=0)`는 지정한 바이트 위치 이후의 이벤트를 DataFrame으로 반환한다.
 
@@ -228,6 +239,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 청크마다 청킹 설정·모델명과 Python·pandas·NumPy·LangChain Text Splitters·tiktoken·OpenAI SDK·Chroma 버전을 기록한다.
 컬렉션에는 `embedding_model`과 실제 벡터 길이인 `embedding_dimensions`를 기록한다.
+실제 거리 기준은 컬렉션의 HNSW `space` 설정에 저장하며, `storage_document_saved` 로그에도 기록한다.
 모델이 다른 실험은 별도 컬렉션을 사용한다.
 
 이 정보는 생성 조건 추적을 위한 것이며 외부 API 재호출 결과의 완전한 동일성을 보장하지 않는다.

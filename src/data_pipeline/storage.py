@@ -8,8 +8,9 @@ from chromadb.api.models.Collection import Collection
 from chromadb.config import Settings
 from chromadb.errors import ChromaError
 
+from src.common.logging_utils import log_event
+
 from .config import StorageConfig
-from .logging_utils import log_event
 from .schemas import DocumentMetadata
 
 
@@ -114,6 +115,7 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
         name=config.collection_name,
         embedding_function=None,
         metadata=index_metadata,
+        configuration={"hnsw": {"space": config.distance_metric}},
     )
     if any(
         (collection.metadata or {}).get(key) != value
@@ -121,6 +123,12 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
     ):
         raise ValueError(
             "기존 컬렉션의 임베딩 모델·차원이 일치하지 않거나 해당 정보가 없습니다."
+        )
+    distance_metric = (collection.configuration.get("hnsw") or {}).get("space")
+    if distance_metric != config.distance_metric:
+        raise ValueError(
+            "기존 컬렉션의 거리 기준이 설정과 일치하지 않습니다. "
+            f"설정: {config.distance_metric}, 컬렉션: {distance_metric}"
         )
     batch_size = client.get_max_batch_size()
     saved = False
@@ -204,6 +212,7 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
             "storage_document_saved",
             document_id=document_id,
             chunk_count=len(rows),
+            distance_metric=distance_metric,
         )
 
     return config.persist_directory if saved else None

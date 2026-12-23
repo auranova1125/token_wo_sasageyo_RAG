@@ -20,6 +20,7 @@ data/
 │       └── {image_filename}
 ├── vector_store/              # 실제 데이터의 Chroma DB 전체
 └── examples/                  # 합성 예시 전용 영역
+    ├── questions.json         # 예시 질문 문자열 배열
     ├── parsed/
     │   └── F001.json
     ├── images/
@@ -35,14 +36,14 @@ data/
 | `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
 | `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
 | `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
-| `data/examples/` | 합성 예시의 JSON·이미지·DB. 실제 데이터와 독립적으로 사용 |
+| `data/examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
 파이프라인 로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`에 기록한다.
 
 ## 문서 ID와 파일명
 
-`document_id`는 대문자 `F`와 세 자리 숫자로 구성한 문자열이다. 형식은 `F[0-9]{3}`이다.
-현재 문서 목록의 ID 범위는 `F001`~`F100`이며, 각 ID와 실제 원본의 대응은 팀에서 확정한 목록을 따른다.
+`document_id`는 `F000`~`F099` 범위의 문자열이다. 형식은 `F0[0-9]{2}`이다.
+각 ID와 실제 원본의 대응은 팀에서 확정한 목록을 따른다.
 파일명·공고번호·행의 정렬 순서로 ID를 임의 생성하거나 재배정하지 않는다.
 
 문서 ID는 공고번호인 `metadata.notice_id`와 별개의 식별자다.
@@ -55,21 +56,25 @@ document_id: F001
 ```
 
 이 문서의 `F001`은 이름 규격을 설명하는 예시이며 특정 실제 원본에 ID를 배정한 것이 아니다.
-입력 검증은 ID 형식과 JSON 파일명의 일치를 검사한다. 목록에 해당 ID가 있는지와 실제 원본의 대응 여부는 검사하지 않는다.
+입력 검증은 ID 범위와 JSON 파일명의 일치를 검사한다. 목록에 해당 ID가 있는지와 실제 원본의 대응 여부는 검사하지 않는다.
 
 ## JSON 안의 파일 참조
 
 파일 참조는 프로젝트 루트 기준 상대 경로와 `/` 구분자를 사용한다.
 각자의 컴퓨터에만 유효한 절대 경로와 파싱 JSON 파일 위치 기준의 상대 경로는 사용하지 않는다.
+이미지 블록의 `content`는 경로가 아닌 파일명이며, 실제 상대 경로는 RAG 컨텍스트에서 조합한다.
 
 | 필드 | 실제 데이터의 경로 규칙 |
 | --- | --- |
 | 문서의 `source_path` | `data/raw/documents/{원본파일명}` |
-| 이미지 블록의 `content` | `data/images/{document_id}/{image_filename}` |
-| 블록의 `position.image_path` | 연결된 이미지가 있으면 `data/images/{document_id}/{image_filename}` |
+| 이미지 블록의 `content` | `image-001.png`처럼 디렉터리·드라이브가 없는 파일명 |
+| RAG의 `context.image_directory` | 실제 데이터는 `data/images`, 합성 예시는 `data/examples/images` |
+| 블록의 `position.image_path` | 선택 필드로 유지. 이미지 로딩과 `content` 일치 검증에 사용하지 않음 |
 
 이미지는 문서별 폴더에 저장하고, 서로 다른 이미지의 파일명은 그 폴더 안에서 고유하게 지정한다.
 파일명과 확장자는 파서가 실제로 저장한 파일과 일치해야 한다.
+RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽을 때 현재 프로젝트 루트와 결합한다.
+데이터 파이프라인은 파일명 규격을 검증하고 청크·DB에 그대로 보존하며, 실제 이미지 파일은 읽지 않는다.
 
 실제 문서의 경로 표현 예시는 다음과 같다.
 
@@ -81,7 +86,7 @@ document_id: F001
     {
       "block_id": "image-001",
       "type": "image",
-      "content": "data/images/F001/image-001.png",
+      "content": "image-001.png",
       "attributes": {
         "generated_image_caption": "검색에 사용할 이미지 설명"
       }
@@ -96,15 +101,21 @@ document_id: F001
 
 파싱 JSON의 `source_path`는 원본 파일을 가리키며, 검색 결과의 `parsed_document_file`은 `{document_id}.json`이다.
 실제 데이터의 검색 결과에서는 `data/parsed/` 아래에서 해당 JSON을 찾는다.
-`block_id`로 JSON 내부의 블록을 참조하고 이미지 블록의 `content`로 이미지 파일을 찾는다.
+`block_id`로 JSON 내부의 블록을 참조하고 이미지 루트·문서 ID·`content`의 파일명으로 이미지 파일을 찾는다.
+컨텍스트에서 조합한 이미지 상대 경로는 반환 출처와 로그에 남기며 모델용 텍스트에는 포함하지 않는다.
 
 ## 합성 예시와 실행 설정
 
 합성 예시에도 같은 ID·파일명 규칙을 사용하되 `data/examples/` 아래에 보관한다.
 예시 ID가 실제 문서 ID와 같아도 데이터와 DB를 서로 섞지 않는다.
 예시의 이미지 경로는 `data/examples/images/{document_id}/{image_filename}`이다.
+이미지 블록의 `content`는 실제 데이터와 동일하게 파일명만 포함한다.
 `F001.json`은 표지·목차·본문·일반 표·일정표(`schedule`)·흐름도(`diagram`)·이미지 중 각 종류를 한 블록씩 포함한다.
 일정표는 `■` 표시와 기간 설명을, 흐름도는 `flowchart TD` 콘텐츠를 사용하며 원시 셀 서식 없이 전달한다.
+
+`data/examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
+`notebooks/rag.ipynb`에서 파일을 읽고 0부터 시작하는 `question_index`로 질문을 선택한다.
+이 파일도 Git 추적에서 제외하므로 합성 예시를 공유할 때 함께 전달한다.
 
 `configs/data_pipeline.yaml`의 합성 예시 설정은 다음과 같다.
 
@@ -127,6 +138,7 @@ storage:
 ```
 
 위 설정은 경로 항목의 발췌다. 청킹·임베딩 설정은 설정 파일의 값을 사용한다.
+`configs/rag.yaml`의 `context.image_directory`도 예시 실행에서는 `data/examples/images`, 실제 실행에서는 `data/images`로 지정한다.
 파이프라인은 JSON 한 파일을 입력으로 처리한다. `parsed/` 디렉터리 전체를 자동 순회하지 않는다.
 노트북도 같은 설정을 사용하며 실행 셀을 실행하면 실제 임베딩 API를 호출하고 지정한 DB를 갱신한다.
 
