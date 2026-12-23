@@ -71,6 +71,7 @@ uv run python main.py
 
 [RAG 확인 노트북](notebooks/rag.ipynb)은 `main.py`를 호출하지 않고 같은 RAG 모듈을 직접 사용한다.
 답변·출처·검색 순위·전달 컨텍스트·로그를 확인하며, 질문 실행 셀만 API를 호출한다.
+예시 질문은 `data/examples/questions.json`에서 읽고 노트북의 `question_index`로 선택한다.
 로그는 두 진입점 모두 `artifacts/logs/rag.jsonl`에 누적한다.
 RAG 구현 기준은 [RAG 베이스라인](docs/RAG_BASELINE.md)을 따른다.
 

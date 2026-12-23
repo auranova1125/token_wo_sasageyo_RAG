@@ -20,6 +20,7 @@ data/
 │       └── {image_filename}
 ├── vector_store/              # 실제 데이터의 Chroma DB 전체
 └── examples/                  # 합성 예시 전용 영역
+    ├── questions.json         # 예시 질문 문자열 배열
     ├── parsed/
     │   └── F001.json
     ├── images/
@@ -35,7 +36,7 @@ data/
 | `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
 | `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
 | `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
-| `data/examples/` | 합성 예시의 JSON·이미지·DB. 실제 데이터와 독립적으로 사용 |
+| `data/examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
 파이프라인 로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`에 기록한다.
 
@@ -111,6 +112,10 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 이미지 블록의 `content`는 실제 데이터와 동일하게 파일명만 포함한다.
 `F001.json`은 표지·목차·본문·일반 표·일정표(`schedule`)·흐름도(`diagram`)·이미지 중 각 종류를 한 블록씩 포함한다.
 일정표는 `■` 표시와 기간 설명을, 흐름도는 `flowchart TD` 콘텐츠를 사용하며 원시 셀 서식 없이 전달한다.
+
+`data/examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
+`notebooks/rag.ipynb`에서 파일을 읽고 0부터 시작하는 `question_index`로 질문을 선택한다.
+이 파일도 Git 추적에서 제외하므로 합성 예시를 공유할 때 함께 전달한다.
 
 `configs/data_pipeline.yaml`의 합성 예시 설정은 다음과 같다.
 

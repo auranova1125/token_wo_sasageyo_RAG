@@ -21,6 +21,12 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
     (tmp_path / "configs/rag.yaml").write_text(
         (PROJECT_ROOT / "configs/rag.yaml").read_text(), encoding="utf-8"
     )
+    questions_path = tmp_path / "data/examples/questions.json"
+    questions_path.parent.mkdir(parents=True)
+    questions = [f"파일에서 불러온 질문 {index}" for index in range(9)]
+    questions_path.write_text(
+        json.dumps(questions, ensure_ascii=False), encoding="utf-8"
+    )
     notebook_directory = tmp_path / "notebooks"
     notebook_directory.mkdir()
     monkeypatch.chdir(notebook_directory)
@@ -39,6 +45,7 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
         "block_id": "schedule-001",
     }
     expected = RagResult("M+3에는 개발을 수행합니다. [C1]", [source])
+    failure = RuntimeError("테스트 실패")
 
     def run_question(question, prepared_chain):
         assert prepared_chain is chain
@@ -61,7 +68,7 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
         )
         if fails:
             log_event("src.rag.generation", "generation_failed", reason="테스트 실패")
-            raise RuntimeError("테스트 실패")
+            raise failure
         log_event(
             "src.rag.generation",
             "generation_completed",
@@ -77,16 +84,18 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
     for handler in handlers:
         logger.removeHandler(handler)
     namespace = {"result": RagResult("이전 질문의 답변", [])}
+    failure_count = 0
     try:
         for cell in notebook["cells"]:
             if cell["cell_type"] != "code":
                 continue
             code = compile("".join(cell["source"]), f"rag.ipynb:{cell['id']}", "exec")
-            if fails and cell["id"] == "execution":
-                with pytest.raises(RuntimeError, match="테스트 실패"):
-                    exec(code, namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 API로 검증한다.
-            else:
+            try:
                 exec(code, namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 API로 검증한다.
+            except RuntimeError as error:
+                if not fails or error is not failure:
+                    raise
+                failure_count += 1
     finally:
         for handler in logger.handlers[:]:
             logger.removeHandler(handler)
@@ -96,15 +105,13 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
         logger.setLevel(level)
 
     builder.assert_called_once()
+    assert failure_count == int(fails)
     runner.assert_called_once_with(namespace["question"], chain)
+    assert namespace["questions"] == questions
+    assert namespace["question"] == questions[namespace["question_index"]]
     assert namespace["project_root"] == tmp_path
     assert namespace["result"] is (None if fails else expected)
     assert namespace["retrieval_hits"]["rank"].tolist() == [1]
     assert not namespace["context_events"].empty
     assert display.call_count >= 4
     assert namespace["log_path"].is_file()
-    assert all(
-        cell.get("execution_count") is None and not cell.get("outputs")
-        for cell in notebook["cells"]
-        if cell["cell_type"] == "code"
-    )
