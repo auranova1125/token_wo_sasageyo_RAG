@@ -101,7 +101,7 @@ def convert(tool, did, file_name, meta):
             # attributes["generated_image_caption"]은 LLM 캡션 단계에서 채운다
         out.append({"block_id": f"{did}-b{i:04d}", "type": t, "text": block_markdown(b),
                     "position": pos, "attributes": attrs})
-    return {"document_id": did, "source_path": f"data/raw/{file_name}", "metadata": meta, "blocks": out}
+    return {"document_id": did, "source_path": f"data/raw/documents/{file_name}", "metadata": meta, "blocks": out}
 
 
 def check(doc):
@@ -142,7 +142,7 @@ def check(doc):
 
 def main():
     docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
-    dl = pd.read_csv(ROOT / "data" / "data_list.csv").set_index("파일명")
+    dl = pd.read_csv(ROOT / "data" / "raw" / "data_list.csv").set_index("파일명")
     rows = []
     for _, d in docs.iterrows():
         fn = d["파일명"]

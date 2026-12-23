@@ -99,7 +99,7 @@ def won(text):
     return ""
 
 
-meta = pd.read_csv(ROOT / "data" / "data_list.csv", encoding="utf-8-sig")
+meta = pd.read_csv(ROOT / "data" / "raw" / "data_list.csv", encoding="utf-8-sig")
 meta["파일명"] = meta["파일명"].map(lambda s: unicodedata.normalize("NFC", s))
 docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
 

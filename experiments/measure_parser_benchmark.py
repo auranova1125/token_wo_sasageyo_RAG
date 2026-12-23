@@ -42,7 +42,7 @@ def nfc(s):
 
 
 def raw_files():
-    return {nfc(p.name): p for p in (ROOT / "data" / "raw").iterdir() if p.is_file()}
+    return {nfc(p.name): p for p in (ROOT / "data" / "raw" / "documents").iterdir() if p.is_file()}
 
 
 # ---------------------------------------------------------------- worker

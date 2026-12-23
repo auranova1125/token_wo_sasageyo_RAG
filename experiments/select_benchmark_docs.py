@@ -75,9 +75,9 @@ def table_stats(block):
 
 
 # ─── 고유 hwp 목록 (원본 파일이 같은 중복은 공고 번호가 있는 쪽만 남김) ───
-meta = pd.read_csv(DATA / "data_list.csv", encoding="utf-8-sig")
+meta = pd.read_csv(DATA / "raw" / "data_list.csv", encoding="utf-8-sig")
 meta["파일명"] = meta["파일명"].map(lambda s: unicodedata.normalize("NFC", s))
-raw = {unicodedata.normalize("NFC", p.name): p for p in (DATA / "raw").iterdir() if p.is_file()}
+raw = {unicodedata.normalize("NFC", p.name): p for p in (DATA / "raw" / "documents").iterdir() if p.is_file()}
 meta["경로"] = meta["파일명"].map(raw)
 meta = meta[meta["파일형식"] == "hwp"].copy()
 meta["해시"] = meta["경로"].map(lambda p: hashlib.md5(p.read_bytes()).hexdigest())

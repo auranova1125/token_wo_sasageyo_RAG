@@ -28,7 +28,7 @@ OUT = BENCH / "hancom"
 OUT.mkdir(parents=True, exist_ok=True)
 
 docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
-raw = {unicodedata.normalize("NFC", p.name): p for p in (DATA / "raw").iterdir() if p.is_file()}
+raw = {unicodedata.normalize("NFC", p.name): p for p in (DATA / "raw" / "documents").iterdir() if p.is_file()}
 
 times = []
 start_all = time.time()
