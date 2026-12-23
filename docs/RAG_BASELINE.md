@@ -170,6 +170,45 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
 이미지 형식은 [OpenAI 이미지 입력 요구사항](https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements)을,
 입력 블록은 [LangChain 멀티모달 메시지](https://docs.langchain.com/oss/python/langchain/messages#multimodal-content)를 따른다.
 
+### 프롬프트와 답변 생성 모듈
+
+`src/rag/prompts.py`는 시스템 프롬프트와 `PROMPT_VERSION`을 정의한다.
+제공된 자료에 근거한 한국어 답변, `[C1]` 형식의 인용, 메타데이터·본문 충돌 표시,
+표·일정표·도식의 구조 확인, 원본 이미지와 보조 캡션 구분, 확인 불가 시 원본 참고 위치 안내를 지시한다.
+인용 ID 정합성과 답변 사실의 정확성을 자동 검증하는 기능은 포함하지 않는다.
+
+`src/rag/generation.py`의 `build_answer_chain(config.generation)`은 재사용할 LCEL 체인을 반환한다.
+
+```text
+question + context
+  → build_messages: 시스템 지시문 + 질문·context.content
+  → ChatOpenAI
+  → StrOutputParser
+  → 빈 답변 검사
+  → answer: str
+```
+
+`sources`는 모델에 별도로 전달하지 않는다. 질문과 함께 `context.content`의 텍스트·이미지 블록만 메시지에 포함한다.
+`context.sources`가 비어 있으면 모델 호출 없이 확인 불가 안내를 반환한다.
+모델에 전달할 메시지는 매 질문마다 새로 구성하며 이전 질문·답변을 추가하지 않는다.
+
+| 생성 항목 | 적용 값 |
+| --- | --- |
+| 모델 | `gpt-6-luna` (`generation.model`) |
+| API | Responses API (`use_responses_api=True`) |
+| 응답 저장 옵션 | `store=False` |
+| 클라이언트 시간 제한·재시도 | 요청 시간 제한 60초, 최대 재시도 2회 |
+| 생성 옵션 | temperature·출력 토큰 한도·reasoning 설정을 별도로 지정하지 않고 모델 기본값 사용 |
+
+`gpt-6-luna`의 텍스트·이미지 입력과 Responses API 지원은 [OpenAI 모델 문서](https://developers.openai.com/api/docs/models/gpt-6-luna)를 따른다.
+체인 구성은 [LangChain ChatOpenAI](https://docs.langchain.com/oss/python/integrations/chat/openai)를 따른다.
+
+로그는 LCEL `with_listeners()`의 시작·종료·오류 이벤트에서 공통 `log_event()`로 기록한다.
+`generation_ready`는 모델·프롬프트 버전·요청 방식을, `generation_started`는 질문을,
+`generation_completed`는 답변과 실제 모델 호출 여부인 `used_model`을 기록한다.
+요청 실패나 빈 답변은 `generation_failed`로 기록하고 예외를 전달한다. 요청 메시지 전체나 이미지 Base64는 로그로 복사하지 않는다.
+상위 파이프라인의 검색·생성 실패 안내, 반환 출처 연결, CLI 실행 연결은 전체 체인 연결 단계에서 구현한다.
+
 ## 검색 결과와 답변 컨텍스트
 
 검색 결과에는 순위·거리, 문서·블록·청크 ID, 타입, `content`, 메타데이터·위치·부가 정보를 연결한다.
@@ -293,5 +332,5 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
 평가 질문 세트는 베이스라인 구축 후 LLM으로 초안을 생성하고 문서·이미지와 대조해 검수한다.
 검색·답변 품질 비교, 위 실험 변인 적용, 연속 질문 에이전트는 후속 작업으로 진행한다.
 
-이미지 API의 지원 형식·전달 방식과 기본 생성 요청 옵션도 구현 시 확인해 실제 사용 값을 기록한다.
+모델·라이브러리 변경 시 이미지 입력과 생성 요청 옵션의 호환성을 확인하고 실제 사용 값을 기록한다.
 사전 논의 없이 새로운 필터·문맥 확장·대화 상태·토큰 예산 튜닝을 기준 설정에 포함하지 않는다.

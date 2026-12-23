@@ -45,7 +45,7 @@ def build_rag_chain(config: RagConfig) -> Runnable[RagState, RagResult]:
     #         state["chunks"], config.context, project_root=config.project_root
     #     )
     # )
-    # answer_chain = build_answer_chain(config)
+    # answer_chain = build_answer_chain(config.generation)
     # generation 모듈에서 메시지 구성 | ChatOpenAI | 출력 파서로 조합한다.
     # result_builder = RunnableLambda(
     #     lambda state: RagResult(
