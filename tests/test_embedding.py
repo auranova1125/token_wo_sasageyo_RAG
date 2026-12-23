@@ -492,12 +492,18 @@ def test_root_entrypoint_handles_questions_without_running_data_pipeline(
 ):
     import main
     from src.data_pipeline import pipeline
+    from src.rag.schemas import RagResult
 
     run = Mock(
         side_effect=AssertionError("루트 진입점에서 데이터 준비를 실행하면 안 됩니다.")
     )
     monkeypatch.setattr(pipeline, "run_pipeline", run)
     monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(main, "configure_logging", Mock())
+    monkeypatch.setattr(main, "load_config", Mock(return_value=object()))
+    monkeypatch.setattr(main, "build_rag_chain", Mock(return_value=object()))
+    answer = Mock(return_value=RagResult("테스트 RAG 답변", []))
+    monkeypatch.setattr(main, "run_rag", answer)
     inputs = iter(["   ", "제출 기한은?", "사업 예산은?", ending])
 
     def read_question(prompt):
@@ -509,7 +515,8 @@ def test_root_entrypoint_handles_questions_without_running_data_pipeline(
     monkeypatch.setattr("builtins.input", read_question)
     main.main()
     output = capsys.readouterr().out
-    assert output.count("RAG 파이프라인이 아직 연결되지 않아") == 2
+    assert output.count("테스트 RAG 답변") == 2
+    assert answer.call_count == 2
     assert "종료합니다." in output
     run.assert_not_called()
     api.assert_not_called()

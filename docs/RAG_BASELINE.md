@@ -75,7 +75,7 @@ question → question + chunks → question + chunks + context
 
 LCEL 연결만으로 실패 처리 정책이 적용되지는 않는다.
 부분 이미지 실패는 컨텍스트 단계에서 처리하고, 근거 없음 분기는 답변 생성 모듈에서 처리한다.
-검색·생성 예외는 발생 모듈과 생성 단계의 로그에 남기고 호출자에게 전달한다. CLI의 실패 안내는 진입점 연결 단계에서 구현한다.
+검색·생성 예외는 발생 모듈과 생성 단계의 로그에 남기고 호출자에게 전달한다. CLI는 질문 처리 실패를 안내하고 다음 질문을 받는다.
 공식 구성 방식은 [RunnableSequence](https://reference.langchain.com/python/langchain-core/runnables/base/RunnableSequence)를 참고한다.
 
 ### 설정과 모듈 입출력
@@ -118,12 +118,16 @@ LCEL은 이 공통 함수를 호출하는 검색 단계를 연결한다.
 데이터 준비는 같은 함수에 `logger_name="src.data_pipeline"`과 별도 파일 경로를 전달한다.
 파일에는 `INFO` 이상, 터미널에는 `WARNING` 이상을 기록하며 같은 패키지의 출력을 재설정해도 중복되지 않는다.
 `read_logs(log_path, *, offset=0)`로 해당 실행 이후의 로그를 DataFrame으로 확인한다.
-루트 진입점의 실제 RAG 초기화는 검색·컨텍스트·생성 모듈을 연결할 때 활성화한다.
+루트 `main.py`는 로그·설정·체인을 준비한 뒤 질문 루프에서 `run_rag()`를 호출한다.
+초기화에 실패하면 안내 후 종료 코드 1로 종료하며, 질문 처리 실패는 기록·안내하고 다음 질문을 받는다.
+답변과 함께 컨텍스트에 제공한 전체 출처를 표시한다. 실제 답변에 인용된 출처만 추린 목록은 아니다.
+`notebooks/rag.ipynb`는 같은 설정·파이프라인·로깅 함수를 사용하는 독립 진입점이다.
+질문 실행 후 `read_logs()`로 이번 질문의 검색 순위·컨텍스트·오류를 확인하며, 확인 셀은 API를 다시 호출하지 않는다.
 
 ### 검색 모듈
 
 `src/rag/retrieval.py`의 `open_collection(config.retrieval)`은 기존 컬렉션을 열어 반환한다.
-초기화 시 한 번 호출하고 여러 질문에서 같은 컬렉션을 사용한다. OpenAI 클라이언트도 진입점에서 생성·종료하며 재사용한다.
+초기화 시 한 번 호출하고 여러 질문에서 같은 컬렉션을 사용한다. 질문 임베딩 클라이언트와 답변 모델도 파이프라인 초기화 시 준비해 재사용한다.
 DB 파일이 없거나 컬렉션·임베딩 모델·차원·거리 기준이 맞지 않으면 초기화 실패를 기록하고 예외를 전달한다.
 DB나 컬렉션을 새로 만드는 함수는 호출하지 않는다.
 거리 기준은 데이터 파이프라인의 `storage.distance_metric`으로 컬렉션 생성 시 지정한다.
@@ -169,7 +173,7 @@ Chroma의 `documents`는 `embedding_text`로, 별도 저장한 `content`는 원�
 `[C1]` 같은 출처 ID와 문서·블록·제공된 페이지·절 정보는 `content`에도 포함해 모델이 인용할 수 있게 한다.
 이미지 오류는 `context_image_failed`, 캡션 누락은 `context_image_caption_missing`, 빈 본문은 `context_chunk_skipped`로 기록한다.
 자료 누락 안내만 있을 수도 있으므로 답변 생성 모듈의 근거 없음 판단은 `content`의 길이가 아니라 `sources`를 기준으로 한다.
-모델 메시지 구성·호출과 근거 없음 분기는 답변 생성 함수에 구현되어 있다. CLI 진입점 연결은 후속 단계다.
+모델 메시지 구성·호출과 근거 없음 분기는 답변 생성 함수에 구현되어 있다. CLI와 노트북 모두 같은 파이프라인으로 이 함수를 호출한다.
 
 이미지 형식은 [OpenAI 이미지 입력 요구사항](https://developers.openai.com/api/docs/guides/images-vision#image-input-requirements)을,
 입력 블록은 [LangChain 멀티모달 메시지](https://docs.langchain.com/oss/python/langchain/messages#multimodal-content)를 따른다.
@@ -224,7 +228,7 @@ question + context
 `model_used`는 근거 없음 분기에서는 `False`, 모델을 거쳐 정상 반환한 경우에는 `True`이며 API 전송 횟수 계측값은 아니다.
 요청 실패나 빈 답변은 `generation_failed`로 기록하고 예외를 전달한다. 요청 메시지 전체나 이미지 Base64는 로그로 복사하지 않는다.
 최종 반환은 파이프라인에서 `RagResult(answer, context.sources)`로 구성한다.
-검색·생성 실패에 대한 사용자 안내와 CLI 실행 연결은 진입점 연결 단계에서 구현한다.
+CLI는 검색·생성 실패를 기록하고 다음 질문을 받는다. 노트북은 실행 로그를 표시한 뒤 예외를 전달하며, 이전 답변이 현재 질문의 결과로 남지 않도록 실행 전에 결과를 비운다.
 
 ## 검색 결과와 답변 컨텍스트
 
