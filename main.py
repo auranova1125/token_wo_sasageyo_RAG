@@ -85,7 +85,6 @@ def main() -> None:
             if not question:
                 continue
 
-            print(f"\n입력한 질문: {question}")
             started = perf_counter()
             try:
                 result = run_rag(question, chain)
