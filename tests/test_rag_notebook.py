@@ -41,7 +41,7 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
     (tmp_path / "configs/rag.yaml").write_text(
         (PROJECT_ROOT / "configs/rag.yaml").read_text(), encoding="utf-8"
     )
-    questions_path = tmp_path / "data/examples/questions.json"
+    questions_path = tmp_path / "data/synthetic_examples/questions.json"
     questions_path.parent.mkdir(parents=True)
     questions = [f"파일에서 불러온 질문 {index}" for index in range(9)]
     questions_path.write_text(

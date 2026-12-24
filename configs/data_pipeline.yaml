@@ -1,4 +1,4 @@
-input_path: data/examples/parsed
+input_path: data/synthetic_examples/parsed
 
 chunking:
   chunk_size: 1500
@@ -9,6 +9,6 @@ embedding:
   batch_size: 32
 
 storage:
-  persist_directory: data/examples/vector_store
+  persist_directory: data/synthetic_examples/vector_store
   collection_name: rfp_chunks
   distance_metric: cosine

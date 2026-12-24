@@ -1,0 +1,171 @@
+{
+  "document_id": "F001",
+  "source_path": "data/raw/documents/sample_rfp.hwp",
+  "metadata": {
+    "notice_id": "SAMPLE-001",
+    "notice_round": 0,
+    "project_name": "가상 정보시스템 구축 사업",
+    "organization": "가상기관",
+    "budget": 100000000,
+    "published_date": "2026-12-17",
+    "bid_start_date": "2026-12-18 09:00:00",
+    "bid_end_date": "2026-12-31 17:00:00",
+    "summary": "입력 규격 검증용 가상 사업입니다.",
+    "file_format": "hwp",
+    "file_name": "sample_rfp.hwp"
+  },
+  "blocks": [
+    {
+      "block_id": "cover-001",
+      "type": "cover",
+      "content": "가상 정보시스템 구축 사업\n제안요청서\n가상기관\n2026년 12월",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "표지"
+      },
+      "attributes": {}
+    },
+    {
+      "block_id": "toc-001",
+      "type": "toc",
+      "content": "목차\n1. 제출 안내 및 주요 요구 조건\n2. 평가 기준\n3. 사업 추진 일정\n4. 검수 절차\n5. 시스템 구성도",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "목차"
+      },
+      "attributes": {}
+    },
+    {
+      "block_id": "text-001",
+      "type": "text",
+      "content": "제안서는 지정된 전자조달시스템으로 제출한다. 사업자는 개인정보 암호화와 접근 권한 관리 기능을 제공해야 한다.",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "제출 안내 및 주요 요구 조건"
+      },
+      "attributes": {}
+    },
+    {
+      "block_id": "table-001",
+      "type": "table",
+      "content": "| 평가영역 | 평가항목 | 배점 |\n| --- | --- | --- |\n| 기술평가 | 시스템 구성 | 20 |\n|  | 보안 요구사항 | 10 |",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "평가 기준"
+      },
+      "attributes": {
+        "title": "기술평가 세부 배점",
+        "unit": "점",
+        "column_headers": [
+          "평가영역",
+          "평가항목",
+          "배점"
+        ],
+        "rows": 3,
+        "cols": 3,
+        "cells": [
+          {
+            "row": 0,
+            "col": 0,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "평가영역"
+          },
+          {
+            "row": 0,
+            "col": 1,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "평가항목"
+          },
+          {
+            "row": 0,
+            "col": 2,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "배점"
+          },
+          {
+            "row": 1,
+            "col": 0,
+            "rowspan": 2,
+            "colspan": 1,
+            "text": "기술평가"
+          },
+          {
+            "row": 1,
+            "col": 1,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "시스템 구성"
+          },
+          {
+            "row": 1,
+            "col": 2,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "20"
+          },
+          {
+            "row": 2,
+            "col": 1,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "보안 요구사항"
+          },
+          {
+            "row": 2,
+            "col": 2,
+            "rowspan": 1,
+            "colspan": 1,
+            "text": "10"
+          }
+        ]
+      }
+    },
+    {
+      "block_id": "schedule-001",
+      "type": "schedule",
+      "content": "사업 추진 일정\n| 업무 | M+1 | M+2 | M+3 | M+4 |\n| --- | --- | --- | --- | --- |\n| 요구사항 분석 | ■ |  |  |  |\n| 설계 | ■ | ■ |  |  |\n| 개발 |  | ■ | ■ |  |\n| 검수 |  |  |  | ■ |\n\n■는 해당 업무의 수행 기간을 나타낸다.\n일정 막대 요약:\n- 요구사항 분석: M+1\n- 설계: M+1~M+2\n- 개발: M+2~M+3\n- 검수: M+4",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "사업 추진 일정"
+      },
+      "attributes": {
+        "title": "사업 추진 일정"
+      }
+    },
+    {
+      "block_id": "diagram-001",
+      "type": "diagram",
+      "content": "검수 절차\n\n```mermaid\nflowchart TD\n    A[\"검수 요청\"] --> B[\"산출물 확인\"]\n    B --> C{\"요구사항 충족 여부\"}\n    C -->|충족| D[\"검수 완료\"]\n    C -->|미충족| E[\"보완 요청\"]\n    E --> B\n```",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "검수 절차"
+      },
+      "attributes": {
+        "title": "검수 절차"
+      }
+    },
+    {
+      "block_id": "image-001",
+      "type": "image",
+      "content": "system_architecture.png",
+      "position": {
+        "page_start": null,
+        "page_end": null,
+        "section": "시스템 구성도"
+      },
+      "attributes": {
+        "title": "가상 정보시스템 구성도",
+        "generated_image_caption": "사용자가 웹 포털을 통해 업무 서버에 접속하고, 업무 서버가 데이터베이스와 연계되는 시스템 구성도이다. 업무 서버에는 개인정보 암호화와 사용자별 접근 권한 관리 기능이 포함된다."
+      }
+    }
+  ]
+}

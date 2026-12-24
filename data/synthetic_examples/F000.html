@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F000 · 가상도서관 통합관리시스템 고도화 사업</title>
+<style>
+:root{color-scheme:light;--ink:#172b45;--muted:#64748b;--blue:#2463b4;--line:#dce4ee;--paper:#fff;--back:#f3f6fa}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--back);color:var(--ink);font:16px/1.75 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.page{max-width:1040px;margin:auto;padding:52px 28px 64px}.eyebrow{font-size:11px;font-weight:750;letter-spacing:.12em;color:var(--blue)}h1{font-size:34px;line-height:1.35;margin:12px 0 16px;letter-spacing:-.04em}h2{font-size:23px;line-height:1.4;margin:6px 0 0;letter-spacing:-.02em}.intro{color:var(--muted);margin:0}.hero{padding:8px 0 30px}.hero-meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}.pill{padding:4px 12px;background:#e8eef7;border-radius:6px;font-size:13px}.navigation{display:flex;flex-wrap:wrap;gap:9px 22px;margin:0 0 28px;padding:16px 20px;background:#e8eef7;border-radius:10px;font-size:13px}.metadata,.block{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:28px 32px;margin-bottom:22px;scroll-margin-top:20px}.metadata h2{font-size:20px}.metadata-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;margin:14px 0 0}.metadata-item{padding:12px 0;border-bottom:1px solid #edf1f6;min-width:0}dt{font-size:12px;color:var(--muted);margin-bottom:3px}dd{margin:0;font-size:15px;overflow-wrap:anywhere}.metadata-footnote{font-size:12px;color:var(--muted);margin:14px 0 0}.block-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid var(--line);padding-bottom:20px;margin-bottom:24px}.type-tag{font-size:12px;white-space:nowrap;background:#edf3fa;padding:5px 10px;border-radius:5px;color:#496483}.body-text{white-space:pre-wrap;font-size:17px;line-height:2}.cover{min-height:295px;padding:45px 18px;text-align:center;background:linear-gradient(135deg,#f4f7fc,#eaf0fa);border-top:4px solid var(--blue);border-radius:6px}.cover h2{font-size:29px;margin:20px 0}.cover-label{letter-spacing:.2em;color:var(--blue);font-size:12px}.cover p{color:#546985}.toc p{margin:8px 0;padding:10px 14px;border-bottom:1px solid #edf1f6}.table-caption{font-size:13px;color:var(--muted)}.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px}th,td{border:1px solid #ced9e7;padding:15px 18px;vertical-align:middle}th{background:#eaf0f8;color:#244b78;font-weight:650;text-align:left}td[rowspan="2"]{background:#f7f9fc}table td:last-child{font-variant-numeric:tabular-nums}.schedule{min-width:560px}.schedule th,.schedule td{text-align:center}.schedule th:first-child,.schedule td:first-child{text-align:left;width:30%;white-space:nowrap}.schedule .active{background:#dceafc;color:#1f5fae;font-size:20px;font-weight:bold}.schedule-note{white-space:pre-wrap;font-size:13px;color:var(--muted);line-height:1.9;margin-top:16px;padding:16px 20px;background:#f6f8fb;border-radius:8px}.flow-wrap{overflow-x:auto}.flow-wrap svg{display:block;width:100%;min-width:570px;height:auto}.flow-node rect{fill:#edf3fc;stroke:#9eb7d8;stroke-width:1.6}.flow-decision{fill:#fff8e6;stroke:#d3af5c;stroke-width:1.6}.flow-success{fill:#eaf6ef;stroke:#82b599;stroke-width:1.6}.flow-action{fill:#fff0e9;stroke:#d7a286;stroke-width:1.6}.flow-text{fill:#243b55;font-family:inherit;font-size:17px;font-weight:550}.flow-label{font-size:14px;fill:#64748b}.missing-image{padding:24px;border:1px dashed #aebdce;background:#f7f9fc;border-radius:9px;color:#5a6f87;text-align:center}.missing-image strong{color:#344e6b}.missing-image p{margin:5px;font-size:13px;overflow-wrap:anywhere}.source-image{display:block;max-width:100%;height:auto}.caption{margin-top:16px;padding-left:17px;border-left:3px solid #b7cce6}.caption span{font-size:12px;color:var(--muted)}.caption p{margin:6px 0 0;font-size:14px}details{margin-top:28px;border-top:1px solid #edf1f6;padding-top:13px}summary{cursor:pointer;font-size:12px;color:var(--muted)}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7fb;padding:18px;border-radius:8px;font:12px/1.8 ui-monospace,SFMono-Regular,monospace;color:#42566e}.footer{font-size:12px;color:var(--muted);text-align:center;margin-top:30px}
+@media(max-width:650px){.page{padding:25px 14px}.metadata,.block{padding:21px 18px}h1{font-size:27px}.metadata-grid{grid-template-columns:1fr}.block-heading{align-items:flex-start}.type-tag{font-size:10px}.cover h2{font-size:23px}th,td{padding:11px 13px}}
+@media print{body{background:#fff}.page{max-width:none;padding:0}.navigation,details{display:none}.metadata,.block{break-inside:avoid;border-radius:0;margin-bottom:18px}.cover{min-height:240px}.flow-wrap svg{min-width:0}.footer{margin:18px 0}.hero{padding-top:0}a{color:inherit}}
+
+h3{font-size:17px;margin:26px 0 8px}.text-content .body-text{font-size:16px;line-height:1.9;margin-top:0}
+</style>
+</head>
+<body><main class="page">
+<header class="hero"><span class="eyebrow">RFP DOCUMENT · F000</span><h1>가상도서관 통합관리시스템 고도화 사업</h1>
+<p class="intro">합성 예시 문서 · F001과 조건이 다른 두 번째 검색·답변 확인용 문서입니다.</p>
+<div class="hero-meta">
+<span class="pill">가상도서관</span><span class="pill">8개 블록</span><span class="pill">sample_library_rfp.hwp</span>
+</div></header>
+<nav class="navigation" aria-label="문서 블록"><a href="#cover-001">01 표지</a><a href="#toc-001">02 목차</a><a href="#text-001">03 1. 제안서 제출 안내</a><a href="#text-002">04 2. 데이터 이관 및 품질 검증</a><a href="#text-003">05 3. 시범 운영 및 운영 교육</a><a href="#table-001">06 4. 평가 기준</a><a href="#schedule-001">07 5. 사업 추진 일정</a><a href="#diagram-001">08 6. 검수 절차</a></nav>
+<section class="metadata"><h2>문서 정보</h2>
+<dl class="metadata-grid">
+<div class="metadata-item">
+<dt>공고번호</dt>
+<dd>SAMPLE-000</dd>
+</div>
+<div class="metadata-item">
+<dt>공고차수</dt>
+<dd>1</dd>
+</div>
+<div class="metadata-item">
+<dt>사업명</dt>
+<dd>가상도서관 통합관리시스템 고도화 사업</dd>
+</div>
+<div class="metadata-item">
+<dt>발주기관</dt>
+<dd>가상도서관</dd>
+</div>
+<div class="metadata-item">
+<dt>예산(원)</dt>
+<dd>240,000,000</dd>
+</div>
+<div class="metadata-item">
+<dt>공고일</dt>
+<dd>2027-01-04</dd>
+</div>
+<div class="metadata-item">
+<dt>입찰 시작</dt>
+<dd>2027-01-05 09:00:00</dd>
+</div>
+<div class="metadata-item">
+<dt>입찰 마감</dt>
+<dd>2027-01-15 16:00:00</dd>
+</div>
+<div class="metadata-item">
+<dt>요약</dt>
+<dd>자료 이관과 운영 교육을 포함한 가상 도서관 시스템 고도화 사업이다.</dd>
+</div>
+<div class="metadata-item">
+<dt>원본 형식</dt>
+<dd>hwp</dd>
+</div>
+<div class="metadata-item">
+<dt>원본 파일명</dt>
+<dd>sample_library_rfp.hwp</dd>
+</div>
+</dl>
+<p class="metadata-footnote">입력 JSON: parsed/F000.json<br>원본 참조: data/raw/documents/sample_library_rfp.hwp<br>페이지 번호는 제공되지 않았습니다. 실제 공고·HWP 원본이 아닌 합성 데이터의 열람용 문서입니다.</p></section>
+<section class="block" id="cover-001" data-block-type="cover"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 01</span><h2>표지</h2>
+</div>
+<span class="type-tag">cover</span>
+</div>
+<div class="cover">
+<span class="cover-label">제안요청서</span><h2>가상도서관 통합관리시스템 고도화 사업</h2>
+<p>가상도서관<br>2027년 1월</p>
+</div>
+<details><summary>추출 JSON 확인 · cover-001</summary><pre>{
+  "block_id": "cover-001",
+  "type": "cover",
+  "content": "가상도서관 통합관리시스템 고도화 사업\n제안요청서\n가상도서관\n2027년 1월",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "표지"
+  },
+  "attributes": {}
+}</pre></details></section><section class="block" id="toc-001" data-block-type="toc"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 02</span><h2>목차</h2>
+</div>
+<span class="type-tag">toc</span>
+</div>
+<div class="toc">
+<p>1. 제안서 제출 안내</p>
+<p>2. 데이터 이관 및 품질 검증</p>
+<p>3. 시범 운영 및 운영 교육</p>
+<p>4. 평가 기준</p>
+<p>5. 사업 추진 일정</p>
+<p>6. 검수 절차</p>
+</div>
+<details><summary>추출 JSON 확인 · toc-001</summary><pre>{
+  "block_id": "toc-001",
+  "type": "toc",
+  "content": "목차\n1. 제안서 제출 안내\n2. 데이터 이관 및 품질 검증\n3. 시범 운영 및 운영 교육\n4. 평가 기준\n5. 사업 추진 일정\n6. 검수 절차",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "목차"
+  },
+  "attributes": {}
+}</pre></details></section><section class="block" id="text-001" data-block-type="text"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 03</span><h2>1. 제안서 제출 안내</h2>
+</div>
+<span class="type-tag">text</span>
+</div>
+<div class="text-content">
+<h3>1.1 제출 장소와 접수 방식</h3>
+<p class="body-text">제안서는 가상도서관 2층 사업지원실에 방문하여 제출한다. 우편, 전자우편 및 전자조달시스템을 통한 제출은 허용하지 않는다. 방문자는 사업지원실 담당자에게 사업명을 알리고 제출 서류와 저장 매체를 함께 전달해야 한다. 건물 안내 데스크에 서류를 맡기는 행위는 접수로 인정하지 않으며, 사업지원실에서 발급한 접수증을 수령해야 제출이 완료된다.</p>
+<h3>1.2 제출 기한</h3>
+<p class="body-text">입찰 접수는 2027년 1월 5일 09시에 시작하고 2027년 1월 15일 16시에 마감한다. 마감 시각까지 접수 담당자에게 서류가 전달되어야 하며, 도서관에 도착한 시각만으로 제출 시각을 판단하지 않는다. 마감 직전 방문에 따른 대기 시간을 고려하여 충분한 여유를 두고 방문한다. 접수 담당자는 실제 서류 수령 시각을 접수대장과 접수증에 동일하게 기록한다.</p>
+<h3>1.3 제출 자료</h3>
+<p class="body-text">제출 자료는 제안서 인쇄본 5부, 제안 내용 요약서 1부, 사업수행 인력 현황표 1부 및 제안서 전자파일을 담은 USB 저장 매체 1개로 구성한다. 인쇄본과 전자파일의 내용이 서로 다른 경우 제출자는 어떤 내용이 최종본인지 확인할 수 있도록 제출 자료 목록에 표시해야 한다. 제안서에는 사업명, 제안사명, 작성일과 문서 버전을 기재하고 각 장의 시작 페이지를 목차에 표시한다.</p>
+<h3>1.4 전자파일 작성</h3>
+<p class="body-text">전자파일은 본문을 검색할 수 있는 PDF와 수정 가능한 원본 파일을 함께 제출한다. 표와 도식에는 제목을 붙이고, 일정표에는 기간의 기준과 업무명을 표시한다. 외부 링크에만 저장한 자료는 제출 자료로 보지 않으므로 답변의 근거가 되는 주요 수치와 사업 범위를 제안서 안에 기재한다. 발표용 자료를 별도로 만드는 경우에도 제안서 본문에 없는 기능을 확정된 제공 범위처럼 표시하지 않는다.</p>
+<h3>1.5 접수 자료 정정</h3>
+<p class="body-text">제출 기한 전에는 제안사가 교체 사유와 교체 대상 파일을 명시한 정정 요청서를 제출하여 자료를 바꿀 수 있다. 교체는 사업지원실이 기존 접수번호와 변경 내역을 확인한 뒤 처리한다. 변경된 자료에는 새 버전을 표시하며, 수정되지 않은 자료까지 다시 제출할 필요는 없다. 제출 기한이 지난 후의 임의 변경은 허용하지 않으며, 기관이 요청한 보완은 요청 범위와 보완 기한을 별도로 기록한다.</p>
+<h3>1.6 사업 범위와 예산</h3>
+<p class="body-text">이 사업은 기존 도서 및 대출 데이터의 이관, 이관 결과 검증, 통합관리 기능 고도화, 시범 운영과 담당자 교육을 포함한다. 사업 예산은 240,000,000원이다. 제안사는 각 업무의 투입 인력, 수행 기간, 산출물과 비용 구성을 연결하여 설명한다. 데이터 정리와 검증에 필요한 업무를 단순히 제외 항목으로 기재하지 말고, 도서관과 협의해야 하는 범위와 제안사가 직접 수행하는 범위를 구분한다.</p>
+<h3>1.7 제안 설명과 질의응답</h3>
+<p class="body-text">제안 설명에서는 자료 이관 계획과 운영 교육 지원 방안을 중심으로 제시한다. 질문에 대한 답변이 제출 자료의 내용과 다른 경우 변경인지 보충 설명인지 구분하여 말한다. 발표자는 검증되지 않은 성능 수치를 확정된 결과처럼 제시하지 않아야 한다. 기관의 질의에 즉시 답하기 어려운 사항은 확인이 필요한 내용과 확인 후 회신할 자료를 구분하여 기록한다.</p>
+<h3>1.8 접수 확인 및 자료 관리</h3>
+<p class="body-text">접수증에는 접수번호, 사업명, 제안사명, 접수 시각과 담당자를 기재한다. 제출자는 접수증의 사업명과 제출 자료 목록이 실제 제출한 내용과 일치하는지 확인한다. USB 저장 매체에는 악성 파일이나 사업과 관계없는 개인 자료가 포함되지 않도록 점검한다. 사업지원실은 접수 자료를 평가 목적에 사용하며, 제안사가 제출하지 않은 외부 자료를 임의로 제안 내용에 포함하지 않는다.</p>
+</div>
+<details><summary>추출 JSON 확인 · text-001</summary><pre>{
+  "block_id": "text-001",
+  "type": "text",
+  "content": "1. 제안서 제출 안내\n\n1.1 제출 장소와 접수 방식\n제안서는 가상도서관 2층 사업지원실에 방문하여 제출한다. 우편, 전자우편 및 전자조달시스템을 통한 제출은 허용하지 않는다. 방문자는 사업지원실 담당자에게 사업명을 알리고 제출 서류와 저장 매체를 함께 전달해야 한다. 건물 안내 데스크에 서류를 맡기는 행위는 접수로 인정하지 않으며, 사업지원실에서 발급한 접수증을 수령해야 제출이 완료된다.\n\n1.2 제출 기한\n입찰 접수는 2027년 1월 5일 09시에 시작하고 2027년 1월 15일 16시에 마감한다. 마감 시각까지 접수 담당자에게 서류가 전달되어야 하며, 도서관에 도착한 시각만으로 제출 시각을 판단하지 않는다. 마감 직전 방문에 따른 대기 시간을 고려하여 충분한 여유를 두고 방문한다. 접수 담당자는 실제 서류 수령 시각을 접수대장과 접수증에 동일하게 기록한다.\n\n1.3 제출 자료\n제출 자료는 제안서 인쇄본 5부, 제안 내용 요약서 1부, 사업수행 인력 현황표 1부 및 제안서 전자파일을 담은 USB 저장 매체 1개로 구성한다. 인쇄본과 전자파일의 내용이 서로 다른 경우 제출자는 어떤 내용이 최종본인지 확인할 수 있도록 제출 자료 목록에 표시해야 한다. 제안서에는 사업명, 제안사명, 작성일과 문서 버전을 기재하고 각 장의 시작 페이지를 목차에 표시한다.\n\n1.4 전자파일 작성\n전자파일은 본문을 검색할 수 있는 PDF와 수정 가능한 원본 파일을 함께 제출한다. 표와 도식에는 제목을 붙이고, 일정표에는 기간의 기준과 업무명을 표시한다. 외부 링크에만 저장한 자료는 제출 자료로 보지 않으므로 답변의 근거가 되는 주요 수치와 사업 범위를 제안서 안에 기재한다. 발표용 자료를 별도로 만드는 경우에도 제안서 본문에 없는 기능을 확정된 제공 범위처럼 표시하지 않는다.\n\n1.5 접수 자료 정정\n제출 기한 전에는 제안사가 교체 사유와 교체 대상 파일을 명시한 정정 요청서를 제출하여 자료를 바꿀 수 있다. 교체는 사업지원실이 기존 접수번호와 변경 내역을 확인한 뒤 처리한다. 변경된 자료에는 새 버전을 표시하며, 수정되지 않은 자료까지 다시 제출할 필요는 없다. 제출 기한이 지난 후의 임의 변경은 허용하지 않으며, 기관이 요청한 보완은 요청 범위와 보완 기한을 별도로 기록한다.\n\n1.6 사업 범위와 예산\n이 사업은 기존 도서 및 대출 데이터의 이관, 이관 결과 검증, 통합관리 기능 고도화, 시범 운영과 담당자 교육을 포함한다. 사업 예산은 240,000,000원이다. 제안사는 각 업무의 투입 인력, 수행 기간, 산출물과 비용 구성을 연결하여 설명한다. 데이터 정리와 검증에 필요한 업무를 단순히 제외 항목으로 기재하지 말고, 도서관과 협의해야 하는 범위와 제안사가 직접 수행하는 범위를 구분한다.\n\n1.7 제안 설명과 질의응답\n제안 설명에서는 자료 이관 계획과 운영 교육 지원 방안을 중심으로 제시한다. 질문에 대한 답변이 제출 자료의 내용과 다른 경우 변경인지 보충 설명인지 구분하여 말한다. 발표자는 검증되지 않은 성능 수치를 확정된 결과처럼 제시하지 않아야 한다. 기관의 질의에 즉시 답하기 어려운 사항은 확인이 필요한 내용과 확인 후 회신할 자료를 구분하여 기록한다.\n\n1.8 접수 확인 및 자료 관리\n접수증에는 접수번호, 사업명, 제안사명, 접수 시각과 담당자를 기재한다. 제출자는 접수증의 사업명과 제출 자료 목록이 실제 제출한 내용과 일치하는지 확인한다. USB 저장 매체에는 악성 파일이나 사업과 관계없는 개인 자료가 포함되지 않도록 점검한다. 사업지원실은 접수 자료를 평가 목적에 사용하며, 제안사가 제출하지 않은 외부 자료를 임의로 제안 내용에 포함하지 않는다.",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "1. 제안서 제출 안내"
+  },
+  "attributes": {}
+}</pre></details></section><section class="block" id="text-002" data-block-type="text"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 04</span><h2>2. 데이터 이관 및 품질 검증</h2>
+</div>
+<span class="type-tag">text</span>
+</div>
+<div class="text-content">
+<h3>2.1 이관 대상과 현황 조사</h3>
+<p class="body-text">이관 대상은 기존 시스템에 저장된 도서 목록, 회원 식별정보, 대출 및 반납 이력, 도서 분류 코드와 현재 대출 상태다. 사업자는 착수 후 원천 데이터의 항목별 정의와 저장 형식을 조사하고 대상별 건수를 기록한다. 같은 이름의 항목이라도 시스템에 따라 의미가 다를 수 있으므로 항목명만으로 대응 관계를 확정하지 않는다. 도서관 담당자가 확인한 항목 정의를 기준으로 이관 매핑표를 작성한다.</p>
+<h3>2.2 항목 매핑과 변환 규칙</h3>
+<p class="body-text">매핑표에는 원천 항목, 대상 항목, 자료형, 필수 여부, 변환 규칙과 예외 처리 방식을 적는다. 날짜 형식과 코드 값은 변환 전후의 예시를 함께 제시한다. 원천에 값이 없는 항목은 실제 누락인지 적용 대상이 아닌지 구분하여 기록하고 임의의 가짜 값을 채우지 않는다. 코드 체계가 변경되면 과거 코드와 새 코드의 대응표를 보관하여 이관 결과를 역으로 확인할 수 있게 한다.</p>
+<h3>2.3 사전 정제와 중복 처리</h3>
+<p class="body-text">도서명, 등록번호와 회원 식별정보의 공백 및 표기 차이를 조사하되, 단순히 문자열이 비슷하다는 이유만으로 서로 다른 자료를 합치지 않는다. 중복 후보와 확정된 중복을 구분하고 도서관의 검토를 거쳐 처리한다. 삭제 또는 통합한 항목에는 처리 사유와 대응되는 최종 식별자를 기록한다. 이관 중 발생한 문제를 숨기기 위해 원천 데이터를 직접 수정하지 않으며, 필요한 정제는 기록된 변환 절차로 수행한다.</p>
+<h3>2.4 시험 이관</h3>
+<p class="body-text">본 이관 전에 시험 데이터를 사용하여 전체 절차를 점검한다. 시험 이관 결과에는 대상 건수, 정상 처리 건수, 오류 건수와 유형별 예외 목록을 포함한다. 특정 항목에서 오류가 반복되면 해당 항목의 매핑과 원천 값을 함께 확인한다. 시험 이관이 끝난 뒤 변환 규칙을 바꾼 경우에는 변경된 규칙으로 영향을 받는 데이터를 다시 검증하고 이전 결과와 비교한다.</p>
+<h3>2.5 이관 결과 검증</h3>
+<p class="body-text">검증은 원천과 대상의 총건수 비교, 필수 항목 누락 검사, 식별자 중복 검사, 대출 및 반납 이력의 연결 관계 확인으로 구성한다. 건수가 같더라도 자료 내용이 잘못 대응될 수 있으므로 도서와 대출 이력의 관계를 별도로 점검한다. 현재 대출 중인 도서가 반납 완료 상태로 바뀌는 등의 상태 오류가 없는지도 확인한다. 검증 담당자는 확인한 데이터 범위와 남은 예외를 검증 보고서에 명시한다.</p>
+<h3>2.6 오류 기록과 재처리</h3>
+<p class="body-text">오류 목록에는 처리 단계, 대상 데이터 식별자, 오류 항목과 사유를 남긴다. 오류 때문에 제외된 자료가 있으면 정상 이관 건수에 포함하지 않는다. 수정된 자료는 영향을 받는 범위에 한하여 재처리할 수 있어야 하며, 재처리 과정에서 정상 자료가 중복 생성되지 않도록 확인한다. 재처리 전후의 결과를 연결하여 어느 오류가 해결되었고 어떤 오류가 남았는지 추적할 수 있게 한다.</p>
+<h3>2.7 본 이관과 전환 계획</h3>
+<p class="body-text">자료 이관은 사업 추진 일정의 M+3에 수행한다. 사업자는 도서관과 협의하여 본 이관 시작 시각, 원천 데이터 변경 제한 구간과 운영 전환 시점을 정한다. 전환 중 사용할 연락 체계와 중단 판단 기준을 전환 계획서에 기재한다. 전환 과정에서 문제가 발견되면 담당자의 확인 없이 자료를 삭제하거나 이전 결과를 덮어쓰지 않으며, 확보한 백업과 기록을 기준으로 복구 절차를 수행한다.</p>
+<h3>2.8 산출물과 인계</h3>
+<p class="body-text">데이터 이관 산출물은 현황 조사서, 항목 매핑표, 변환 규칙 목록, 시험 이관 결과서, 본 이관 결과서와 검증 보고서다. 각 산출물에는 작성 기준일과 문서 버전을 표시한다. 운영 담당자가 결과를 확인할 수 있도록 오류 목록의 주요 항목을 설명하고, 미해결 예외가 있는 경우 원인과 처리 계획을 함께 인계한다. 데이터 이관이 완료되었다는 표현은 검증 결과와 남은 예외 범위를 함께 제시할 때 사용한다.</p>
+</div>
+<details><summary>추출 JSON 확인 · text-002</summary><pre>{
+  "block_id": "text-002",
+  "type": "text",
+  "content": "2. 데이터 이관 및 품질 검증\n\n2.1 이관 대상과 현황 조사\n이관 대상은 기존 시스템에 저장된 도서 목록, 회원 식별정보, 대출 및 반납 이력, 도서 분류 코드와 현재 대출 상태다. 사업자는 착수 후 원천 데이터의 항목별 정의와 저장 형식을 조사하고 대상별 건수를 기록한다. 같은 이름의 항목이라도 시스템에 따라 의미가 다를 수 있으므로 항목명만으로 대응 관계를 확정하지 않는다. 도서관 담당자가 확인한 항목 정의를 기준으로 이관 매핑표를 작성한다.\n\n2.2 항목 매핑과 변환 규칙\n매핑표에는 원천 항목, 대상 항목, 자료형, 필수 여부, 변환 규칙과 예외 처리 방식을 적는다. 날짜 형식과 코드 값은 변환 전후의 예시를 함께 제시한다. 원천에 값이 없는 항목은 실제 누락인지 적용 대상이 아닌지 구분하여 기록하고 임의의 가짜 값을 채우지 않는다. 코드 체계가 변경되면 과거 코드와 새 코드의 대응표를 보관하여 이관 결과를 역으로 확인할 수 있게 한다.\n\n2.3 사전 정제와 중복 처리\n도서명, 등록번호와 회원 식별정보의 공백 및 표기 차이를 조사하되, 단순히 문자열이 비슷하다는 이유만으로 서로 다른 자료를 합치지 않는다. 중복 후보와 확정된 중복을 구분하고 도서관의 검토를 거쳐 처리한다. 삭제 또는 통합한 항목에는 처리 사유와 대응되는 최종 식별자를 기록한다. 이관 중 발생한 문제를 숨기기 위해 원천 데이터를 직접 수정하지 않으며, 필요한 정제는 기록된 변환 절차로 수행한다.\n\n2.4 시험 이관\n본 이관 전에 시험 데이터를 사용하여 전체 절차를 점검한다. 시험 이관 결과에는 대상 건수, 정상 처리 건수, 오류 건수와 유형별 예외 목록을 포함한다. 특정 항목에서 오류가 반복되면 해당 항목의 매핑과 원천 값을 함께 확인한다. 시험 이관이 끝난 뒤 변환 규칙을 바꾼 경우에는 변경된 규칙으로 영향을 받는 데이터를 다시 검증하고 이전 결과와 비교한다.\n\n2.5 이관 결과 검증\n검증은 원천과 대상의 총건수 비교, 필수 항목 누락 검사, 식별자 중복 검사, 대출 및 반납 이력의 연결 관계 확인으로 구성한다. 건수가 같더라도 자료 내용이 잘못 대응될 수 있으므로 도서와 대출 이력의 관계를 별도로 점검한다. 현재 대출 중인 도서가 반납 완료 상태로 바뀌는 등의 상태 오류가 없는지도 확인한다. 검증 담당자는 확인한 데이터 범위와 남은 예외를 검증 보고서에 명시한다.\n\n2.6 오류 기록과 재처리\n오류 목록에는 처리 단계, 대상 데이터 식별자, 오류 항목과 사유를 남긴다. 오류 때문에 제외된 자료가 있으면 정상 이관 건수에 포함하지 않는다. 수정된 자료는 영향을 받는 범위에 한하여 재처리할 수 있어야 하며, 재처리 과정에서 정상 자료가 중복 생성되지 않도록 확인한다. 재처리 전후의 결과를 연결하여 어느 오류가 해결되었고 어떤 오류가 남았는지 추적할 수 있게 한다.\n\n2.7 본 이관과 전환 계획\n자료 이관은 사업 추진 일정의 M+3에 수행한다. 사업자는 도서관과 협의하여 본 이관 시작 시각, 원천 데이터 변경 제한 구간과 운영 전환 시점을 정한다. 전환 중 사용할 연락 체계와 중단 판단 기준을 전환 계획서에 기재한다. 전환 과정에서 문제가 발견되면 담당자의 확인 없이 자료를 삭제하거나 이전 결과를 덮어쓰지 않으며, 확보한 백업과 기록을 기준으로 복구 절차를 수행한다.\n\n2.8 산출물과 인계\n데이터 이관 산출물은 현황 조사서, 항목 매핑표, 변환 규칙 목록, 시험 이관 결과서, 본 이관 결과서와 검증 보고서다. 각 산출물에는 작성 기준일과 문서 버전을 표시한다. 운영 담당자가 결과를 확인할 수 있도록 오류 목록의 주요 항목을 설명하고, 미해결 예외가 있는 경우 원인과 처리 계획을 함께 인계한다. 데이터 이관이 완료되었다는 표현은 검증 결과와 남은 예외 범위를 함께 제시할 때 사용한다.",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "2. 데이터 이관 및 품질 검증"
+  },
+  "attributes": {}
+}</pre></details></section><section class="block" id="text-003" data-block-type="text"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 05</span><h2>3. 시범 운영 및 운영 교육</h2>
+</div>
+<span class="type-tag">text</span>
+</div>
+<div class="text-content">
+<h3>3.1 시범 운영 범위</h3>
+<p class="body-text">시범 운영과 담당자 교육은 사업 추진 일정의 M+4에 수행한다. 시범 운영에서는 도서 검색, 대출 처리, 반납 처리, 이용 현황 조회와 관리자 권한에 따른 기능 접근을 점검한다. 실제 담당자가 평소 수행하는 업무 순서에 따라 시나리오를 구성하고, 개별 화면이 열리는지만으로 정상 운영 여부를 판단하지 않는다. 각 시나리오에는 시작 조건, 입력 자료, 예상 결과와 확인 담당자를 지정한다.</p>
+<h3>3.2 운영 기록</h3>
+<p class="body-text">시범 운영 중 발생한 문의와 오류는 발생 시각, 사용 기능, 재현 절차와 영향 범위를 포함하여 기록한다. 동일한 현상이 반복되는 경우 기존 문의와 연결하여 중복 건수와 실제 미해결 건수를 구분한다. 사업자는 처리 결과를 담당자에게 공유하고, 해결되지 않은 사항을 정상 처리로 종료하지 않는다. 업무에 영향이 없는 표시 문제와 대출 처리가 중단되는 문제를 구분하여 대응 우선순위를 정한다.</p>
+<h3>3.3 운영 교육 횟수와 대상</h3>
+<p class="body-text">사업자는 도서관 담당자 대상 운영 교육을 총 2회 실시한다. 1차 교육은 대출 및 반납 업무 담당자를 대상으로 기본 기능과 일상적인 업무 흐름을 다룬다. 2차 교육은 시스템 관리 담당자를 대상으로 권한 관리, 운영 현황 확인, 오류 기록 조회와 자료 이관 결과 확인을 다룬다. 동일한 교육 자료를 두 번 배포한 것으로 교육 2회를 대체하지 않으며 실제 교육 일시와 참석자를 기록한다.</p>
+<h3>3.4 교육 자료와 실습</h3>
+<p class="body-text">교육 자료에는 화면 설명, 업무별 처리 순서, 자주 묻는 질문과 오류 발생 시 확인할 항목을 포함한다. 실습에는 실제 개인정보가 포함되지 않은 예시 자료를 사용한다. 참가자는 도서 검색부터 대출 및 반납 처리까지 직접 수행하고 처리 결과가 화면에 올바르게 반영되는지 확인한다. 관리자 교육에서는 계정별 권한 차이를 설명하며 모든 담당자에게 동일한 관리자 권한을 부여하는 방식으로 실습을 단순화하지 않는다.</p>
+<h3>3.5 교육 결과와 보완</h3>
+<p class="body-text">각 교육이 끝나면 교육 일시, 참석 대상, 진행 내용과 주요 질문을 결과서에 기록한다. 참석자가 이해하기 어려워한 기능은 안내 문구와 자료를 보완한다. 시스템 기능 변경으로 교육 자료가 실제 화면과 달라진 경우 변경된 화면을 기준으로 자료를 수정하여 전달한다. 교육 중 제기된 문의가 기능 오류와 관련되면 교육 질의응답에만 남기지 않고 운영 오류 목록에도 연결한다.</p>
+<h3>3.6 최종 검수 준비</h3>
+<p class="body-text">최종 검수는 M+5에 진행한다. 사업자는 시범 운영 결과, 운영 교육 결과와 미해결 사항 목록을 정리하여 검수 요청 자료에 포함한다. 단순히 개발이 끝났다는 사유만으로 시범 운영과 교육 결과를 생략하지 않는다. 검수 담당자는 제출된 자료와 인수 시험 결과를 함께 확인하고, 기준 충족 여부에 따라 검수 절차의 다음 단계를 결정한다.</p>
+<h3>3.7 품질 기준 미충족 시 처리</h3>
+<p class="body-text">인수 시험에서 품질 기준을 충족하지 못하면 사업자는 3영업일 이내에 보완계획서를 제출한다. 보완계획서에는 미충족 항목, 원인, 보완 방법, 담당자와 예상 완료일을 적는다. 보완 조치가 끝나면 재시험을 수행하고 품질 기준을 다시 판단한다. 보완계획서를 제출한 사실만으로 검수를 완료하지 않으며 실제 보완과 재시험 결과가 확인되어야 한다. 이 과정은 검수 절차 흐름도와 같은 기준으로 적용한다.</p>
+<h3>3.8 운영 인계</h3>
+<p class="body-text">운영 인계 자료는 사용자 안내서, 관리자 안내서, 시범 운영 결과서, 교육 자료와 최종 검수 결과서로 구성한다. 자료별 담당자와 최신 버전을 확인한 뒤 인계 목록을 작성한다. 운영 담당자가 추후 오류를 조사할 수 있도록 로그 위치와 문의 기록의 확인 방법을 설명한다. 인계 이후에도 확인할 필요가 있는 미해결 사항은 완료된 항목과 분리하여 처리 계획과 함께 전달한다.</p>
+</div>
+<details><summary>추출 JSON 확인 · text-003</summary><pre>{
+  "block_id": "text-003",
+  "type": "text",
+  "content": "3. 시범 운영 및 운영 교육\n\n3.1 시범 운영 범위\n시범 운영과 담당자 교육은 사업 추진 일정의 M+4에 수행한다. 시범 운영에서는 도서 검색, 대출 처리, 반납 처리, 이용 현황 조회와 관리자 권한에 따른 기능 접근을 점검한다. 실제 담당자가 평소 수행하는 업무 순서에 따라 시나리오를 구성하고, 개별 화면이 열리는지만으로 정상 운영 여부를 판단하지 않는다. 각 시나리오에는 시작 조건, 입력 자료, 예상 결과와 확인 담당자를 지정한다.\n\n3.2 운영 기록\n시범 운영 중 발생한 문의와 오류는 발생 시각, 사용 기능, 재현 절차와 영향 범위를 포함하여 기록한다. 동일한 현상이 반복되는 경우 기존 문의와 연결하여 중복 건수와 실제 미해결 건수를 구분한다. 사업자는 처리 결과를 담당자에게 공유하고, 해결되지 않은 사항을 정상 처리로 종료하지 않는다. 업무에 영향이 없는 표시 문제와 대출 처리가 중단되는 문제를 구분하여 대응 우선순위를 정한다.\n\n3.3 운영 교육 횟수와 대상\n사업자는 도서관 담당자 대상 운영 교육을 총 2회 실시한다. 1차 교육은 대출 및 반납 업무 담당자를 대상으로 기본 기능과 일상적인 업무 흐름을 다룬다. 2차 교육은 시스템 관리 담당자를 대상으로 권한 관리, 운영 현황 확인, 오류 기록 조회와 자료 이관 결과 확인을 다룬다. 동일한 교육 자료를 두 번 배포한 것으로 교육 2회를 대체하지 않으며 실제 교육 일시와 참석자를 기록한다.\n\n3.4 교육 자료와 실습\n교육 자료에는 화면 설명, 업무별 처리 순서, 자주 묻는 질문과 오류 발생 시 확인할 항목을 포함한다. 실습에는 실제 개인정보가 포함되지 않은 예시 자료를 사용한다. 참가자는 도서 검색부터 대출 및 반납 처리까지 직접 수행하고 처리 결과가 화면에 올바르게 반영되는지 확인한다. 관리자 교육에서는 계정별 권한 차이를 설명하며 모든 담당자에게 동일한 관리자 권한을 부여하는 방식으로 실습을 단순화하지 않는다.\n\n3.5 교육 결과와 보완\n각 교육이 끝나면 교육 일시, 참석 대상, 진행 내용과 주요 질문을 결과서에 기록한다. 참석자가 이해하기 어려워한 기능은 안내 문구와 자료를 보완한다. 시스템 기능 변경으로 교육 자료가 실제 화면과 달라진 경우 변경된 화면을 기준으로 자료를 수정하여 전달한다. 교육 중 제기된 문의가 기능 오류와 관련되면 교육 질의응답에만 남기지 않고 운영 오류 목록에도 연결한다.\n\n3.6 최종 검수 준비\n최종 검수는 M+5에 진행한다. 사업자는 시범 운영 결과, 운영 교육 결과와 미해결 사항 목록을 정리하여 검수 요청 자료에 포함한다. 단순히 개발이 끝났다는 사유만으로 시범 운영과 교육 결과를 생략하지 않는다. 검수 담당자는 제출된 자료와 인수 시험 결과를 함께 확인하고, 기준 충족 여부에 따라 검수 절차의 다음 단계를 결정한다.\n\n3.7 품질 기준 미충족 시 처리\n인수 시험에서 품질 기준을 충족하지 못하면 사업자는 3영업일 이내에 보완계획서를 제출한다. 보완계획서에는 미충족 항목, 원인, 보완 방법, 담당자와 예상 완료일을 적는다. 보완 조치가 끝나면 재시험을 수행하고 품질 기준을 다시 판단한다. 보완계획서를 제출한 사실만으로 검수를 완료하지 않으며 실제 보완과 재시험 결과가 확인되어야 한다. 이 과정은 검수 절차 흐름도와 같은 기준으로 적용한다.\n\n3.8 운영 인계\n운영 인계 자료는 사용자 안내서, 관리자 안내서, 시범 운영 결과서, 교육 자료와 최종 검수 결과서로 구성한다. 자료별 담당자와 최신 버전을 확인한 뒤 인계 목록을 작성한다. 운영 담당자가 추후 오류를 조사할 수 있도록 로그 위치와 문의 기록의 확인 방법을 설명한다. 인계 이후에도 확인할 필요가 있는 미해결 사항은 완료된 항목과 분리하여 처리 계획과 함께 전달한다.",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "3. 시범 운영 및 운영 교육"
+  },
+  "attributes": {}
+}</pre></details></section><section class="block" id="table-001" data-block-type="table"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 06</span><h2>4. 평가 기준</h2>
+</div>
+<span class="type-tag">table</span>
+</div>
+<p class="table-caption">기술평가 세부 배점 · 단위: 점</p>
+<div class="table-wrap"><table>
+<thead><tr>
+<th rowspan="1" colspan="1">평가영역</th>
+<th rowspan="1" colspan="1">평가항목</th>
+<th rowspan="1" colspan="1">배점</th>
+</tr></thead>
+<tbody>
+<tr>
+<td rowspan="2" colspan="1">기술평가</td>
+<td rowspan="1" colspan="1">데이터 이관 계획</td>
+<td rowspan="1" colspan="1">30</td>
+</tr>
+<tr>
+<td rowspan="1" colspan="1">운영 교육 지원</td>
+<td rowspan="1" colspan="1">20</td>
+</tr>
+</tbody>
+</table></div>
+<details><summary>추출 JSON 확인 · table-001</summary><pre>{
+  "block_id": "table-001",
+  "type": "table",
+  "content": "| 평가영역 | 평가항목 | 배점 |\n| --- | --- | --- |\n| 기술평가 | 데이터 이관 계획 | 30 |\n|  | 운영 교육 지원 | 20 |",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "4. 평가 기준"
+  },
+  "attributes": {
+    "title": "기술평가 세부 배점",
+    "unit": "점",
+    "column_headers": [
+      "평가영역",
+      "평가항목",
+      "배점"
+    ],
+    "rows": 3,
+    "cols": 3,
+    "cells": [
+      {
+        "row": 0,
+        "col": 0,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "평가영역"
+      },
+      {
+        "row": 0,
+        "col": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "평가항목"
+      },
+      {
+        "row": 0,
+        "col": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "배점"
+      },
+      {
+        "row": 1,
+        "col": 0,
+        "rowspan": 2,
+        "colspan": 1,
+        "text": "기술평가"
+      },
+      {
+        "row": 1,
+        "col": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "데이터 이관 계획"
+      },
+      {
+        "row": 1,
+        "col": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "30"
+      },
+      {
+        "row": 2,
+        "col": 1,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "운영 교육 지원"
+      },
+      {
+        "row": 2,
+        "col": 2,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": "20"
+      }
+    ]
+  }
+}</pre></details></section><section class="block" id="schedule-001" data-block-type="schedule"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 07</span><h2>5. 사업 추진 일정</h2>
+</div>
+<span class="type-tag">schedule</span>
+</div>
+<div class="table-wrap"><table class="schedule">
+<thead><tr>
+<th>업무</th>
+<th>M+1</th>
+<th>M+2</th>
+<th>M+3</th>
+<th>M+4</th>
+<th>M+5</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>요구사항 분석</td>
+<td class="active">■</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>설계</td>
+<td></td>
+<td class="active">■</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>자료 이관</td>
+<td></td>
+<td></td>
+<td class="active">■</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>시범 운영 및 교육</td>
+<td></td>
+<td></td>
+<td></td>
+<td class="active">■</td>
+<td></td>
+</tr>
+<tr>
+<td>최종 검수</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td class="active">■</td>
+</tr>
+</tbody>
+</table></div>
+<div class="schedule-note">■는 해당 업무의 수행 기간을 나타낸다.
+일정 막대 요약:
+- 요구사항 분석: M+1
+- 설계: M+2
+- 자료 이관: M+3
+- 시범 운영 및 교육: M+4
+- 최종 검수: M+5</div>
+<details><summary>추출 JSON 확인 · schedule-001</summary><pre>{
+  "block_id": "schedule-001",
+  "type": "schedule",
+  "content": "사업 추진 일정\n| 업무 | M+1 | M+2 | M+3 | M+4 | M+5 |\n| --- | --- | --- | --- | --- | --- |\n| 요구사항 분석 | ■ |  |  |  |  |\n| 설계 |  | ■ |  |  |  |\n| 자료 이관 |  |  | ■ |  |  |\n| 시범 운영 및 교육 |  |  |  | ■ |  |\n| 최종 검수 |  |  |  |  | ■ |\n\n■는 해당 업무의 수행 기간을 나타낸다.\n일정 막대 요약:\n- 요구사항 분석: M+1\n- 설계: M+2\n- 자료 이관: M+3\n- 시범 운영 및 교육: M+4\n- 최종 검수: M+5",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "5. 사업 추진 일정"
+  },
+  "attributes": {
+    "title": "사업 추진 일정"
+  }
+}</pre></details></section><section class="block" id="diagram-001" data-block-type="diagram"><div class="block-heading">
+<div>
+<span class="eyebrow">BLOCK 08</span><h2>6. 검수 절차</h2>
+</div>
+<span class="type-tag">diagram</span>
+</div>
+<div class="flow-wrap"><svg viewbox="0 0 900 770" role="img" aria-labelledby="flow-title flow-desc">
+<title id="flow-title">검수 절차</title>
+<desc id="flow-desc">검수 요청 후 인수 시험을 한다. 품질 기준을 충족하면 완료한다. 미충족하면 3영업일 이내 보완계획서를 제출하고 보완 조치와 재시험을 거쳐 품질 기준을 다시 확인한다.</desc>
+<defs><marker id="arrow" viewbox="0 0 10 10" refx="9" refy="5" markerwidth="7" markerheight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"></path></marker></defs>
+<g fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)">
+<path d="M450 84 V125"></path><path d="M450 189 V210"></path>
+<path d="M300 280 H210 V425"></path><path d="M450 350 V390 H670 V425"></path>
+<path d="M670 505 V550"></path><path d="M670 614 V655"></path>
+<path d="M805 687 H870 V280 H600"></path>
+</g>
+<g class="flow-node"><rect x="305" y="20" width="290" height="64" rx="12"></rect><rect x="305" y="125" width="290" height="64" rx="12"></rect><rect x="535" y="550" width="270" height="64" rx="12"></rect><rect x="535" y="655" width="270" height="64" rx="12"></rect></g>
+<path class="flow-decision" d="M450 210 L600 280 L450 350 L300 280 Z"></path>
+<rect class="flow-success" x="75" y="425" width="270" height="64" rx="12"></rect>
+<rect class="flow-action" x="535" y="425" width="270" height="80" rx="12"></rect>
+<g class="flow-text" text-anchor="middle" dominant-baseline="middle">
+<text x="450" y="52">검수 요청</text><text x="450" y="157">인수 시험</text>
+<text x="450" y="280">품질 기준 충족 여부</text><text x="210" y="457">검수 완료</text>
+<text x="670" y="452">3영업일 이내</text><text x="670" y="478">보완계획서 제출</text>
+<text x="670" y="582">보완 조치</text><text x="670" y="687">재시험</text>
+<text x="245" y="332" class="flow-label">충족</text><text x="696" y="405" class="flow-label">미충족</text>
+</g></svg></div>
+<details><summary>추출 JSON 확인 · diagram-001</summary><pre>{
+  "block_id": "diagram-001",
+  "type": "diagram",
+  "content": "검수 절차\n\n```mermaid\nflowchart TD\n    A[\"검수 요청\"] --&gt; B[\"인수 시험\"]\n    B --&gt; C{\"품질 기준 충족 여부\"}\n    C --&gt;|충족| D[\"검수 완료\"]\n    C --&gt;|미충족| E[\"3영업일 이내 보완계획서 제출\"]\n    E --&gt; F[\"보완 조치\"]\n    F --&gt; G[\"재시험\"]\n    G --&gt; C\n```",
+  "position": {
+    "page_start": null,
+    "page_end": null,
+    "section": "6. 검수 절차"
+  },
+  "attributes": {
+    "title": "검수 절차"
+  }
+}</pre></details></section>
+<footer class="footer">F000 · 합성 예시 · 표 병합은 attributes.cells 기준 · 일정표와 검수 흐름도는 content 기준으로 표시</footer>
+</main></body>
+</html>
+

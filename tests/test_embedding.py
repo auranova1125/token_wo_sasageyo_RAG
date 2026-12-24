@@ -256,7 +256,7 @@ def pipeline_config(tmp_path, monkeypatch):
     config = data_main.load_config(
         data_main.CONFIG_PATH, project_root=data_main.PROJECT_ROOT
     )
-    sample_path = data_main.PROJECT_ROOT / "data/examples/parsed/F001.json"
+    sample_path = data_main.PROJECT_ROOT / "data/synthetic_examples/parsed/F001.json"
     input_path = tmp_path / sample_path.name
     input_path.write_bytes(sample_path.read_bytes())
     config = replace(

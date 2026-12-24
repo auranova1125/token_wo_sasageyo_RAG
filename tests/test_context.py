@@ -298,7 +298,7 @@ def test_empty_body_is_skipped_without_removing_document_metadata(
 def test_image_root_comes_from_config_and_position_path_is_not_used(
     chunks, tmp_path, image_path, monkeypatch
 ):
-    config = replace(CONFIG, image_directory=Path("data/examples/images"))
+    config = replace(CONFIG, image_directory=Path("data/synthetic_examples/images"))
     destination = tmp_path / config.image_directory / "F002" / "example.png"
     destination.parent.mkdir(parents=True)
     image_path.rename(destination)
@@ -312,12 +312,12 @@ def test_image_root_comes_from_config_and_position_path_is_not_used(
     context = build_context(chunks, config, project_root=tmp_path)
     assert context.content[-1]["type"] == "image"
     source = context.sources[-1]
-    assert source["image_path"] == "data/examples/images/F002/example.png"
+    assert source["image_path"] == "data/synthetic_examples/images/F002/example.png"
     assert source["position"]["image_path"] == "data/images/unused.png"
     model_text = "\n".join(
         block["text"] for block in context.content if block["type"] == "text"
     )
-    assert "data/examples/images" not in model_text
+    assert "data/synthetic_examples/images" not in model_text
     assert "data/images/unused.png" not in model_text
     assert '"image_path"' not in model_text
     assert "C7" in model_text

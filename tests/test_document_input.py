@@ -6,7 +6,9 @@ import pytest
 
 from src.data_pipeline.document_input import load_documents, validate_document
 
-SAMPLE = Path(__file__).resolve().parents[1] / "data/examples/parsed/F001.json"
+SAMPLE = (
+    Path(__file__).resolve().parents[1] / "data/synthetic_examples/parsed/F001.json"
+)
 
 
 @pytest.fixture

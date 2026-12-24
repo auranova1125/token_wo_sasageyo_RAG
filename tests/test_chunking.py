@@ -8,7 +8,9 @@ from src.data_pipeline.chunking import chunk_document
 from src.data_pipeline.document_input import load_documents
 from src.data_pipeline.schemas import Chunk
 
-SAMPLE = Path(__file__).resolve().parents[1] / "data/examples/parsed/F001.json"
+SAMPLE = (
+    Path(__file__).resolve().parents[1] / "data/synthetic_examples/parsed/F001.json"
+)
 
 
 def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
