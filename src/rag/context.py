@@ -42,7 +42,11 @@ def _read_image(image_path: Path, *, project_root: Path) -> ImageContentBlock:
 def build_context(
     chunks: pd.DataFrame, config: ContextConfig, *, project_root: Path
 ) -> RagContext:
-    """검색 청크를 원문·메타데이터·원본 이미지 입력과 출처로 구성한다."""
+    """RetrievedChunk 행을 모델 입력 content와 추적용 sources로 구성한다.
+
+    비이미지 본문은 전체를 전달한다. 이미지는 설정 경로/문서 ID/파일명으로 읽는다.
+    이미지 읽기 실패는 로그·누락 안내를 남기고 다른 청크를 계속 처리한다.
+    """
     context = RagContext(content=[], sources=[])
     if chunks.empty:
         log_event(__name__, "context_built", source_count=0, image_count=0)

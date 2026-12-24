@@ -1,12 +1,12 @@
 retrieval:
-  persist_directory: data/examples/vector_store
+  persist_directory: data/synthetic_examples/vector_store
   collection_name: rfp_chunks
   distance_metric: cosine
   embedding_model: text-embedding-3-small
   top_k: 5
 
 context:
-  image_directory: data/examples/images
+  image_directory: data/synthetic_examples/images
   metadata_fields:
     - project_name
     - organization

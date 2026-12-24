@@ -1,11 +1,14 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 
 from src.data_pipeline.document_input import load_documents, validate_document
 
-SAMPLE = Path(__file__).resolve().parents[1] / "data/examples/parsed/F001.json"
+SAMPLE = (
+    Path(__file__).resolve().parents[1] / "data/synthetic_examples/parsed/F001.json"
+)
 
 
 @pytest.fixture
@@ -54,6 +57,47 @@ def test_matching_filename_keeps_the_parsed_content(document, tmp_path):
     assert load_documents(path) == [document]
 
 
+def test_directory_loads_nested_json_in_path_order_and_ignores_other_files(
+    document, tmp_path
+):
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    second = deepcopy(document)
+    second["document_id"] = "F000"
+    (nested / "F000.json").write_text(json.dumps(second), encoding="utf-8")
+    (tmp_path / "F001.json").write_text(json.dumps(document), encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("JSON이 아닌 파일", encoding="utf-8")
+
+    assert load_documents(tmp_path) == [document, second]
+
+
+def test_empty_directory_is_rejected(tmp_path):
+    with pytest.raises(ValueError, match="JSON 파일이 없습니다"):
+        load_documents(tmp_path)
+
+
+def test_duplicate_document_ids_in_subdirectories_are_rejected(document, tmp_path):
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    for folder in (tmp_path, nested):
+        (folder / "F001.json").write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ValueError, match="중복된 document_id: F001"):
+        load_documents(tmp_path)
+
+
+def test_invalid_nested_file_is_identified_in_log(document, tmp_path, caplog):
+    (tmp_path / "F001.json").write_text(json.dumps(document), encoding="utf-8")
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    path = nested / "F002.json"
+    path.write_text("잘못된 JSON", encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        load_documents(tmp_path)
+    event = caplog.records[-1].event_payload
+    assert event["event"] == "document_load_failed"
+    assert event["input_path"] == path
+
+
 @pytest.mark.parametrize("filename", ["image-001.png", "시스템 구성도.jpg"])
 def test_image_content_accepts_filename_without_resolving_a_file(
     document, caplog, filename
@@ -84,7 +128,7 @@ def test_invalid_image_filename_is_logged_without_losing_other_blocks(
     image = next(block for block in document["blocks"] if block["type"] == "image")
     image["content"] = filename
     assert validate_document(document) is document
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "image_validation_failed"
     assert event["reason"] == "invalid_image_filename"
     assert event["block_id"] == image["block_id"]

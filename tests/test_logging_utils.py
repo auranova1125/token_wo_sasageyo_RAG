@@ -1,11 +1,48 @@
 import json
 import logging
+import re
 from io import StringIO
 
 import pandas as pd
 import pytest
 
-from src.common.logging_utils import configure_logging, log_event, read_logs
+from src.common.logging_utils import (
+    configure_logging,
+    format_run_summary,
+    log_event,
+    log_run,
+    read_logs,
+)
+
+
+@pytest.mark.parametrize(
+    ("summary", "expected"),
+    [
+        (
+            {
+                "elapsed_seconds": 2.5,
+                "total_tokens": 1234,
+                "token_usage_complete": True,
+            },
+            "소요 시간: 2.50초 | 사용 토큰: 1,234",
+        ),
+        (
+            {"total_tokens": 12, "token_usage_complete": False},
+            "소요 시간: 1.25초 | 사용 토큰: 12 (확인된 사용량만)",
+        ),
+        (
+            {"total_tokens": 0, "token_usage_complete": True},
+            "소요 시간: 1.25초 | 사용 토큰: 0",
+        ),
+        ({"total_tokens": None}, "소요 시간: 1.25초 | 사용 토큰: 확인 불가"),
+        (
+            {"elapsed_seconds": float("nan"), "total_tokens": float("nan")},
+            "소요 시간: 1.25초 | 사용 토큰: 확인 불가",
+        ),
+    ],
+)
+def test_run_summary_formats_recorded_time_tokens_and_missing_values(summary, expected):
+    assert format_run_summary(pd.Series(summary), elapsed_seconds=1.25) == expected
 
 
 @pytest.fixture
@@ -48,7 +85,7 @@ def test_common_event_extracts_identity_without_copying_content(caplog):
             context=context,
             reason="캡션 없음",
         )
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["document_id"] == "doc-a"
     assert event["block_id"] == "image-001"
     assert event["chunk_id"] == "chunk-a"
@@ -76,8 +113,13 @@ def test_configuration_appends_jsonl_without_duplicate_handlers(
     ]
     assert events[0]["document_id"] == "한글"
     assert events[0]["level"] == "INFO"
+    assert list(events[0])[:5] == ["run_id", "timestamp", "module", "event", "level"]
+    assert events[1]["level"] == "ERROR"
     assert events[1]["module"] == "src.data_pipeline.storage"
-    assert all(event["timestamp"].endswith("+00:00") for event in events)
+    assert all(
+        re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", event["timestamp"])
+        for event in events
+    )
     assert logging.getLogger().handlers == root_handlers
     assert "document_loaded" not in capsys.readouterr().err
 
@@ -186,3 +228,121 @@ def test_rag_configuration_success_and_failure_are_persisted(tmp_path, app_logge
     assert events["module"].eq("src.rag.config").all()
     assert events.iloc[1]["level"] == "ERROR"
     assert "TypeError" in events.iloc[1]["exception"]
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("API 실패"), KeyboardInterrupt()])
+def test_run_boundaries_filter_and_reset_after_failure(
+    tmp_path, app_loggers, capsys, failure
+):
+    path = tmp_path / "rag.jsonl"
+    path.write_text('{"event":"legacy"}\n', encoding="utf-8")
+    configure_logging(path, logger_name="src.rag")
+    with (
+        pytest.raises(type(failure)),
+        log_run("src.rag.pipeline", "rag_run", question="실패할 질문") as run_id,
+    ):
+        log_event("src.rag.retrieval", "retrieval_started")
+        raise failure
+    log_event("src.rag.pipeline", "outside")
+
+    run = read_logs(path, run_id=run_id)
+    assert re.fullmatch(r"[0-9a-f]{8}", run_id)
+    assert len(run) == 3
+    assert run["run_id"].eq(run_id).all()
+    assert run.iloc[-1]["elapsed_seconds"] >= 0
+    assert pd.isna(read_logs(path).iloc[-1]["run_id"])
+    assert read_logs(path).iloc[0]["event"] == "legacy"
+    terminal = capsys.readouterr().err
+    assert '"event"' not in terminal
+    assert "Traceback" not in terminal
+    if isinstance(failure, RuntimeError):
+        assert "RuntimeError: API 실패" in run.iloc[-1]["exception"]
+    else:
+        assert run.iloc[-1]["event"] == "rag_run_interrupted"
+
+
+@pytest.mark.parametrize(
+    ("usages", "expected"),
+    [
+        (
+            [],
+            {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "token_usage_complete": True,
+            },
+        ),
+        (
+            [
+                {"input_tokens": 12, "output_tokens": 0, "total_tokens": 12},
+                {
+                    "input_tokens": 100,
+                    "output_tokens": 30,
+                    "total_tokens": 130,
+                    "input_token_details": {"cache_read": 80},
+                    "output_token_details": {"reasoning": 20},
+                },
+            ],
+            {
+                "input_tokens": 112,
+                "output_tokens": 30,
+                "total_tokens": 142,
+                "token_usage_complete": True,
+            },
+        ),
+        (
+            [{"input_tokens": 12, "output_tokens": 0, "total_tokens": 12}, None],
+            {
+                "input_tokens": 12,
+                "output_tokens": 0,
+                "total_tokens": 12,
+                "token_usage_complete": False,
+            },
+        ),
+        (
+            [None],
+            {
+                "input_tokens": None,
+                "output_tokens": None,
+                "total_tokens": None,
+                "token_usage_complete": False,
+            },
+        ),
+    ],
+)
+def test_completed_run_persists_token_totals(tmp_path, app_loggers, usages, expected):
+    path = tmp_path / "rag.jsonl"
+    configure_logging(path, logger_name="src.rag")
+    with log_run("src.rag.pipeline", "rag_run") as run_id:
+        for usage in usages:
+            log_event("src.rag.generation", "token_usage", usage=usage)
+    completed = read_logs(path, run_id=run_id).iloc[-1]
+    assert completed["event"] == "rag_run_completed"
+    for field, value in expected.items():
+        if value is None:
+            assert pd.isna(completed[field])
+        else:
+            assert completed[field] == value
+
+
+def test_token_totals_restore_outer_scope_after_nested_failure(caplog):
+    usage = {"input_tokens": 5, "output_tokens": 0, "total_tokens": 5}
+    with caplog.at_level(logging.INFO, logger="src.rag"):
+        with log_run("src.rag.pipeline", "rag_run") as outer_id:
+            log_event("src.rag.retrieval", "token_usage", usage=usage)
+            with pytest.raises(RuntimeError), log_run("src.rag.pipeline", "rag_run"):
+                log_event("src.rag.generation", "token_usage", usage=None)
+                raise RuntimeError("중첩 실행 실패")
+            log_event("src.rag.generation", "token_usage", usage=usage)
+        log_event("src.rag.generation", "token_usage", usage=usage)
+        with log_run("src.rag.pipeline", "rag_run") as next_id:
+            pass
+    completed = {
+        record.run_id: record.event_payload
+        for record in caplog.records
+        if record.event_payload["event"] == "rag_run_completed"
+    }
+    assert completed[outer_id]["total_tokens"] == 10
+    assert completed[outer_id]["token_usage_complete"] is True
+    assert completed[next_id]["total_tokens"] == 0

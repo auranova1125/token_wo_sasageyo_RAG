@@ -1,5 +1,6 @@
 import json
 import logging
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -11,6 +12,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from openai import APIConnectionError
 
+from src.common.logging_utils import log_event
 from src.rag import generation, pipeline
 from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
 from src.rag.prompts import PROMPT_VERSION
@@ -90,10 +92,10 @@ def components(monkeypatch):
 
 
 def test_pipeline_keeps_question_sources_and_reuses_resources(
-    config, components, caplog
+    config, components, caplog, open_chain
 ):
     with caplog.at_level(logging.INFO, logger="src.rag.generation"):
-        chain = pipeline.build_rag_chain(config)
+        chain = open_chain(config)
         assert components.calls == []
         for question in ("제출 기한은?", "사업 예산은?"):
             result = pipeline.run_rag(question, chain)
@@ -103,7 +105,9 @@ def test_pipeline_keeps_question_sources_and_reuses_resources(
     assert components.calls == ["retrieve", "context", "model"] * 2
     components.open_collection.assert_called_once_with(config.retrieval)
     components.client_factory.assert_called_once_with(timeout=60.0, max_retries=2)
-    components.create_model.assert_called_once_with(config.generation)
+    components.create_model.assert_called_once_with(
+        config.generation, client=components.client
+    )
     for call in components.retrieve.call_args_list:
         assert call.kwargs["collection"] is components.open_collection.return_value
         assert call.kwargs["client"] is components.client
@@ -112,7 +116,7 @@ def test_pipeline_keeps_question_sources_and_reuses_resources(
         assert call.kwargs["project_root"] == config.project_root
     for call in components.respond.call_args_list:
         assert len(call.args[0]) == 2
-    events = [json.loads(record.getMessage()) for record in caplog.records]
+    events = [record.event_payload for record in caplog.records]
     assert events[0]["prompt_version"] == PROMPT_VERSION
     completed = [event for event in events if event["event"] == "generation_completed"]
     assert len(completed) == 2
@@ -122,21 +126,23 @@ def test_pipeline_keeps_question_sources_and_reuses_resources(
     assert "AA==" not in json.dumps(events)
 
 
-def test_no_sources_returns_guidance_without_model_call(config, components, caplog):
+def test_no_sources_returns_guidance_without_model_call(
+    config, components, caplog, open_chain
+):
     components.context.side_effect = None
     components.context.return_value = RagContext(
         content=[{"type": "text", "text": "자료 누락 안내(답변 근거 아님)"}], sources=[]
     )
-    chain = pipeline.build_rag_chain(config)
+    chain = open_chain(config)
     with caplog.at_level(logging.INFO, logger="src.rag.generation"):
         result = pipeline.run_rag("질문", chain)
     assert result == RagResult(answer=generation.NO_EVIDENCE_ANSWER, sources=[])
     components.respond.assert_not_called()
-    assert json.loads(caplog.records[-1].getMessage())["model_used"] is False
+    assert caplog.records[-1].event_payload["model_used"] is False
 
 
 def test_api_failure_is_logged_and_same_chain_handles_next_question(
-    config, components, caplog
+    config, components, caplog, open_chain
 ):
     components.respond.side_effect = [
         APIConnectionError(
@@ -144,11 +150,11 @@ def test_api_failure_is_logged_and_same_chain_handles_next_question(
         ),
         AIMessage(content="확인했습니다. [C1]"),
     ]
-    chain = pipeline.build_rag_chain(config)
+    chain = open_chain(config)
     with pytest.raises(APIConnectionError):
         pipeline.run_rag("첫 질문", chain)
-    error = json.loads(caplog.records[-1].getMessage())
-    assert error["event"] == "generation_failed"
+    error = caplog.records[-1].event_payload
+    assert error["event"] == "rag_run_failed"
     assert error["question"] == "첫 질문"
     assert "APIConnectionError" in error["reason"]
     assert pipeline.run_rag("다음 질문", chain).answer == "확인했습니다. [C1]"
@@ -156,17 +162,19 @@ def test_api_failure_is_logged_and_same_chain_handles_next_question(
 
 
 @pytest.mark.parametrize("answer", ["", " "])
-def test_empty_model_output_is_logged_as_failure(config, components, caplog, answer):
+def test_empty_model_output_is_logged_as_failure(
+    config, components, caplog, answer, open_chain
+):
     components.respond.side_effect = None
     components.respond.return_value = AIMessage(content=answer)
-    chain = pipeline.build_rag_chain(config)
+    chain = open_chain(config)
     with pytest.raises(ValueError, match="답변이 비어"):
         pipeline.run_rag("질문", chain)
-    assert json.loads(caplog.records[-1].getMessage())["event"] == "generation_failed"
+    assert caplog.records[-1].event_payload["event"] == "rag_run_failed"
 
 
-def test_search_failure_does_not_call_model(config, components):
-    chain = pipeline.build_rag_chain(config)
+def test_search_failure_does_not_call_model(config, components, open_chain):
+    chain = open_chain(config)
     components.retrieve.side_effect = RuntimeError("검색 실패")
     with pytest.raises(RuntimeError, match="검색 실패"):
         pipeline.run_rag("질문", chain)
@@ -174,22 +182,26 @@ def test_search_failure_does_not_call_model(config, components):
     components.respond.assert_not_called()
 
 
-def test_model_initialization_failure_closes_embedding_client(config, components):
+def test_model_initialization_failure_closes_embedding_client(
+    config, components, open_chain
+):
     components.create_model.side_effect = ValueError("모델 초기화 실패")
     with pytest.raises(ValueError, match="초기화 실패"):
-        pipeline.build_rag_chain(config)
+        open_chain(config)
     components.client.close.assert_called_once()
 
 
-def test_missing_collection_does_not_create_api_clients(config, components):
+def test_missing_collection_does_not_create_api_clients(config, components, open_chain):
     components.open_collection.side_effect = FileNotFoundError("DB 없음")
     with pytest.raises(FileNotFoundError):
-        pipeline.build_rag_chain(config)
+        open_chain(config)
     components.client_factory.assert_not_called()
     components.create_model.assert_not_called()
 
 
-def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch):
+def test_full_pipeline_with_real_chroma_and_context(
+    config, monkeypatch, open_chain, caplog
+):
     from src.data_pipeline.chunking import chunk_document
     from src.data_pipeline.config import StorageConfig
     from src.data_pipeline.schemas import DocumentMetadata
@@ -224,7 +236,8 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch):
 
     client = Mock()
     client.embeddings.create.return_value = SimpleNamespace(
-        data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])]
+        data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])],
+        usage=SimpleNamespace(prompt_tokens=12, total_tokens=12),
     )
     monkeypatch.setattr(pipeline, "OpenAI", Mock(return_value=client))
 
@@ -232,13 +245,22 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch):
         text = "\n".join(block["text"] for block in messages[1].content_blocks)
         assert "제출 방식은?" in text
         assert "전자조달시스템으로 제출합니다." in text
-        return AIMessage(content="전자조달시스템으로 제출합니다. [C2]")
+        return AIMessage(
+            content="전자조달시스템으로 제출합니다. [C2]",
+            response_metadata={"model_name": config.generation.model},
+            usage_metadata={
+                "input_tokens": 100,
+                "output_tokens": 30,
+                "total_tokens": 130,
+            },
+        )
 
     model = RunnableLambda(answer)
     model.model_name = config.generation.model
     monkeypatch.setattr(pipeline, "create_model", Mock(return_value=model))
-    chain = pipeline.build_rag_chain(config)
-    result = pipeline.run_rag("제출 방식은?", chain)
+    chain = open_chain(config)
+    with caplog.at_level(logging.INFO, logger="src.rag"):
+        result = pipeline.run_rag("제출 방식은?", chain)
     assert result.answer == "전자조달시스템으로 제출합니다. [C2]"
     assert [source["evidence_type"] for source in result.sources] == [
         "metadata",
@@ -247,3 +269,77 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch):
     assert result.sources[1]["document_id"] == "F000"
     assert result.sources[1]["block_id"] == "text-001"
     client.embeddings.create.assert_called_once()
+    usage_records = [
+        r for r in caplog.records if r.event_payload["event"] == "token_usage"
+    ]
+    assert {r.event_payload["api"] for r in usage_records} == {
+        "embeddings",
+        "responses",
+    }
+    assert sum(r.event_payload["usage"]["total_tokens"] for r in usage_records) == 142
+    assert len({r.run_id for r in usage_records}) == 1
+    assert usage_records[0].run_id is not None
+    completed = next(
+        r.event_payload
+        for r in caplog.records
+        if r.event_payload["event"] == "rag_run_completed"
+    )
+    assert completed["input_tokens"] == 112
+    assert completed["output_tokens"] == 30
+    assert completed["total_tokens"] == 142
+    assert completed["token_usage_complete"] is True
+
+
+def test_run_id_reaches_lcel_workers_and_question_answer_are_not_repeated(
+    config, components, caplog, open_chain
+):
+    retrieve = components.retrieve.side_effect
+
+    def logged_retrieve(question, **kwargs):
+        log_event("src.rag.retrieval", "retrieval_started")
+        return retrieve(question, **kwargs)
+
+    components.retrieve.side_effect = logged_retrieve
+    chain = open_chain(config)
+    with caplog.at_level(logging.INFO, logger="src.rag"):
+        for question in (
+            "검수중 요구사항 충족하지 않으면 어떤 절차를 거치나요?",
+            "예산은?",
+        ):
+            result = pipeline.run_rag(question, chain)
+            assert question in result.answer
+    records = [record for record in caplog.records if hasattr(record, "event_payload")]
+    run_ids = {record.run_id for record in records}
+    assert len(run_ids) == 2
+    assert None not in run_ids
+    for run_id in run_ids:
+        events = [r.event_payload for r in records if r.run_id == run_id]
+        assert events[0]["event"] == "rag_run_started"
+        assert events[-1]["event"] == "rag_run_completed"
+        assert sum("question" in event for event in events) == 1
+        assert sum("answer" in event for event in events) == 1
+        assert "retrieval_started" in [event["event"] for event in events]
+        assert events[-1]["elapsed_seconds"] >= 0
+
+
+@pytest.fixture
+def open_chain():
+    with ExitStack() as resources:
+        yield lambda config: resources.enter_context(pipeline.open_rag_chain(config))
+
+
+@pytest.mark.parametrize("failure", [None, RuntimeError("실패"), KeyboardInterrupt()])
+def test_open_chain_closes_owned_client_on_exit(config, components, failure):
+    def execute():
+        with pipeline.open_rag_chain(config) as chain:
+            components.client.close.assert_not_called()
+            if failure is not None:
+                raise failure
+            assert pipeline.run_rag("질문", chain).answer
+
+    if failure is None:
+        execute()
+    else:
+        with pytest.raises(type(failure)):
+            execute()
+    components.client.close.assert_called_once()

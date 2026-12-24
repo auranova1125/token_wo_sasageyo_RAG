@@ -13,7 +13,11 @@ from .storage import save_chunks
 
 
 def run_pipeline(config: PipelineConfig) -> PipelineResult:
-    """입력 → 청킹 → 임베딩 → 저장 → 결과 반환을 연결한다."""
+    """검증된 설정으로 입력 → 청킹 → 임베딩 → 저장을 한 번 실행한다.
+
+    PipelineResult에 실패 행을 포함한 chunks와 이번에 저장한 DB 경로를 반환한다.
+    임베딩의 행별 오류는 계속 처리하며, 단계를 중단하는 오류는 로그 후 전달한다.
+    """
     log_event(__name__, "pipeline_started", input_path=config.input_path)
     stage = "input"
     try:
@@ -66,7 +70,6 @@ def run_pipeline(config: PipelineConfig) -> PipelineResult:
         index_path=index_path,
     )
 
-    # 5. 확인할 청크와 이번 실행의 저장 경로 반환
     return PipelineResult(
         chunks=chunks,
         index_path=index_path,

@@ -1,7 +1,7 @@
 # 데이터 경로 규격
 
 원본 문서·파싱 JSON·추출 이미지·Chroma DB를 연결하기 위한 폴더와 파일명 규칙이다.
-모든 경로는 프로젝트 루트를 기준으로 한다. `data/`는 Git 추적에서 제외하며 이 규격 문서는 Git으로 관리한다.
+모든 경로는 프로젝트 루트를 기준으로 한다. 실제 데이터와 생성된 DB는 Git 추적에서 제외하며, `data/synthetic_examples/`의 합성 예시 원본과 이 규격 문서는 Git으로 관리한다.
 
 ## 폴더 구조
 
@@ -19,14 +19,17 @@ data/
 │   └── {document_id}/
 │       └── {image_filename}
 ├── vector_store/              # 실제 데이터의 Chroma DB 전체
-└── examples/                  # 합성 예시 전용 영역
+└── synthetic_examples/        # 합성 예시 원본은 Git으로 공유
     ├── questions.json         # 예시 질문 문자열 배열
+    ├── F000.html              # 긴 텍스트·다중 섹션 예시의 열람용 문서
+    ├── F001.html              # 블록 타입별 예시의 열람용 문서
     ├── parsed/
+    │   ├── F000.json
     │   └── F001.json
     ├── images/
     │   └── F001/
     │       └── system_architecture.png
-    └── vector_store/          # 합성 예시의 Chroma DB 전체
+    └── vector_store/          # 합성 예시의 Chroma DB 전체 (Git 제외)
 ```
 
 | 경로 | 저장 내용 |
@@ -36,9 +39,20 @@ data/
 | `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
 | `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
 | `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
-| `data/examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
+| `data/synthetic_examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
-파이프라인 로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`에 기록한다.
+로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`, `artifacts/logs/rag.jsonl`에 기록한다.
+두 파일은 Git 추적에서 제외한다. RAG의 CLI·노트북 실행은 같은 파일에 누적하며 질문별 `run_id`로 구분한다.
+로그 형식과 조회는 [공통 모듈 가이드](../src/common/MODULE_GUIDE.md)를 따른다.
+실행별 검색·컨텍스트·답변·오류를 추적하는 절차는 [로그 조회·분석 가이드](LOGGING_GUIDE.md)에 정리한다.
+
+## Git 추적 범위
+
+`data/` 아래에서는 `synthetic_examples/`의 합성 JSON·HTML·질문 목록·이미지만 공유한다. 실제 원본·문서 목록·파싱 결과·추출 이미지와 모든 벡터 DB는 공유 대상에서 제외한다.
+
+`.gitignore`는 `/data/*`로 하위 디렉터리를 제외하고 `!/data/synthetic_examples/`로 예시 폴더를 허용한다. `/data/synthetic_examples/vector_store/`는 다시 제외한다. 부모인 `data/` 자체를 제외하면 그 안의 예외를 적용할 수 없으므로 이 구조를 유지한다.
+
+Git 추적 예외는 파일을 추가할 수 있게 하는 설정이며 자동 스테이징·커밋을 뜻하지 않는다. 이미 제외 규칙과 별개로 추적 중인 파일이 있다면 규칙 변경만으로 추적이 해제되지는 않는다.
 
 ## 문서 ID와 파일명
 
@@ -68,7 +82,7 @@ document_id: F001
 | --- | --- |
 | 문서의 `source_path` | `data/raw/documents/{원본파일명}` |
 | 이미지 블록의 `content` | `image-001.png`처럼 디렉터리·드라이브가 없는 파일명 |
-| RAG의 `context.image_directory` | 실제 데이터는 `data/images`, 합성 예시는 `data/examples/images` |
+| RAG의 `context.image_directory` | 실제 데이터는 `data/images`, 합성 예시는 `data/synthetic_examples/images` |
 | 블록의 `position.image_path` | 선택 필드로 유지. 이미지 로딩과 `content` 일치 검증에 사용하지 않음 |
 
 이미지는 문서별 폴더에 저장하고, 서로 다른 이미지의 파일명은 그 폴더 안에서 고유하게 지정한다.
@@ -106,31 +120,35 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 
 ## 합성 예시와 실행 설정
 
-합성 예시에도 같은 ID·파일명 규칙을 사용하되 `data/examples/` 아래에 보관한다.
+합성 예시에도 같은 ID·파일명 규칙을 사용하되 `data/synthetic_examples/` 아래에 보관한다.
 예시 ID가 실제 문서 ID와 같아도 데이터와 DB를 서로 섞지 않는다.
-예시의 이미지 경로는 `data/examples/images/{document_id}/{image_filename}`이다.
+예시의 이미지 경로는 `data/synthetic_examples/images/{document_id}/{image_filename}`이다.
 이미지 블록의 `content`는 실제 데이터와 동일하게 파일명만 포함한다.
 `F001.json`은 표지·목차·본문·일반 표·일정표(`schedule`)·흐름도(`diagram`)·이미지 중 각 종류를 한 블록씩 포함한다.
 일정표는 `■` 표시와 기간 설명을, 흐름도는 `flowchart TD` 콘텐츠를 사용하며 원시 셀 서식 없이 전달한다.
 
-`data/examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
+`F000.json`은 가상도서관 사업의 합성 문서다. 제출 안내·데이터 이관 및 품질 검증·시범 운영 및 교육을 각각 별도의 텍스트 블록과 `position.section`으로 전달한다. 각 텍스트 블록은 기본 `chunk_size=1500`보다 길어 재귀 분할과 섹션 정보 보존을 확인할 수 있다. 표지·목차·일반 표·일정표·검수 흐름도도 포함하며 실제 이미지 블록은 없다.
+
+F000은 F001과 기관·예산·제출 기한·제출 방식·검수 조건이 다르므로 여러 문서가 함께 검색될 때 근거를 구분하는지 확인하는 데 사용할 수 있다. 각 HTML은 같은 ID의 JSON을 읽기 쉽게 재구성한 열람용 문서다. HTML은 파이프라인 입력으로 사용하지 않는다.
+
+`data/synthetic_examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
 `notebooks/rag.ipynb`에서 파일을 읽고 0부터 시작하는 `question_index`로 질문을 선택한다.
-이 파일도 Git 추적에서 제외하므로 합성 예시를 공유할 때 함께 전달한다.
+이 파일은 합성 예시 JSON·HTML과 함께 Git으로 공유한다.
 
 `configs/data_pipeline.yaml`의 합성 예시 설정은 다음과 같다.
 
 ```yaml
-input_path: data/examples/parsed/F001.json
+input_path: data/synthetic_examples/parsed
 
 storage:
-  persist_directory: data/examples/vector_store
+  persist_directory: data/synthetic_examples/vector_store
   collection_name: rfp_chunks
 ```
 
 실제 데이터로 실행할 때는 다음과 같이 입력과 DB 경로를 함께 지정한다.
 
 ```yaml
-input_path: data/parsed/F001.json
+input_path: data/parsed
 
 storage:
   persist_directory: data/vector_store
@@ -138,8 +156,9 @@ storage:
 ```
 
 위 설정은 경로 항목의 발췌다. 청킹·임베딩 설정은 설정 파일의 값을 사용한다.
-`configs/rag.yaml`의 `context.image_directory`도 예시 실행에서는 `data/examples/images`, 실제 실행에서는 `data/images`로 지정한다.
-파이프라인은 JSON 한 파일을 입력으로 처리한다. `parsed/` 디렉터리 전체를 자동 순회하지 않는다.
+`configs/rag.yaml`의 `context.image_directory`도 예시 실행에서는 `data/synthetic_examples/images`, 실제 실행에서는 `data/images`로 지정한다.
+디렉터리를 지정하면 하위 `.json` 파일을 재귀 탐색해 파일 경로순으로 처리한다. 각 JSON의 파일명은 하위 폴더에서도 `{document_id}.json`이어야 하며, 전체 입력에서 문서 ID가 고유해야 한다. 모든 문서를 검증한 뒤 임베딩하므로 잘못된 파일이나 ID 중복은 API 호출 전에 입력 오류로 알린다.
+기본 예시 디렉터리를 실행하면 F000과 F001을 함께 처리한다. 특정 문서만 재처리하려면 `data/synthetic_examples/parsed/F000.json`처럼 파일 경로를 지정한다. 입력 문서의 청크만 교체하고 나머지 문서의 저장본은 유지한다. JSON·HTML 파일을 만드는 것만으로 DB가 갱신되지는 않는다.
 노트북도 같은 설정을 사용하며 실행 셀을 실행하면 실제 임베딩 API를 호출하고 지정한 DB를 갱신한다.
 
 합성 예시의 원본·이미지 경로는 규격 확인용 참조일 수 있다. 현재 입력 검증은 참조 파일의 존재 여부를 검사하지 않는다.

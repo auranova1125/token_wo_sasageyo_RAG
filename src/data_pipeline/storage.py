@@ -1,6 +1,8 @@
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import chromadb
 import pandas as pd
@@ -11,7 +13,23 @@ from chromadb.errors import ChromaError
 from src.common.logging_utils import log_event
 
 from .config import StorageConfig
-from .schemas import DocumentMetadata
+from .schemas import DocumentMetadata, StoredChunk
+
+_STORED_COLUMNS = [*StoredChunk.__annotations__, *DocumentMetadata.__annotations__]
+
+
+def decode_chunk_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """Chroma의 중첩 JSON 세 필드를 딕셔너리로 복원한 복사본을 반환한다.
+
+    필드 누락·잘못된 JSON·객체가 아닌 값은 예외로 알린다. 조회·검색 호출자가 실패 정책을 정한다.
+    """
+    chunk = dict(metadata)
+    for field in ("metadata", "position", "attributes"):
+        value = json.loads(chunk[field])
+        if not isinstance(value, dict):
+            raise TypeError(f"저장된 {field}는 JSON 객체여야 합니다.")
+        chunk[field] = value
+    return chunk
 
 
 def select_storage_chunks(chunks: pd.DataFrame) -> pd.DataFrame:
@@ -215,15 +233,28 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
             distance_metric=distance_metric,
         )
 
-    return config.persist_directory if saved else None
+    if saved:
+        return config.persist_directory
+    return None
 
 
 def read_chunks(
-    config: StorageConfig, *, document_ids: list[str], limit: int = 20
+    config: StorageConfig,
+    *,
+    document_ids: list[str] | None = None,
+    chunk_ids: list[str] | None = None,
+    limit: int = 20,
 ) -> pd.DataFrame:
-    """저장된 청크 본문과 메타데이터를 확인한다. 벡터와 임베딩 API는 사용하지 않는다."""
-    if not document_ids:
-        return pd.DataFrame()
+    """문서 ID 또는 청크 ID로 StoredChunk 행과 필터 컬럼을 최대 limit개 조회한다.
+
+    조건은 하나 이상 필요하며 둘 다 지정하면 교집합을 조회한다. 빈 ID 목록은 빈 결과다.
+    metadata·position·attributes는 dict이며 빈 결과도 같은 컬럼을 갖는다.
+    DB 누락·저장 형식 오류는 호출자에게 전달한다. 벡터와 임베딩 API는 사용하지 않는다.
+    """
+    if document_ids is None and chunk_ids is None:
+        raise ValueError("document_ids 또는 chunk_ids 조회 조건이 필요합니다.")
+    if document_ids == [] or chunk_ids == []:
+        return pd.DataFrame(columns=_STORED_COLUMNS)
     if not (config.persist_directory / "chroma.sqlite3").is_file():
         raise FileNotFoundError(
             f"Chroma DB를 찾을 수 없습니다: {config.persist_directory}"
@@ -233,12 +264,20 @@ def read_chunks(
         settings=Settings(anonymized_telemetry=False),
     )
     collection = client.get_collection(config.collection_name, embedding_function=None)
+    where = None
+    if document_ids is not None:
+        where = {"document_id": {"$in": document_ids}}
     stored = collection.get(
-        where={"document_id": {"$in": document_ids}},
+        ids=chunk_ids,
+        where=where,
         include=["documents", "metadatas"],
         limit=limit,
     )
-    chunks = pd.DataFrame(stored["metadatas"])
-    chunks.insert(0, "chunk_id", stored["ids"])
-    chunks["embedding_text"] = stored["documents"]
-    return chunks
+    chunks = []
+    for chunk_id, metadata, text in zip(
+        stored["ids"], stored["metadatas"], stored["documents"], strict=True
+    ):
+        chunk = decode_chunk_metadata(metadata)
+        chunk.update(chunk_id=chunk_id, embedding_text=text)
+        chunks.append(chunk)
+    return pd.DataFrame(chunks, columns=_STORED_COLUMNS)
