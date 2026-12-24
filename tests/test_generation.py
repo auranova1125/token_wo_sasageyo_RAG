@@ -64,7 +64,7 @@ def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, c
         max_retries=2,
     )
     constructor.return_value.invoke.assert_not_called()
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "generation_ready"
     assert event["prompt_version"] == PROMPT_VERSION
 
@@ -76,8 +76,7 @@ def test_initialization_failure_is_logged(monkeypatch, caplog):
     with pytest.raises(ValueError, match="설정 오류"):
         generation.create_model(CONFIG)
     assert (
-        json.loads(caplog.records[-1].getMessage())["event"]
-        == "generation_initialization_failed"
+        caplog.records[-1].event_payload["event"] == "generation_initialization_failed"
     )
 
 
@@ -98,7 +97,7 @@ def test_generate_answer_owns_evidence_branch_and_logs(context, caplog, has_sour
     else:
         assert answer == generation.NO_EVIDENCE_ANSWER
         respond.assert_not_called()
-    events = [json.loads(record.getMessage()) for record in caplog.records]
+    events = [record.event_payload for record in caplog.records]
     assert [event["event"] for event in events] == [
         "generation_started",
         "generation_completed",

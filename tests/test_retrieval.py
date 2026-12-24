@@ -1,4 +1,3 @@
-import json
 import logging
 from dataclasses import replace
 from types import SimpleNamespace
@@ -169,7 +168,7 @@ def test_open_collection_checks_metric_and_logs_search_policy(
 ):
     with caplog.at_level(logging.INFO, logger="src.rag.retrieval"):
         opened = retrieval.open_collection(config)
-    ready = json.loads(caplog.records[-1].getMessage())
+    ready = caplog.records[-1].event_payload
     assert ready["distance_metric"] == opened.configuration["hnsw"]["space"] == "cosine"
     assert ready["search_method"] == "dense"
     with pytest.raises(ValueError, match="거리 기준"):
@@ -220,7 +219,7 @@ def test_invalid_question_is_logged_without_api_request(
         retrieval.retrieve_chunks(
             question, config=config, collection=collection, client=client
         )
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "retrieval_failed"
     assert event["stage"] == "question"
     client.embeddings.create.assert_not_called()
@@ -240,7 +239,7 @@ def test_query_vector_dimension_mismatch_is_logged_before_search(
             "제출 방법은?", config=config, collection=collection, client=client
         )
     query.assert_not_called()
-    assert json.loads(caplog.records[-1].getMessage())["stage"] == "embedding"
+    assert caplog.records[-1].event_payload["stage"] == "embedding"
 
 
 def test_api_failure_does_not_prevent_next_question(config, collection, client, caplog):
@@ -253,7 +252,7 @@ def test_api_failure_does_not_prevent_next_question(config, collection, client, 
         retrieval.retrieve_chunks(
             "첫 질문", config=config, collection=collection, client=client
         )
-    assert json.loads(caplog.records[-1].getMessage())["stage"] == "embedding"
+    assert caplog.records[-1].event_payload["stage"] == "embedding"
     assert not retrieval.retrieve_chunks(
         "다음 질문", config=config, collection=collection, client=client
     ).empty
@@ -270,7 +269,7 @@ def test_database_query_failure_is_logged_and_propagated(
         retrieval.retrieve_chunks(
             "제출 방법은?", config=config, collection=collection, client=client
         )
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "retrieval_failed"
     assert event["stage"] == "search"
 
@@ -286,7 +285,7 @@ def test_corrupt_row_is_logged_and_skipped_without_renumbering_other_hits(
     )
     assert chunks["rank"].tolist() == [2, 3, 4, 5]
     assert "chunk-0" not in chunks["chunk_id"].tolist()
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "retrieval_chunk_skipped"
     assert event["chunk_id"] == "chunk-0"
     assert event["rank"] == 1

@@ -45,7 +45,7 @@ def test_failed_row_defers_whole_document_and_logs_only(caplog):
     result = select_storage_chunks(chunks)
     pd.testing.assert_frame_equal(result, chunks.loc[[20]])
     pd.testing.assert_frame_equal(chunks, before)
-    error = json.loads(caplog.records[-1].getMessage())
+    error = caplog.records[-1].event_payload
     assert error["event"] == "storage_document_deferred"
     assert error["document_id"] == "doc-a"
     assert error["chunk_ids"] == ["a-1"]

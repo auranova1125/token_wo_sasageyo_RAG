@@ -5,7 +5,7 @@ from io import StringIO
 import pandas as pd
 import pytest
 
-from src.common.logging_utils import configure_logging, log_event, read_logs
+from src.common.logging_utils import configure_logging, log_event, log_run, read_logs
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def test_common_event_extracts_identity_without_copying_content(caplog):
             context=context,
             reason="캡션 없음",
         )
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["document_id"] == "doc-a"
     assert event["block_id"] == "image-001"
     assert event["chunk_id"] == "chunk-a"
@@ -186,3 +186,33 @@ def test_rag_configuration_success_and_failure_are_persisted(tmp_path, app_logge
     assert events["module"].eq("src.rag.config").all()
     assert events.iloc[1]["level"] == "ERROR"
     assert "TypeError" in events.iloc[1]["exception"]
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("API 실패"), KeyboardInterrupt()])
+def test_run_boundaries_filter_and_reset_after_failure(
+    tmp_path, app_loggers, capsys, failure
+):
+    path = tmp_path / "rag.jsonl"
+    path.write_text('{"event":"legacy"}\n', encoding="utf-8")
+    configure_logging(path, logger_name="src.rag")
+    with (
+        pytest.raises(type(failure)),
+        log_run("src.rag.pipeline", "rag_run", question="실패할 질문") as run_id,
+    ):
+        log_event("src.rag.retrieval", "retrieval_started")
+        raise failure
+    log_event("src.rag.pipeline", "outside")
+
+    run = read_logs(path, run_id=run_id)
+    assert len(run) == 3
+    assert run["run_id"].eq(run_id).all()
+    assert run.iloc[-1]["elapsed_seconds"] >= 0
+    assert pd.isna(read_logs(path).iloc[-1]["run_id"])
+    assert read_logs(path).iloc[0]["event"] == "legacy"
+    terminal = capsys.readouterr().err
+    assert '"event"' not in terminal
+    assert "Traceback" not in terminal
+    if isinstance(failure, RuntimeError):
+        assert "RuntimeError: API 실패" in run.iloc[-1]["exception"]
+    else:
+        assert run.iloc[-1]["event"] == "rag_run_interrupted"

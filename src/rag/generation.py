@@ -74,7 +74,6 @@ def generate_answer(question: str, context: RagContext, *, model: ChatOpenAI) ->
     log_event(
         __name__,
         "generation_started",
-        question=question,
         model=model.model_name,
         prompt_version=PROMPT_VERSION,
     )
@@ -94,19 +93,15 @@ def generate_answer(question: str, context: RagContext, *, model: ChatOpenAI) ->
             __name__,
             "generation_failed",
             level=logging.ERROR,
-            question=question,
             model=model.model_name,
             reason=f"{type(error).__name__}: {error}",
-            exc_info=True,
         )
         raise
 
     log_event(
         __name__,
         "generation_completed",
-        question=question,
         model=model.model_name,
         model_used=bool(context.sources),
-        answer=answer,
     )
     return answer

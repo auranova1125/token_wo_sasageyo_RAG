@@ -84,7 +84,7 @@ def test_invalid_image_filename_is_logged_without_losing_other_blocks(
     image = next(block for block in document["blocks"] if block["type"] == "image")
     image["content"] = filename
     assert validate_document(document) is document
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "image_validation_failed"
     assert event["reason"] == "invalid_image_filename"
     assert event["block_id"] == image["block_id"]

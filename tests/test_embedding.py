@@ -110,7 +110,7 @@ def test_failed_batch_keeps_rows_and_allows_next_document(chunks, api, caplog):
     assert result["chunk_id"].tolist() == chunks["chunk_id"].tolist()
     assert result["embedding"].isna().tolist() == [True, True, False]
     assert result["embedding_text"].notna().all()
-    errors = [json.loads(record.getMessage()) for record in caplog.records]
+    errors = [record.event_payload for record in caplog.records]
     assert {error["chunk_id"] for error in errors} == {"a-text", "a-image"}
     assert select_storage_chunks(result)["document_id"].tolist() == ["doc-b"]
 
@@ -149,8 +149,7 @@ def test_invalid_image_filename_does_not_get_embedded(chunks, api, caplog, filen
     assert result.loc[1, "embedding"] is None
     assert result.loc[[0, 2], "embedding"].notna().all()
     assert any(
-        json.loads(record.getMessage()).get("chunk_id") == "a-image"
-        for record in caplog.records
+        record.event_payload.get("chunk_id") == "a-image" for record in caplog.records
     )
     assert select_storage_chunks(result)["document_id"].tolist() == ["doc-b"]
 

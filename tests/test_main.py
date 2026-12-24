@@ -83,7 +83,7 @@ def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
         assert expected in output
 
 
-def test_failed_question_is_logged_and_next_question_runs(entrypoint, capsys):
+def test_failed_question_is_reported_without_duplicate_log(entrypoint, capsys):
     entrypoint.input.side_effect = ["실패할 질문", "다음 질문", "종료"]
     entrypoint.run_rag.side_effect = [
         RuntimeError("API 요청 실패"),
@@ -93,13 +93,12 @@ def test_failed_question_is_logged_and_next_question_runs(entrypoint, capsys):
     cli.main()
 
     assert entrypoint.run_rag.call_count == 2
-    event = entrypoint.log_event.call_args
-    assert event.args == ("src.rag.cli", "question_failed")
-    assert event.kwargs["question"] == "실패할 질문"
-    assert event.kwargs["exc_info"] is True
+    entrypoint.log_event.assert_not_called()
     output = capsys.readouterr().out
     assert "질문 처리에 실패했습니다: API 요청 실패" in output
     assert "다음 질문의 답변" in output
+    assert output.count("소요 시간:") == 2
+    assert output.index("다음 질문의 답변") < output.rindex("─" * 60)
 
 
 @pytest.mark.parametrize("stage", ["load_config", "build_rag_chain"])

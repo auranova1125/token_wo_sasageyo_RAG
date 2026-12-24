@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
+from time import perf_counter
 from typing import Any
+from uuid import uuid4
 
 import pandas as pd
 
@@ -16,25 +20,31 @@ _IDENTITY_FIELDS = (
     "sequence_in_block",
     "type",
 )
+_RUN_ID: ContextVar[str | None] = ContextVar("run_id", default=None)
 
 
 class _JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        message = record.getMessage()
-        try:
-            payload = json.loads(message)
-        except json.JSONDecodeError:
-            payload = None
-        if not isinstance(payload, dict):
-            payload = {"event": "message", "message": message}
-        payload.update(
-            timestamp=datetime.fromtimestamp(record.created, UTC).isoformat(),
-            level=record.levelname,
-            module=record.name,
-        )
+        details = getattr(record, "event_payload", None)
+        if details is None:
+            details = {"event": "message", "message": record.getMessage()}
+        payload = {
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "run_id": getattr(record, "run_id", _RUN_ID.get()),
+            "level": record.levelname,
+            "module": record.name,
+            **details,
+        }
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+class _ConsoleFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload = getattr(record, "event_payload", {})
+        reason = payload.get("reason", record.getMessage())
+        return f"[{record.levelname}] {payload.get('event', 'message')}: {reason}"
 
 
 def configure_logging(log_path: str | Path, *, logger_name: str) -> None:
@@ -44,10 +54,11 @@ def configure_logging(log_path: str | Path, *, logger_name: str) -> None:
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger(logger_name)
-    formatter = _JsonFormatter()
     file_handler = logging.FileHandler(log_path, encoding="utf-8")
+    file_handler.setFormatter(_JsonFormatter())
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.WARNING)
+    console_handler.setFormatter(_ConsoleFormatter())
 
     # 재실행해도 우리가 추가한 핸들러만 교체하며 루트 로거는 변경하지 않는다.
     for handler in logger.handlers[:]:
@@ -55,7 +66,6 @@ def configure_logging(log_path: str | Path, *, logger_name: str) -> None:
             logger.removeHandler(handler)
             handler.close()
     for handler in (file_handler, console_handler):
-        handler.setFormatter(formatter)
         handler._rfp_rag_handler = True
         logger.addHandler(handler)
     logger.setLevel(logging.INFO)
@@ -80,16 +90,63 @@ def log_event(
     payload.update(details)
     logging.getLogger(module_name).log(
         level,
-        json.dumps(payload, ensure_ascii=False, default=str),
+        event,
         exc_info=exc_info,
+        extra={"event_payload": payload, "run_id": _RUN_ID.get()},
     )
 
 
-def read_logs(log_path: str | Path, *, offset: int = 0) -> pd.DataFrame:
-    """지정한 바이트 위치부터 JSONL 로그를 읽어 이벤트별 DataFrame으로 반환한다."""
+@contextmanager
+def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str]:
+    """실행 ID와 시작·종료·소요 시간을 기록한다. 실패·중단은 기록 후 다시 전달한다.
+
+    같은 실행의 하위 함수와 LCEL 작업 스레드는 ID를 공유한다. 종료 시 이전 문맥을 복원한다.
+    """
+    run_id = uuid4().hex
+    token = _RUN_ID.set(run_id)
+    started = perf_counter()
+    try:
+        log_event(module_name, f"{event_prefix}_started", **details)
+        yield run_id
+    except KeyboardInterrupt:
+        log_event(
+            module_name,
+            f"{event_prefix}_interrupted",
+            level=logging.WARNING,
+            elapsed_seconds=round(perf_counter() - started, 3),
+        )
+        raise
+    except Exception as error:
+        log_event(
+            module_name,
+            f"{event_prefix}_failed",
+            level=logging.ERROR,
+            **details,
+            reason=f"{type(error).__name__}: {error}",
+            elapsed_seconds=round(perf_counter() - started, 3),
+            exc_info=True,
+        )
+        raise
+    else:
+        log_event(
+            module_name,
+            f"{event_prefix}_completed",
+            elapsed_seconds=round(perf_counter() - started, 3),
+        )
+    finally:
+        _RUN_ID.reset(token)
+
+
+def read_logs(
+    log_path: str | Path, *, offset: int = 0, run_id: str | None = None
+) -> pd.DataFrame:
+    """바이트 위치 이후의 JSONL을 읽고 선택한 실행 ID로 필터링한다. 이전 로그도 읽는다."""
     log_path = Path(log_path)
     if not log_path.is_file():
         return pd.DataFrame()
     with log_path.open(encoding="utf-8") as file:
         file.seek(offset)
-        return pd.DataFrame(json.loads(line) for line in file if line.strip())
+        events = [json.loads(line) for line in file if line.strip()]
+    if run_id is not None:
+        events = [event for event in events if event.get("run_id") == run_id]
+    return pd.DataFrame(events)

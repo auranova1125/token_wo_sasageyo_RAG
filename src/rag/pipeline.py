@@ -5,6 +5,8 @@ from langchain_core.runnables import (
 )
 from openai import OpenAI
 
+from src.common.logging_utils import log_event, log_run
+
 from .config import RagConfig
 from .context import build_context
 from .generation import create_model, generate_answer
@@ -52,4 +54,7 @@ def build_rag_chain(config: RagConfig) -> Runnable[RagState, RagResult]:
 
 def run_rag(question: str, chain: Runnable[RagState, RagResult]) -> RagResult:
     """준비한 체인에 독립적인 질문 한 건을 전달한다. 예외는 호출자에게 전달한다."""
-    return chain.invoke({"question": question})
+    with log_run(__name__, "rag_run", question=question):
+        result = chain.invoke({"question": question})
+        log_event(__name__, "rag_answer", answer=result.answer, sources=result.sources)
+        return result

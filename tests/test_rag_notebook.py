@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from IPython.display import Markdown
 
-from src.common.logging_utils import configure_logging, log_event, read_logs
+from src.common.logging_utils import configure_logging, log_event, log_run, read_logs
 from src.rag.schemas import RagResult
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -183,7 +183,7 @@ def test_chat_continues_after_failure_and_keeps_only_last_question_logs(
         assert namespace["result"].answer == "마지막 질문의 답변"
     else:
         assert namespace["result"] is None
-        assert "question_failed" in namespace["run_logs"]["event"].tolist()
+        assert "generation_started" in namespace["run_logs"]["event"].tolist()
     answers = [
         item.args[0].data
         for item in namespace["display"].call_args_list
@@ -218,3 +218,34 @@ def test_chat_can_interrupt_processing(chat_environment, monkeypatch, capsys):
     assert namespace["result"] is None
     assert namespace["run_logs"].empty
     assert "종료합니다." in capsys.readouterr().out
+
+
+def test_notebook_selects_saved_cli_run_without_api_calls(tmp_path, rag_logger):
+    path = tmp_path / "rag.jsonl"
+    configure_logging(path, logger_name="src.rag")
+    with log_run("src.rag.pipeline", "rag_run", question="CLI 질문") as run_id:
+        log_event("src.rag.retrieval", "retrieval_hit", rank=1, distance=0.1)
+        log_event("src.rag.pipeline", "rag_answer", answer="저장된 답변", sources=[])
+    with log_run("src.rag.pipeline", "rag_run", question="다음 질문"):
+        log_event("src.rag.pipeline", "rag_answer", answer="다른 답변", sources=[])
+
+    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    cell = next(
+        c for c in notebook["cells"] if "run-history" in c["metadata"].get("tags", [])
+    )
+    code = "".join(cell["source"]).replace(
+        "selected_run_id = None", f"selected_run_id = {run_id!r}"
+    )
+    namespace = {
+        "pd": pd,
+        "read_logs": read_logs,
+        "log_path": path,
+        "display": Mock(),
+        "RagResult": RagResult,
+        "run_rag": Mock(side_effect=AssertionError("조회 중 API 호출")),
+    }
+    exec(compile(code, "rag.ipynb:run-history", "exec"), namespace)  # noqa: S102
+    assert namespace["question"] == "CLI 질문"
+    assert namespace["result"].answer == "저장된 답변"
+    assert namespace["run_logs"]["run_id"].eq(run_id).all()
+    namespace["run_rag"].assert_not_called()

@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from time import perf_counter
 
 from dotenv import load_dotenv
 from prompt_toolkit import PromptSession
@@ -82,24 +83,21 @@ def main() -> None:
         if not question:
             continue
 
+        print(f"\n입력한 질문: {question}")
+        started = perf_counter()
         try:
             result = run_rag(question, chain)
+            print_result(result)
         except KeyboardInterrupt:
             print("\n종료합니다.")
             break
         except Exception as error:  # noqa: BLE001 - 질문 실패를 기록하고 다음 질문을 받는다.
-            log_event(
-                "src.rag.cli",
-                "question_failed",
-                level=logging.ERROR,
-                question=question,
-                reason=f"{type(error).__name__}: {error}",
-                exc_info=True,
-            )
             print(f"질문 처리에 실패했습니다: {error}")
             print(f"로그를 확인하고 다음 질문을 입력해주세요: {LOG_PATH}")
             continue
-        print_result(result)
+        finally:
+            print(f"\n소요 시간: {perf_counter() - started:.2f}초")
+            print("─" * 60)
 
 
 if __name__ == "__main__":

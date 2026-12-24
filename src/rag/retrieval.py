@@ -70,7 +70,7 @@ def open_collection(config: RetrievalConfig) -> Collection:
     return collection
 
 
-def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
+def _parse_query_result(result: QueryResult) -> pd.DataFrame:
     """검색 응답의 열별 목록과 JSON 문자열을 청크 DataFrame으로 변환한다."""
     chunks: list[RetrievedChunk] = []
     for rank, (chunk_id, metadata, text, distance) in enumerate(
@@ -101,7 +101,6 @@ def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
                 __name__,
                 "retrieval_chunk_skipped",
                 level=logging.ERROR,
-                question=question,
                 chunk_id=chunk_id,
                 rank=rank,
                 reason=reason,
@@ -112,7 +111,6 @@ def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
             __name__,
             "retrieval_hit",
             context=chunk,
-            question=question,
             rank=rank,
             distance=distance,
         )
@@ -132,7 +130,6 @@ def retrieve_chunks(
     log_event(
         __name__,
         "retrieval_started",
-        question=question,
         top_k=config.top_k,
         search_method="dense",
         distance_metric=config.distance_metric,
@@ -170,23 +167,20 @@ def retrieve_chunks(
                 include=["documents", "metadatas", "distances"],
             )
             stage = "parse_result"
-            chunks = _parse_query_result(result, question=question)
+            chunks = _parse_query_result(result)
     except Exception as error:
         log_event(
             __name__,
             "retrieval_failed",
             level=logging.ERROR,
-            question=question,
             stage=stage,
             reason=f"{type(error).__name__}: {error}",
-            exc_info=True,
         )
         raise
 
     log_event(
         __name__,
         "retrieval_completed",
-        question=question,
         result_count=len(chunks),
     )
     return chunks

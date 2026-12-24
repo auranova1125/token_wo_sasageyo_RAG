@@ -230,9 +230,9 @@ def test_bad_image_is_logged_and_other_evidence_survives(
     assert "이 이미지의 내용은 확인하지 못했습니다" in text
     assert "사용자가 업무 서버에 접속하는 그림" not in text
     event = next(
-        json.loads(r.getMessage())
+        r.event_payload
         for r in caplog.records
-        if json.loads(r.getMessage())["event"] == "context_image_failed"
+        if r.event_payload["event"] == "context_image_failed"
     )
     assert event["document_id"] == "F002"
     assert event["block_id"] == "block-4"
@@ -244,10 +244,7 @@ def test_missing_caption_keeps_valid_original_image(chunks, tmp_path, caplog):
     context = build_context(chunks.iloc[[-1]], CONFIG, project_root=tmp_path)
     assert context.content[-1]["type"] == "image"
     assert context.sources[-1]["evidence_type"] == "image"
-    assert (
-        json.loads(caplog.records[-1].getMessage())["event"]
-        == "context_image_caption_missing"
-    )
+    assert caplog.records[-1].event_payload["event"] == "context_image_caption_missing"
 
 
 def test_no_usable_evidence_returns_no_sources(chunks, tmp_path, image_path):
@@ -268,7 +265,7 @@ def test_context_logs_actual_text_and_image_reference_without_base64(
 ):
     with caplog.at_level(logging.INFO, logger="src.rag.context"):
         context = build_context(chunks, CONFIG, project_root=tmp_path)
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     image = next(block for block in context.content if block["type"] == "image")
     assert event["event"] == "context_built"
     assert event["source_count"] == 7
@@ -295,9 +292,7 @@ def test_empty_body_is_skipped_without_removing_document_metadata(
     chunks.at[0, "content"] = "  "
     context = build_context(chunks.iloc[[0]], CONFIG, project_root=tmp_path)
     assert [s["evidence_type"] for s in context.sources] == ["metadata"]
-    assert (
-        json.loads(caplog.records[-1].getMessage())["event"] == "context_chunk_skipped"
-    )
+    assert caplog.records[-1].event_payload["event"] == "context_chunk_skipped"
 
 
 def test_image_root_comes_from_config_and_position_path_is_not_used(

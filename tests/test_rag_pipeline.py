@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from openai import APIConnectionError
 
+from src.common.logging_utils import log_event
 from src.rag import generation, pipeline
 from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
 from src.rag.prompts import PROMPT_VERSION
@@ -112,7 +113,7 @@ def test_pipeline_keeps_question_sources_and_reuses_resources(
         assert call.kwargs["project_root"] == config.project_root
     for call in components.respond.call_args_list:
         assert len(call.args[0]) == 2
-    events = [json.loads(record.getMessage()) for record in caplog.records]
+    events = [record.event_payload for record in caplog.records]
     assert events[0]["prompt_version"] == PROMPT_VERSION
     completed = [event for event in events if event["event"] == "generation_completed"]
     assert len(completed) == 2
@@ -132,7 +133,7 @@ def test_no_sources_returns_guidance_without_model_call(config, components, capl
         result = pipeline.run_rag("질문", chain)
     assert result == RagResult(answer=generation.NO_EVIDENCE_ANSWER, sources=[])
     components.respond.assert_not_called()
-    assert json.loads(caplog.records[-1].getMessage())["model_used"] is False
+    assert caplog.records[-1].event_payload["model_used"] is False
 
 
 def test_api_failure_is_logged_and_same_chain_handles_next_question(
@@ -147,8 +148,8 @@ def test_api_failure_is_logged_and_same_chain_handles_next_question(
     chain = pipeline.build_rag_chain(config)
     with pytest.raises(APIConnectionError):
         pipeline.run_rag("첫 질문", chain)
-    error = json.loads(caplog.records[-1].getMessage())
-    assert error["event"] == "generation_failed"
+    error = caplog.records[-1].event_payload
+    assert error["event"] == "rag_run_failed"
     assert error["question"] == "첫 질문"
     assert "APIConnectionError" in error["reason"]
     assert pipeline.run_rag("다음 질문", chain).answer == "확인했습니다. [C1]"
@@ -162,7 +163,7 @@ def test_empty_model_output_is_logged_as_failure(config, components, caplog, ans
     chain = pipeline.build_rag_chain(config)
     with pytest.raises(ValueError, match="답변이 비어"):
         pipeline.run_rag("질문", chain)
-    assert json.loads(caplog.records[-1].getMessage())["event"] == "generation_failed"
+    assert caplog.records[-1].event_payload["event"] == "rag_run_failed"
 
 
 def test_search_failure_does_not_call_model(config, components):
@@ -247,3 +248,35 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch):
     assert result.sources[1]["document_id"] == "F000"
     assert result.sources[1]["block_id"] == "text-001"
     client.embeddings.create.assert_called_once()
+
+
+def test_run_id_reaches_lcel_workers_and_question_answer_are_not_repeated(
+    config, components, caplog
+):
+    retrieve = components.retrieve.side_effect
+
+    def logged_retrieve(question, **kwargs):
+        log_event("src.rag.retrieval", "retrieval_started")
+        return retrieve(question, **kwargs)
+
+    components.retrieve.side_effect = logged_retrieve
+    chain = pipeline.build_rag_chain(config)
+    with caplog.at_level(logging.INFO, logger="src.rag"):
+        for question in (
+            "검수중 요구사항 충족하지 않으면 어떤 절차를 거치나요?",
+            "예산은?",
+        ):
+            result = pipeline.run_rag(question, chain)
+            assert question in result.answer
+    records = [record for record in caplog.records if hasattr(record, "event_payload")]
+    run_ids = {record.run_id for record in records}
+    assert len(run_ids) == 2
+    assert None not in run_ids
+    for run_id in run_ids:
+        events = [r.event_payload for r in records if r.run_id == run_id]
+        assert events[0]["event"] == "rag_run_started"
+        assert events[-1]["event"] == "rag_run_completed"
+        assert sum("question" in event for event in events) == 1
+        assert sum("answer" in event for event in events) == 1
+        assert "retrieval_started" in [event["event"] for event in events]
+        assert events[-1]["elapsed_seconds"] >= 0
