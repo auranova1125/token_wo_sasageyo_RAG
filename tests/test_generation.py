@@ -7,6 +7,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
+from openai import OpenAI
 
 from src.rag import generation
 from src.rag.config import GenerationConfig
@@ -54,7 +55,8 @@ def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, c
     constructor = Mock()
     monkeypatch.setattr(generation, "ChatOpenAI", constructor)
     with caplog.at_level(logging.INFO, logger="src.rag.generation"):
-        model = generation.create_model(CONFIG)
+        client = Mock()
+        model = generation.create_model(CONFIG, client=client)
     assert model is constructor.return_value
     constructor.assert_called_once_with(
         model="gpt-6-luna",
@@ -62,6 +64,9 @@ def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, c
         store=False,
         timeout=60.0,
         max_retries=2,
+        client=client.chat.completions,
+        root_client=client,
+        api_key=client.api_key,
     )
     constructor.return_value.invoke.assert_not_called()
     event = caplog.records[-1].event_payload
@@ -74,7 +79,7 @@ def test_initialization_failure_is_logged(monkeypatch, caplog):
         generation, "ChatOpenAI", Mock(side_effect=ValueError("모델 설정 오류"))
     )
     with pytest.raises(ValueError, match="설정 오류"):
-        generation.create_model(CONFIG)
+        generation.create_model(CONFIG, client=Mock())
     assert (
         caplog.records[-1].event_payload["event"] == "generation_initialization_failed"
     )
@@ -141,3 +146,17 @@ def test_chatopenai_serializes_original_image_for_responses_api(context):
     )
     assert image["image_url"] == "data:image/png;base64,AA=="
     assert "PRIVATE_SOURCE_ONLY" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_generation_reuses_caller_client_for_responses_without_opening_another(context):
+    with OpenAI(api_key="test-key") as client:
+        model = generation.create_model(CONFIG, client=client)
+        assert model.root_client is client
+        payload = model._get_request_payload(
+            generation.build_messages("이미지 설명은?", context)
+        )
+        assert payload["model"] == CONFIG.model
+        assert payload["store"] is False
+        assert "temperature" not in payload
+        assert not client.is_closed()
+    assert client.is_closed()

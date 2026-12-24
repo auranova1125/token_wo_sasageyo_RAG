@@ -32,7 +32,10 @@ def _library_versions() -> str:
 
 
 def build_embedding_text(chunk: pd.Series) -> str:
-    """청크 한 행에서 검색용 임베딩 문자열을 반환한다."""
+    """청크 행에서 공백을 정리한 본문, 이미지라면 생성 캡션을 반환한다.
+
+    빈 본문·잘못된 이미지 파일명·누락된 캡션은 ValueError로 알린다. 원본 행은 변경하지 않는다.
+    """
     if chunk["type"] == "image":
         validate_image_filename(chunk["content"])
         caption = chunk["attributes"].get("generated_image_caption")
@@ -47,7 +50,11 @@ def build_embedding_text(chunk: pd.Series) -> str:
 
 
 def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
-    """같은 청크 행에 API 입력과 벡터를 채운다. 실패한 행은 벡터를 None으로 유지한다."""
+    """Chunk DataFrame의 복사본에 임베딩 입력·벡터·모델·라이브러리 정보를 추가한다.
+
+    입력 길이·배치 한도를 검사하며 행 또는 API 배치 실패는 로그 후 계속한다.
+    실패한 행의 embedding은 None이다. 클라이언트는 이 호출 안에서 열고 닫는다.
+    """
     chunks = chunks.copy().reset_index(drop=True)
     chunks["embedding_text"] = None
     chunks["embedding"] = None

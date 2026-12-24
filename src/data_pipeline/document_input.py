@@ -69,7 +69,10 @@ def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
 
 
 def load_documents(path: str | Path) -> list[ParsedDocument]:
-    """파일명과 문서 규격을 확인하고 JSON 문서 한 건을 목록으로 반환한다."""
+    """UTF-8 JSON 한 파일을 읽어 검증된 ParsedDocument 한 건의 목록을 반환한다.
+
+    파일명은 document_id.json이어야 한다. 파일·JSON·문서 규격 오류는 호출자에게 전달한다.
+    """
     document_path = Path(path)
     with document_path.open(encoding="utf-8-sig") as file:
         data = json.load(file)
@@ -93,7 +96,11 @@ def load_documents(path: str | Path) -> list[ParsedDocument]:
 
 
 def validate_document(data: object) -> ParsedDocument:
-    """문서 규격을 검사한다. 이미지 참조 오류는 기록하고 원본을 반환한다."""
+    """schemas.py의 필수 필드·타입과 ID·날짜·블록 위치 규칙을 검사한다.
+
+    자동 형 변환 없이 원본 ParsedDocument를 반환한다. 규격 오류는 예외로 알리되
+    이미지 파일명·캡션 오류는 로그를 남기고 다음 단계의 행별 실패 처리로 넘긴다.
+    """
     # schemas.py의 필수 필드·타입을 검사한다.
     # strict=True: 문자열 숫자 등을 자동 변환하지 않는다.
     _DOCUMENT_ADAPTER.validate_python(data, strict=True)

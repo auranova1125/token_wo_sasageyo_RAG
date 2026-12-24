@@ -1,5 +1,6 @@
 import json
 import os
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -500,7 +501,9 @@ def test_root_entrypoint_handles_questions_without_running_data_pipeline(
     monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(main, "configure_logging", Mock())
     monkeypatch.setattr(main, "load_config", Mock(return_value=object()))
-    monkeypatch.setattr(main, "build_rag_chain", Mock(return_value=object()))
+    monkeypatch.setattr(
+        main, "open_rag_chain", Mock(side_effect=lambda config: nullcontext(object()))
+    )
     answer = Mock(return_value=RagResult("테스트 RAG 답변", []))
     monkeypatch.setattr(main, "run_rag", answer)
     inputs = iter(["   ", "제출 기한은?", "사업 예산은?", ending])

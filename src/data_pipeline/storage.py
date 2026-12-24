@@ -233,7 +233,9 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
             distance_metric=distance_metric,
         )
 
-    return config.persist_directory if saved else None
+    if saved:
+        return config.persist_directory
+    return None
 
 
 def read_chunks(

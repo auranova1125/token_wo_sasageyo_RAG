@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -22,7 +23,9 @@ def entrypoint(monkeypatch):
         run_rag=Mock(return_value=RagResult("테스트 답변", [])),
     )
     resources.load_config = Mock(return_value=resources.config)
-    resources.build_rag_chain = Mock(return_value=resources.chain)
+    resources.open_rag_chain = Mock(
+        side_effect=lambda config: nullcontext(resources.chain)
+    )
     resources.session = Mock(prompt=resources.input)
     resources.create_session = Mock(return_value=resources.session)
     monkeypatch.setattr(cli, "PromptSession", resources.create_session)
@@ -31,7 +34,7 @@ def entrypoint(monkeypatch):
         "configure_logging",
         "log_event",
         "load_config",
-        "build_rag_chain",
+        "open_rag_chain",
         "run_rag",
     ):
         monkeypatch.setattr(cli, name, getattr(resources, name))
@@ -63,7 +66,7 @@ def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
     entrypoint.load_config.assert_called_once_with(
         cli.CONFIG_PATH, project_root=cli.PROJECT_ROOT
     )
-    entrypoint.build_rag_chain.assert_called_once_with(entrypoint.config)
+    entrypoint.open_rag_chain.assert_called_once_with(entrypoint.config)
     entrypoint.create_session.assert_called_once_with()
     assert entrypoint.run_rag.call_args_list == [
         call("첫 질문", entrypoint.chain),
@@ -101,7 +104,7 @@ def test_failed_question_is_reported_without_duplicate_log(entrypoint, capsys):
     assert output.index("다음 질문의 답변") < output.rindex("─" * 60)
 
 
-@pytest.mark.parametrize("stage", ["load_config", "build_rag_chain"])
+@pytest.mark.parametrize("stage", ["load_config", "open_rag_chain"])
 def test_initialization_failure_exits_before_input(entrypoint, capsys, stage):
     getattr(entrypoint, stage).side_effect = FileNotFoundError("설정 또는 DB 누락")
     with pytest.raises(SystemExit) as error:

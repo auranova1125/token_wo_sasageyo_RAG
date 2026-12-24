@@ -1,5 +1,6 @@
 import json
 import logging
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import Mock, call
 
@@ -54,8 +55,8 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
     monkeypatch.setattr("IPython.display.display", display)
     monkeypatch.setattr("builtins.input", Mock(return_value="종료"))
     chain = object()
-    builder = Mock(return_value=chain)
-    monkeypatch.setattr("src.rag.pipeline.build_rag_chain", builder)
+    builder = Mock(side_effect=lambda config: nullcontext(chain))
+    monkeypatch.setattr("src.rag.pipeline.open_rag_chain", builder)
     source = {
         "citation_id": "C1",
         "evidence_type": "content",
@@ -249,3 +250,38 @@ def test_notebook_selects_saved_cli_run_without_api_calls(tmp_path, rag_logger):
     assert namespace["result"].answer == "저장된 답변"
     assert namespace["run_logs"]["run_id"].eq(run_id).all()
     namespace["run_rag"].assert_not_called()
+
+
+def test_notebook_reinitialization_closes_previous_connection():
+    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    cell = next(
+        c
+        for c in notebook["cells"]
+        if "rag_resources.enter_context" in "".join(c["source"])
+    )
+    events = []
+
+    @contextmanager
+    def open_chain(config):
+        events.append("open")
+        try:
+            yield object()
+        finally:
+            events.append("close")
+
+    config = Mock()
+    namespace = {
+        "ExitStack": ExitStack,
+        "pd": pd,
+        "display": Mock(),
+        "config_path": Path("configs/rag.yaml"),
+        "project_root": PROJECT_ROOT,
+        "load_config": Mock(return_value=config),
+        "open_rag_chain": open_chain,
+    }
+    code = compile("".join(cell["source"]), "rag.ipynb:prepare", "exec")
+    exec(code, namespace)  # noqa: S102
+    exec(code, namespace)  # noqa: S102
+    assert events == ["open", "close", "open"]
+    namespace["rag_resources"].close()
+    assert events == ["open", "close", "open", "close"]

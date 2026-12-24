@@ -122,7 +122,11 @@ def retrieve_chunks(
     collection: Collection,
     client: OpenAI,
 ) -> pd.DataFrame:
-    """밀집 벡터 검색으로 상위 청크를 반환한다. 베이스라인 거리 기준은 cosine이다."""
+    """질문을 임베딩해 상위 k개의 RetrievedChunk 행을 검색 순서로 반환한다.
+
+    rank는 1부터 시작하며 distance는 컬렉션의 거리 기준을 따른다(기본 cosine).
+    손상된 개별 행은 로그 후 제외한다. 질문·API·DB 오류는 호출자에게 전달한다.
+    """
     # 아래 try에서 예외가 나면 실패한 작업명을 로그에 남긴다.
     stage = "question"
     log_event(

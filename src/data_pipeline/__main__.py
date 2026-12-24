@@ -23,6 +23,7 @@ def prepare_data() -> PipelineResult:
 
 
 def main() -> None:
+    """환경변수를 읽고 데이터 준비를 한 번 실행해 결과를 출력하는 CLI 진입점."""
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     pprint(prepare_data())
 
