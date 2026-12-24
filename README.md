@@ -34,29 +34,37 @@ uv sync --locked
 cp .env.example .env
 ```
 
-`.env`에 `OPENAI_API_KEY`를 설정한다. CLI와 노트북이 자동으로 읽으며 이미 설정된 환경변수는 유지한다.
+`.env`에 `OPENAI_API_KEY`를 설정한다. 적재·질답 CLI와 노트북이 자동으로 읽으며 이미 설정된 환경변수는 유지한다. 저장된 청크 조회에는 API 키가 필요하지 않다.
 
-현재 설정은 `data/examples/`의 합성 예시를 사용한다. `data/`는 Git으로 공유되지 않으므로 **별도로 공유받아 준비해야 한다**. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
+현재 설정은 `data/synthetic_examples/`의 합성 예시를 사용한다. 이 폴더의 JSON·HTML·질문 목록과 제공된 이미지는 Git으로 공유한다. 벡터 DB는 적재 명령으로 생성하거나 별도로 공유받는다. 실제 원본·파싱 데이터는 계속 Git에서 제외한다. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
 
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
-| 데이터 준비 | `data/examples/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
-| RAG | 해당 파싱 JSON으로 만든 `data/examples/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
-| 노트북의 예시 질문 | 위 데이터와 `data/examples/questions.json`의 문자열 배열 | 노트북의 `question_index` |
+| 데이터 준비 | `data/synthetic_examples/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
+| RAG | 해당 파싱 JSON으로 만든 `data/synthetic_examples/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
+| 노트북의 예시 질문 | 위 데이터와 `data/synthetic_examples/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
 원본 HWP·PDF도 직접 열람하려면 공유받아 배치한다. 실제 문서로 전환할 때는 두 YAML의 DB 경로·컬렉션·모델·거리 기준을 맞추고 이미지 루트도 함께 변경한다.
 
 ## 데이터 준비 실행
 
 ```bash
-uv run --locked python -m src.data_pipeline
+uv run --locked python -m src.data_pipeline run
 ```
 
-`input_path`에 디렉터리를 지정하면 하위 JSON을 재귀적으로 찾아 처리하고 Chroma를 갱신한다. 기본값은 `data/examples/parsed`이며 실제 데이터는 `data/parsed`로 지정한다. 특정 문서만 처리하려면 JSON 파일 경로를 지정할 수도 있다.
+`input_path`에 디렉터리를 지정하면 하위 JSON을 재귀적으로 찾아 처리하고 Chroma를 갱신한다. 기본값은 `data/synthetic_examples/parsed`이며 실제 데이터는 `data/parsed`로 지정한다. 특정 문서만 처리하려면 JSON 파일 경로를 지정할 수도 있다.
 
 같은 문서를 다시 실행하면 그 문서의 청크를 교체하며, 일부 임베딩 실패 시 해당 문서의 교체를 보류한다. 입력에 없는 문서의 저장본은 유지한다. 모든 입력을 먼저 검증하며 파일·규격 오류나 문서 ID 중복이 있으면 임베딩 전에 중단한다. 실제 임베딩 API를 호출하므로 데이터가 바뀌었거나 DB가 필요할 때 실행한다.
 
 [데이터 파이프라인 노트북](notebooks/data_pipeline.ipynb)에서도 같은 모듈을 직접 실행하고 청크·임베딩·저장 결과를 확인할 수 있다.
+
+저장된 청크 ID의 원문·임베딩 입력·위치·문서 메타데이터·부가 정보는 다음 명령으로 조회한다. `configs/data_pipeline.yaml`의 저장 DB를 읽으며 API 호출이나 청크 갱신을 수행하지 않는다.
+
+```bash
+uv run --locked python -m src.data_pipeline show-chunk <청크ID>
+```
+
+서브커맨드 없이 실행하면 사용법만 표시한다. `show-chunk`에서 ID를 찾지 못하면 안내 후 종료 코드 1로 끝난다.
 
 ## RAG 실행
 
@@ -64,7 +72,7 @@ uv run --locked python -m src.data_pipeline
 uv run --locked python main.py
 ```
 
-질문마다 확정된 입력 문자열·답변·제공한 근거의 전체 출처·소요 시간을 표시한다. 출처의 `C1` 등은 컨텍스트 인용 ID이며 검색 순위가 아니다. 질문마다 대화 이력 없이 독립적으로 처리한다.
+질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. 출처의 `C1` 등은 컨텍스트 인용 ID이며 검색 순위가 아니다. 질문마다 대화 이력 없이 독립적으로 처리한다.
 
 CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
 
@@ -77,7 +85,7 @@ CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처�
 | `artifacts/logs/rag.jsonl` | 질문별 실행 ID·시각·상태·검색·컨텍스트·답변·오류 |
 | `artifacts/logs/data_pipeline.jsonl` | 입력·청킹·임베딩·문서별 저장 및 실패 |
 
-상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 UTC다. 로그 해석과 필터 예제는 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
+상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 UTC다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/LOGGING_GUIDE.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
 
 ## 개발과 검증
 
@@ -117,7 +125,7 @@ nbstripout --status
 
 ## 협업
 
-최신 `main`에서 `이슈번호-작업명` 브랜치를 만들고, `유형: 변경 내용` 형식으로 의미 있는 단위를 커밋한다. 변경은 PR과 팀원 리뷰를 거쳐 일반 Merge로 통합한다. API 키·원본 문서·`data/`·`artifacts/`는 커밋하지 않는다. 상세 규칙과 진행 기록은 팀 Notion에서 관리한다.
+최신 `main`에서 `이슈번호-작업명` 브랜치를 만들고, `유형: 변경 내용` 형식으로 의미 있는 단위를 커밋한다. 변경은 PR과 팀원 리뷰를 거쳐 일반 Merge로 통합한다. API 키·원본 문서·실제 데이터·`artifacts/`는 커밋하지 않는다. `data/` 아래에서는 `synthetic_examples/`의 합성 예시 원본만 예외로 관리하며, 그 안의 `vector_store/`는 제외한다. 상세 규칙과 진행 기록은 팀 Notion에서 관리한다.
 
 - [김대현 협업 일지](https://app.notion.com/p/auranova25/437d31206d348096accfc6b6e3d9e8f4?source=copy_link)
 - [권영현 협업 일지](https://app.notion.com/p/43813527a9368118aa1bd3717acbc647?source=copy_link)

@@ -9,13 +9,13 @@
 
 | 모듈 | 주요 정의·함수 | 역할과 입출력 |
 | --- | --- | --- |
-| `__main__.py` | `main()`, `prepare_data()` | 모듈 CLI 진입점. 환경변수·로그·설정을 준비해 데이터 파이프라인을 한 번 실행 |
+| `__main__.py` | `main(argv=None)`, `prepare_data()`, `print_chunk(chunk)` | `run` 적재와 `show-chunk` 조회를 구분하는 CLI. 조회 결과는 원문 줄바꿈을 유지해 표시 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
 | `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `StoredChunk`, `PipelineResult` | 입력 문서, 처리·조회 행, 반환 결과의 형식 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 파일·디렉터리에서 `list[ParsedDocument]` 로딩, 문서 규격·ID 중복·이미지 파일명 검증 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
 | `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |
-| `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
+| `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids=None, chunk_ids=None, limit=20)` | 문서별 교체 저장과 문서·청크 ID로 본문·메타데이터 조회 |
 | `storage.py` | `decode_chunk_metadata(metadata)` | 저장된 중첩 JSON 필드를 dict로 복원. DB 조회와 RAG 검색에서 공유 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행해 `PipelineResult` 반환 |
 
@@ -30,7 +30,7 @@
 ## 실행과 설정
 
 ```text
-src/data_pipeline/__main__.py / notebooks/data_pipeline.ipynb
+src/data_pipeline/__main__.py run / notebooks/data_pipeline.ipynb
   ├─ load_dotenv(project_root / ".env", override=False)
   ├─ configure_logging(log_path, logger_name="src.data_pipeline")
   ├─ load_config(config_path, project_root=project_root)
@@ -43,17 +43,25 @@ src/data_pipeline/__main__.py / notebooks/data_pipeline.ipynb
 ```
 
 프로젝트 루트에서 실행한다. `OPENAI_API_KEY`는 실행 환경 또는 루트 `.env`에 설정한다.
-두 진입점 모두 `.env`를 읽으며 이미 설정된 환경변수는 덮어쓰지 않는다.
+적재 CLI와 노트북은 `.env`를 읽으며 이미 설정된 환경변수는 덮어쓰지 않는다.
 
 ```bash
-uv run --locked python -m src.data_pipeline
+uv run --locked python -m src.data_pipeline run
 ```
+
+청크를 조회할 때는 별도 서브커맨드를 사용한다. API 키 없이 설정·DB만 읽으며 임베딩·저장 파이프라인은 실행하지 않는다.
+
+```bash
+uv run --locked python -m src.data_pipeline show-chunk <청크ID>
+```
+
+`show-chunk`는 `load_config()` → `read_chunks(config.storage, chunk_ids=[...])` → `print_chunk()` 순서로 동작한다. 원문과 실제 임베딩 입력은 구분해서 표시한다. ID가 없으면 안내 후 종료 코드 1로 끝난다. `run` 또는 `show-chunk` 없이 실행하면 사용법만 표시한다.
 
 설정 파일은 루트 `configs/` 바로 아래의 `data_pipeline.yaml`이다.
 입력 경로와 DB 저장 경로가 상대 경로이면 프로젝트 루트를 기준으로 해석한다.
 
 ```yaml
-input_path: data/examples/parsed
+input_path: data/synthetic_examples/parsed
 
 chunking:
   chunk_size: 1500
@@ -64,7 +72,7 @@ embedding:
   batch_size: 32
 
 storage:
-  persist_directory: data/examples/vector_store
+  persist_directory: data/synthetic_examples/vector_store
   collection_name: rfp_chunks
   distance_metric: cosine
 ```
@@ -74,7 +82,7 @@ storage:
 `distance_metric`은 검색 인덱스의 거리 기준으로 `cosine`, `l2`, `ip`를 허용한다. 베이스라인은 `cosine`이다.
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
-설정 검증에서는 DB를 생성하지 않는다. 데이터와 예제 JSON은 Git 추적에서 제외되므로 실행 환경에 별도로 준비한다.
+설정 검증에서는 DB를 생성하지 않는다. 합성 예시 JSON은 Git으로 공유하며, 실제 데이터와 생성된 DB는 추적에서 제외한다. DB는 적재 실행으로 생성하거나 별도로 준비한다.
 위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed`를 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
@@ -195,12 +203,18 @@ storage:
 문서 메타데이터의 11개 필드는 필터용 개별 필드로도 저장하며, `null`이면 필터 값을 제거하고 원래 값은 JSON에 보존한다.
 Chroma에는 생성된 벡터를 직접 전달하므로 저장 과정에서 임베딩 API를 호출하지 않는다.
 
-`read_chunks(config, *, document_ids, limit=20)`는 지정한 문서의 저장 레코드를 DataFrame으로 반환한다.
+`read_chunks(config, *, document_ids=None, chunk_ids=None, limit=20)`는 지정한 ID의 저장 레코드를 DataFrame으로 반환한다. 문서 ID 또는 청크 ID 조건이 하나 이상 필요하며 둘 다 지정하면 교집합을 조회한다. 명시한 목록이 비어 있으면 빈 결과를 반환한다.
 조회 결과에는 `StoredChunk`의 필드와 필터용 문서 메타데이터 컬럼이 포함되며 벡터를 읽거나 임베딩 API를 호출하지 않는다.
 `metadata`, `position`, `attributes`는 `dict`로 복원한다. `library_versions`는 저장 당시의 JSON 문자열을 유지한다.
-조회 대상 문서 ID가 없거나 일치하는 레코드가 없어도 같은 컬럼의 빈 DataFrame을 반환한다.
+지정한 ID 목록이 비어 있거나 일치하는 레코드가 없어도 같은 컬럼의 빈 DataFrame을 반환한다.
 DB 누락·중첩 JSON 형식 오류는 예외로 전달하고 새 DB를 생성하지 않는다.
 이 복원 규칙은 RAG 검색 결과와 공유하되, RAG는 형식이 잘못된 행을 로그 후 제외하는 실패 정책을 갖는다.
+
+```python
+stored = read_chunks(config.storage, chunk_ids=[chunk_id])
+```
+
+이 함수는 CLI와 노트북에서 재사용할 수 있다. 조회 DB는 데이터 파이프라인 설정의 `storage`를 사용하므로 RAG 검색 결과의 ID를 조회할 때는 RAG의 `retrieval`과 DB 경로·컬렉션이 일치해야 한다.
 
 교체 범위는 입력 문서다. A를 다시 저장하면 A의 청크를 교체하고 B의 저장본은 유지한다.
 새 청크를 저장한 뒤 A의 결과에 남아 있지 않은 이전 청크 ID를 삭제한다.
@@ -238,6 +252,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 - 오류 추적: 해당 이벤트의 문서·블록·청크 ID와 `reason`을 확인한다. 실행 중단은 `pipeline_failed`의 `stage`와 예외 정보로 확인한다.
 
 `pipeline_completed`는 처리 종료를 뜻한다. 개별 문서의 성공·보류는 `storage_document_saved`, `storage_document_deferred` 등의 이벤트로 구분한다.
+실행 범위 선택과 오류·저장 결과 확인 절차는 [로그 조회·분석 가이드](../../docs/LOGGING_GUIDE.md)를 참고한다.
 
 ## 생성 조건 추적
 

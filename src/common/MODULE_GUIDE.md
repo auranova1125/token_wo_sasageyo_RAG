@@ -55,6 +55,8 @@ RAG는 `run_rag()`를 이 범위로 감싸 `rag_run_*` 이벤트를 기록한다
 
 ## 조회 예제
 
+실행 선택부터 검색 결과·컨텍스트·답변·오류·청크 원문 확인까지의 사용 절차는 [로그 조회·분석 가이드](../../docs/LOGGING_GUIDE.md)에 정리한다.
+
 프로젝트 루트에서 기존 로그를 읽는다. 조회는 모델을 호출하지 않는다.
 
 ```python
@@ -63,7 +65,7 @@ from src.common.logging_utils import read_logs
 path = "artifacts/logs/rag.jsonl"
 logs = read_logs(path)
 runs = logs.loc[logs["event"].eq("rag_run_started")]
-print(runs.reindex(columns=["timestamp", "run_id", "question"]))
+print(runs.reindex(columns=["run_id", "timestamp", "question"]))
 ```
 
 확인할 ID를 선택해 검색 순위와 오류를 조사한다.
