@@ -1,7 +1,7 @@
 # data_pipeline 모듈 가이드
 
 파싱된 RFP JSON을 검증하고, 검색용 청크와 임베딩을 생성해 Chroma에 저장한다.
-입력은 문서 한 건의 JSON 파일이며, 처리 결과는 청크 DataFrame과 DB 저장 경로다.
+입력은 JSON 파일 또는 문서별 JSON을 담은 디렉터리이며, 처리 결과는 청크 DataFrame과 DB 저장 경로다.
 파서가 추출·변환한 콘텐츠와 메타데이터, 별도로 생성된 이미지 캡션을 입력으로 사용한다.
 데이터 폴더와 파일 참조 규칙은 [데이터 경로 규격](../../docs/DATA_LAYOUT.md)을 따른다.
 
@@ -12,7 +12,7 @@
 | `__main__.py` | `main()`, `prepare_data()` | 모듈 CLI 진입점. 환경변수·로그·설정을 준비해 데이터 파이프라인을 한 번 실행 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
 | `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `StoredChunk`, `PipelineResult` | 입력 문서, 처리·조회 행, 반환 결과의 형식 정의 |
-| `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 문서 규격과 이미지 파일명 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
+| `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 파일·디렉터리에서 `list[ParsedDocument]` 로딩, 문서 규격·ID 중복·이미지 파일명 검증 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
 | `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |
 | `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
@@ -53,7 +53,7 @@ uv run --locked python -m src.data_pipeline
 입력 경로와 DB 저장 경로가 상대 경로이면 프로젝트 루트를 기준으로 해석한다.
 
 ```yaml
-input_path: data/examples/parsed/F001.json
+input_path: data/examples/parsed
 
 chunking:
   chunk_size: 1500
@@ -75,13 +75,15 @@ storage:
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 데이터와 예제 JSON은 Git 추적에서 제외되므로 실행 환경에 별도로 준비한다.
-위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed/{document_id}.json`을 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다.
+위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed`를 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
 
 `document_id`는 `F000`~`F099` 범위이며, 파싱 JSON 파일명은 `{document_id}.json`이어야 한다.
 실제 문서와 ID의 대응은 문서 목록을 기준으로 하며, 입력 검증에서는 ID 범위와 파일명의 일치 여부를 검사한다.
-`load_documents()`는 파일 한 개를 읽고 검증한 문서 한 건을 목록으로 반환한다.
+`load_documents()`는 파일 경로를 받으면 문서 한 건을 목록으로 반환한다. 디렉터리 경로를 받으면 하위의 `.json` 파일을 재귀 탐색하고 파일 경로순으로 읽는다. 다른 확장자는 제외하며, 빈 디렉터리나 동일한 `document_id`가 여러 파일에 있으면 오류로 알린다.
+
+선택한 모든 문서를 검증한 다음 청킹·임베딩·저장으로 넘어간다. 잘못된 파일은 `document_load_failed`에 해당 경로와 이유를 기록하고 입력 단계를 중단한다. 따라서 앞서 읽은 문서도 그 실행에서는 임베딩·저장하지 않는다.
 
 | 형식 | 필드 |
 | --- | --- |
@@ -203,6 +205,7 @@ DB 누락·중첩 JSON 형식 오류는 예외로 전달하고 새 DB를 생성�
 교체 범위는 입력 문서다. A를 다시 저장하면 A의 청크를 교체하고 B의 저장본은 유지한다.
 새 청크를 저장한 뒤 A의 결과에 남아 있지 않은 이전 청크 ID를 삭제한다.
 한 청크라도 임베딩에 실패한 문서는 교체를 보류하고 저장본을 유지한다.
+디렉터리를 다시 실행하면 포함된 문서를 다시 임베딩·교체한다. 입력에 없는 문서는 유지하므로 JSON 파일을 삭제하는 것만으로 DB의 해당 문서가 삭제되지는 않는다.
 
 검색 결과의 `document_id`로 `{document_id}.json`을 찾고 `block_id`로 원본 블록을 참조한다.
 파일명은 `parsed_document_file`, 원본 HWP·PDF 경로는 `source_path`에 저장한다.

@@ -1,4 +1,4 @@
-input_path: data/examples/parsed/F001.json
+input_path: data/examples/parsed
 
 chunking:
   chunk_size: 1500

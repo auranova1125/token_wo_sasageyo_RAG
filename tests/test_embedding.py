@@ -256,8 +256,9 @@ def pipeline_config(tmp_path, monkeypatch):
     config = data_main.load_config(
         data_main.CONFIG_PATH, project_root=data_main.PROJECT_ROOT
     )
-    input_path = tmp_path / config.input_path.name
-    input_path.write_bytes(config.input_path.read_bytes())
+    sample_path = data_main.PROJECT_ROOT / "data/examples/parsed/F001.json"
+    input_path = tmp_path / sample_path.name
+    input_path.write_bytes(sample_path.read_bytes())
     config = replace(
         config,
         input_path=input_path,
@@ -314,6 +315,58 @@ def test_pipeline_rerun_replaces_changed_chunks(api, pipeline_config):
     obsolete = set(previous.chunks["chunk_id"]) - set(result.chunks["chunk_id"])
     assert obsolete
     assert not collection.get(ids=list(obsolete))["ids"]
+
+
+def test_directory_pipeline_adds_all_documents_and_keeps_other_stored_documents(
+    api, pipeline_config, tmp_path
+):
+    from src.data_pipeline.pipeline import run_pipeline
+
+    document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
+    document["document_id"] = "F099"
+    previous_file = tmp_path / "F099.json"
+    previous_file.write_text(json.dumps(document), encoding="utf-8")
+    previous = run_pipeline(replace(pipeline_config, input_path=previous_file))
+
+    folder = tmp_path / "parsed"
+    nested = folder / "nested"
+    nested.mkdir(parents=True)
+    for document_id, parent in (("F000", folder), ("F001", nested)):
+        document["document_id"] = document_id
+        (parent / f"{document_id}.json").write_text(
+            json.dumps(document), encoding="utf-8"
+        )
+
+    config = replace(pipeline_config, input_path=folder)
+    result = run_pipeline(config)
+    assert set(result.chunks["document_id"]) == {"F000", "F001"}
+    assert result.chunks["embedding"].notna().all()
+    collection = chromadb.PersistentClient(
+        path=str(result.index_path), settings=Settings(anonymized_telemetry=False)
+    ).get_collection(config.storage.collection_name, embedding_function=None)
+    assert set(collection.get()["ids"]) == set(previous.chunks["chunk_id"]) | set(
+        result.chunks["chunk_id"]
+    )
+    rerun = run_pipeline(config)
+    assert rerun.chunks["chunk_id"].tolist() == result.chunks["chunk_id"].tolist()
+    assert collection.count() == len(previous.chunks) + len(result.chunks)
+
+
+def test_directory_validation_failure_happens_before_embedding_or_storage(
+    api, pipeline_config, tmp_path
+):
+    from src.data_pipeline.pipeline import run_pipeline
+
+    folder = tmp_path / "parsed"
+    folder.mkdir()
+    document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
+    document["document_id"] = "F000"
+    (folder / "F000.json").write_text(json.dumps(document), encoding="utf-8")
+    (folder / "F001.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        run_pipeline(replace(pipeline_config, input_path=folder))
+    api.assert_not_called()
+    assert not pipeline_config.storage.persist_directory.exists()
 
 
 def test_pipeline_failed_embedding_keeps_existing_index(api, pipeline_config):

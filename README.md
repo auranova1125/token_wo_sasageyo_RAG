@@ -40,7 +40,7 @@ cp .env.example .env
 
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
-| 데이터 준비 | `data/examples/parsed/F001.json`과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
+| 데이터 준비 | `data/examples/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
 | RAG | 해당 파싱 JSON으로 만든 `data/examples/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
 | 노트북의 예시 질문 | 위 데이터와 `data/examples/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
@@ -52,7 +52,9 @@ cp .env.example .env
 uv run --locked python -m src.data_pipeline
 ```
 
-설정된 JSON **한 파일**을 처리하고 Chroma를 갱신한다. 같은 문서를 다시 실행하면 그 문서의 청크를 교체하며, 일부 임베딩 실패 시 해당 문서의 교체를 보류한다. 실제 임베딩 API를 호출하므로 데이터가 바뀌었거나 DB가 필요할 때 실행한다.
+`input_path`에 디렉터리를 지정하면 하위 JSON을 재귀적으로 찾아 처리하고 Chroma를 갱신한다. 기본값은 `data/examples/parsed`이며 실제 데이터는 `data/parsed`로 지정한다. 특정 문서만 처리하려면 JSON 파일 경로를 지정할 수도 있다.
+
+같은 문서를 다시 실행하면 그 문서의 청크를 교체하며, 일부 임베딩 실패 시 해당 문서의 교체를 보류한다. 입력에 없는 문서의 저장본은 유지한다. 모든 입력을 먼저 검증하며 파일·규격 오류나 문서 ID 중복이 있으면 임베딩 전에 중단한다. 실제 임베딩 API를 호출하므로 데이터가 바뀌었거나 DB가 필요할 때 실행한다.
 
 [데이터 파이프라인 노트북](notebooks/data_pipeline.ipynb)에서도 같은 모듈을 직접 실행하고 청크·임베딩·저장 결과를 확인할 수 있다.
 
