@@ -3,6 +3,7 @@ from pathlib import Path
 from pprint import pprint
 
 import pandas as pd
+import tiktoken
 from dotenv import load_dotenv
 
 from src.common.logging_utils import configure_logging
@@ -26,7 +27,11 @@ def prepare_data() -> PipelineResult:
 
 
 def print_chunk(chunk: pd.Series) -> None:
-    """조회한 청크 행의 원문·임베딩 입력·원본 연결 정보와 부가 정보를 표시한다."""
+    """청크 행의 원본 연결 정보·글자 수·토큰 수를 표시하고 같은 본문은 한 번만 출력한다."""
+    content = chunk["content"]
+    embedding_text = chunk["embedding_text"]
+    encoding = tiktoken.encoding_for_model(chunk["embedding_model"])
+    token_count = len(encoding.encode(embedding_text, disallowed_special=()))
     print(f"청크 ID: {chunk['chunk_id']}")
     print(
         f"문서: {chunk['document_id']} | 블록: {chunk['block_id']} | 타입: {chunk['type']}"
@@ -34,10 +39,16 @@ def print_chunk(chunk: pd.Series) -> None:
     print(f"블록 내 순번: {chunk['sequence_in_block']}")
     print(f"원본: {chunk['source_path']}")
     print(f"파싱 JSON: {chunk['parsed_document_file']}")
+    print(f"원문 글자 수: {len(content):,}자")
+    print(f"임베딩 입력 글자 수: {len(embedding_text):,}자")
+    print(f"임베딩 토큰 수 ({chunk['embedding_model']}): {token_count:,}개")
     print("\n위치:")
     pprint(chunk["position"], sort_dicts=False)
-    print(f"\n청크 원문:\n{chunk['content']}")
-    print(f"\n임베딩 입력:\n{chunk['embedding_text']}")
+    if content == embedding_text:
+        print(f"\n청크 내용 (원문 = 임베딩 입력):\n{content}")
+    else:
+        print(f"\n청크 원문:\n{content}")
+        print(f"\n임베딩 입력:\n{embedding_text}")
     print("\n문서 메타데이터:")
     pprint(chunk["metadata"], sort_dicts=False)
     print("\n부가 정보:")

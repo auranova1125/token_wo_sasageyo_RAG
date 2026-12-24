@@ -85,7 +85,7 @@ def chunk_document(
                 ],
                 ensure_ascii=False,
             )
-            chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+            chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
             chunk: Chunk = {
                 "chunk_id": chunk_id,

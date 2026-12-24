@@ -463,6 +463,14 @@ def test_notebook_displays_current_logs_chunks_and_persisted_results(
     assert "previous_run" not in namespace["run_logs"]["event"].tolist()
     assert namespace["run_logs"]["event"].iloc[-1] == "pipeline_completed"
     assert len(namespace["chunk_view"]) == 5
+    assert (
+        namespace["chunk_view"]["content_length"].tolist()
+        == namespace["chunks"]["content"].str.len().tolist()
+    )
+    assert (
+        namespace["chunk_view"]["embedding_text_length"].tolist()
+        == namespace["chunks"]["embedding_text"].str.len().tolist()
+    )
     assert namespace["result"].index_path == pipeline_config.storage.persist_directory
     assert set(namespace["stored_chunks"]["chunk_id"]) == set(
         namespace["chunks"]["chunk_id"]

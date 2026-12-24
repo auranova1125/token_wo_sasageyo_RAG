@@ -58,7 +58,7 @@ uv run --locked python -m src.data_pipeline run
 
 [데이터 파이프라인 노트북](notebooks/data_pipeline.ipynb)에서도 같은 모듈을 직접 실행하고 청크·임베딩·저장 결과를 확인할 수 있다.
 
-저장된 청크 ID의 원문·임베딩 입력·위치·문서 메타데이터·부가 정보는 다음 명령으로 조회한다. `configs/data_pipeline.yaml`의 저장 DB를 읽으며 API 호출이나 청크 갱신을 수행하지 않는다.
+저장된 청크 ID의 원문·임베딩 입력·위치·문서 메타데이터·부가 정보는 다음 명령으로 조회한다. 원문·임베딩 입력의 글자 수와 임베딩 토큰 수도 표시하며, 같은 본문은 한 번만 출력한다. 청크 ID는 16자리 16진수다. `configs/data_pipeline.yaml`의 저장 DB를 읽으며 API 호출이나 청크 갱신을 수행하지 않는다.
 
 ```bash
 uv run --locked python -m src.data_pipeline show-chunk <청크ID>

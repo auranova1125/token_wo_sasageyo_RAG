@@ -20,6 +20,7 @@ def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
     assert isinstance(chunks, pd.DataFrame)
     assert chunks["type"].tolist() == ["text", "table", "schedule", "diagram", "image"]
     assert chunks["chunk_id"].nunique() == 5
+    assert chunks["chunk_id"].str.fullmatch(r"[0-9a-f]{16}").all()
     pd.testing.assert_frame_equal(
         chunks, chunk_document(document, chunk_size=1500, chunk_overlap=150)
     )

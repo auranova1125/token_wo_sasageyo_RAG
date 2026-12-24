@@ -55,7 +55,7 @@ uv run --locked python -m src.data_pipeline run
 uv run --locked python -m src.data_pipeline show-chunk <청크ID>
 ```
 
-`show-chunk`는 `load_config()` → `read_chunks(config.storage, chunk_ids=[...])` → `print_chunk()` 순서로 동작한다. 원문과 실제 임베딩 입력은 구분해서 표시한다. ID가 없으면 안내 후 종료 코드 1로 끝난다. `run` 또는 `show-chunk` 없이 실행하면 사용법만 표시한다.
+`show-chunk`는 `load_config()` → `read_chunks(config.storage, chunk_ids=[...])` → `print_chunk()` 순서로 동작한다. 원문·임베딩 입력의 글자 수와 저장된 모델 기준 임베딩 토큰 수를 표시한다. 글자 수는 공백·줄바꿈을 포함하는 `len()` 기준이며 텍스트 청크 크기와 같다. 두 본문이 정확히 같으면 한 번만 표시하고, 다르면 구분해서 표시한다. 이미지의 원문은 파일명, 임베딩 입력은 생성 캡션이다. ID가 없으면 안내 후 종료 코드 1로 끝난다. `run` 또는 `show-chunk` 없이 실행하면 사용법만 표시한다.
 
 설정 파일은 루트 `configs/` 바로 아래의 `data_pipeline.yaml`이다.
 입력 경로와 DB 저장 경로가 상대 경로이면 프로젝트 루트를 기준으로 해석한다.
@@ -163,7 +163,7 @@ storage:
 
 | 필드 | 의미 |
 | --- | --- |
-| `chunk_id` | 문서 ID·블록 ID·타입·블록 내 순번·콘텐츠를 사용한 SHA-256 식별자 |
+| `chunk_id` | 문서 ID·블록 ID·타입·블록 내 순번·콘텐츠를 직렬화한 SHA-256의 앞 16자리 16진수 |
 | `document_id`, `block_id` | 원본 문서와 블록의 식별자 |
 | `sequence_in_block` | 블록 안에서 0부터 시작하는 청크 순번 |
 | `type`, `content` | 블록 타입과 원래 청크 콘텐츠 |
@@ -256,8 +256,9 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 ## 생성 조건 추적
 
-`chunk_id`는 같은 식별정보·콘텐츠로 다시 청킹하면 동일하게 생성된다.
+`chunk_id`는 같은 식별정보·콘텐츠로 다시 청킹하면 동일하게 생성된다. 저장 시 동일 문서의 중복 ID와 다른 문서가 이미 사용하는 ID는 기존 검증으로 보류한다.
 `parsed_document_sha256`는 파싱 JSON 객체를 키 순서와 파일 들여쓰기에 영향받지 않는 형식으로 직렬화해 계산한다.
+문서 내용 추적에 사용하는 `parsed_document_sha256`는 전체 64자리로 유지하며 청크 ID 단축 대상이 아니다.
 이미지 경로·캡션은 해시에 포함하지만 원본 HWP·PDF와 이미지 파일 자체의 바이트는 해싱하지 않는다.
 
 청크마다 청킹 설정·모델명과 Python·pandas·NumPy·LangChain Text Splitters·tiktoken·OpenAI SDK·Chroma 버전을 기록한다.
@@ -277,6 +278,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 2. `load_config()`로 설정을 한 번 읽고 `run_pipeline()`을 실행한다.
 3. `read_logs()`로 이번 실행의 로그를 표시한다. 중단되는 오류도 로그 표시 후 예외를 전달한다.
 4. `result.chunks`에서 청크 원문·임베딩 입력·차원과 선택한 행의 위치·부가 정보를 확인한다.
+   요약 표의 `content_length`, `embedding_text_length`로 원문과 임베딩 입력의 글자 수를 비교한다.
 5. 같은 설정을 `read_chunks()`에 전달해 저장 레코드를 최대 20개 확인한다.
 
 실행 셀은 실제 임베딩 API를 호출하고 DB를 갱신한다.

@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 import pandas as pd
 import pytest
+import tiktoken
 
 from src.data_pipeline import __main__ as cli
 
@@ -33,11 +34,9 @@ def test_usage_commands_do_not_prepare_data(args, monkeypatch, capsys):
     read.assert_not_called()
 
 
-@pytest.mark.parametrize("found", [True, False])
-def test_show_chunk_reads_without_running_pipeline_or_loading_credentials(
-    monkeypatch, capsys, found
-):
-    chunk = {
+@pytest.fixture
+def chunk_record():
+    return {
         "chunk_id": "example-chunk",
         "document_id": "F000",
         "block_id": "text-001",
@@ -45,12 +44,20 @@ def test_show_chunk_reads_without_running_pipeline_or_loading_credentials(
         "sequence_in_block": 1,
         "content": "원문 첫 줄\n원문 둘째 줄",
         "embedding_text": "실제 임베딩 입력",
+        "embedding_model": "text-embedding-3-small",
         "source_path": "data/raw/documents/example.hwp",
         "parsed_document_file": "F000.json",
         "position": {"section": "제출 안내", "page_start": None},
         "metadata": {"project_name": "가상 사업"},
         "attributes": {"title": "제출 방식"},
     }
+
+
+@pytest.mark.parametrize("found", [True, False])
+def test_show_chunk_reads_without_running_pipeline_or_loading_credentials(
+    monkeypatch, capsys, found, chunk_record
+):
+    chunk = chunk_record
     read = Mock(return_value=pd.DataFrame([chunk] if found else []))
     prepare = Mock(side_effect=AssertionError("조회 중 파이프라인 실행"))
     load_dotenv = Mock()
@@ -86,3 +93,33 @@ def test_show_chunk_reads_without_running_pipeline_or_loading_credentials(
             assert expected in output
     else:
         assert "청크를 찾을 수 없습니다: example-chunk" in output
+
+
+@pytest.mark.parametrize(
+    "block_type,content,embedding_text",
+    [
+        ("text", "같은 청크 내용", "같은 청크 내용"),
+        ("text", "  한글\n공백  ", "한글\n공백"),
+        ("image", "diagram.png", "부서 간 연결 관계를 나타내는 조직도"),
+    ],
+)
+def test_chunk_display_counts_exact_content_and_avoids_duplicate_body(
+    chunk_record, capsys, block_type, content, embedding_text
+):
+    chunk_record.update(type=block_type, content=content, embedding_text=embedding_text)
+    cli.print_chunk(pd.Series(chunk_record))
+    output = capsys.readouterr().out
+    assert f"원문 글자 수: {len(content):,}자" in output
+    assert f"임베딩 입력 글자 수: {len(embedding_text):,}자" in output
+    tokens = len(
+        tiktoken.encoding_for_model(chunk_record["embedding_model"]).encode(
+            embedding_text, disallowed_special=()
+        )
+    )
+    assert f"임베딩 토큰 수 ({chunk_record['embedding_model']}): {tokens:,}개" in output
+    if content == embedding_text:
+        assert "청크 내용 (원문 = 임베딩 입력):" in output
+        assert output.count(content) == 1
+    else:
+        assert f"청크 원문:\n{content}" in output
+        assert f"임베딩 입력:\n{embedding_text}" in output
