@@ -11,11 +11,12 @@
 | --- | --- | --- |
 | `__main__.py` | `main()`, `prepare_data()` | 모듈 CLI 진입점. 환경변수·로그·설정을 준비해 데이터 파이프라인을 한 번 실행 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
-| `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `PipelineResult` | 입력 문서, 청크 행, 반환 결과의 형식 정의 |
+| `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `StoredChunk`, `PipelineResult` | 입력 문서, 처리·조회 행, 반환 결과의 형식 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 문서 규격과 이미지 파일명 검증, JSON 파일에서 `list[ParsedDocument]` 로딩 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
 | `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |
 | `storage.py` | `select_storage_chunks(chunks)`, `save_chunks(chunks, config)`, `read_chunks(config, *, document_ids, limit=20)` | 문서별 교체 저장과 저장된 청크의 본문·메타데이터 조회 |
+| `storage.py` | `decode_chunk_metadata(metadata)` | 저장된 중첩 JSON 필드를 dict로 복원. DB 조회와 RAG 검색에서 공유 |
 | `pipeline.py` | `run_pipeline(config)` | 입력·청킹·임베딩·저장을 순서대로 실행해 `PipelineResult` 반환 |
 
 `PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
@@ -24,6 +25,7 @@
 데이터 준비는 별도 사전 작업이며, 루트 `main.py`는 RAG용으로 둔다.
 문자열 목록의 임베딩 요청은 `src/common/embedding.py`의 `embed_texts()`를 사용한다.
 로그 설정·기록·조회는 `src/common/logging_utils.py`를 사용한다.
+공통 기능은 [common 가이드](../common/MODULE_GUIDE.md), 저장 결과를 사용하는 질의응답은 [rag 가이드](../rag/MODULE_GUIDE.md)를 참고한다.
 
 ## 실행과 설정
 
@@ -192,8 +194,11 @@ storage:
 Chroma에는 생성된 벡터를 직접 전달하므로 저장 과정에서 임베딩 API를 호출하지 않는다.
 
 `read_chunks(config, *, document_ids, limit=20)`는 지정한 문서의 저장 레코드를 DataFrame으로 반환한다.
-조회 결과에는 `chunk_id`, `embedding_text`와 저장된 메타데이터가 포함되며 벡터를 읽거나 임베딩 API를 호출하지 않는다.
-DB가 없으면 오류를 발생시키고 새 DB를 생성하지 않는다.
+조회 결과에는 `StoredChunk`의 필드와 필터용 문서 메타데이터 컬럼이 포함되며 벡터를 읽거나 임베딩 API를 호출하지 않는다.
+`metadata`, `position`, `attributes`는 `dict`로 복원한다. `library_versions`는 저장 당시의 JSON 문자열을 유지한다.
+조회 대상 문서 ID가 없거나 일치하는 레코드가 없어도 같은 컬럼의 빈 DataFrame을 반환한다.
+DB 누락·중첩 JSON 형식 오류는 예외로 전달하고 새 DB를 생성하지 않는다.
+이 복원 규칙은 RAG 검색 결과와 공유하되, RAG는 형식이 잘못된 행을 로그 후 제외하는 실패 정책을 갖는다.
 
 교체 범위는 입력 문서다. A를 다시 저장하면 A의 청크를 교체하고 B의 저장본은 유지한다.
 새 청크를 저장한 뒤 A의 결과에 남아 있지 않은 이전 청크 ID를 삭제한다.
@@ -222,11 +227,11 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 각 진입점은 `configure_logging(log_path, logger_name="src.data_pipeline")`으로 출력을 설정한다.
 재실행 시 핸들러를 중복 생성하지 않으며, `src.rag`의 로그 설정과 파일에 영향을 주지 않는다.
 설정 로딩의 성공·실패는 `load_config()`가 기록하므로 어느 진입점에서 호출해도 같은 로그를 남긴다.
-`read_logs(log_path, *, offset=0)`는 지정한 바이트 위치 이후의 이벤트를 DataFrame으로 반환한다.
+`read_logs(log_path, *, offset=0, run_id=None)`는 바이트 위치 이후의 이벤트를 DataFrame으로 읽고 지정 시 실행 ID로 필터링한다.
 
 - 파일: `artifacts/logs/data_pipeline.jsonl`에 `INFO` 이상을 JSON 한 줄씩 누적한다.
-- 터미널: `WARNING`과 `ERROR`를 출력한다.
-- 공통 필드: UTC `timestamp`, `level`, `module`, `event`.
+- 터미널: `WARNING`과 `ERROR`의 이벤트 이름·이유를 짧게 출력한다. 상세 JSON과 traceback은 파일에서 확인한다.
+- 공통 필드: UTC `timestamp`, `run_id`, `level`, `module`, `event`. 현재 데이터 준비는 실행 ID 범위 밖에서 동작하므로 `run_id`는 `null`이다.
 - 오류 추적: 해당 이벤트의 문서·블록·청크 ID와 `reason`을 확인한다. 실행 중단은 `pipeline_failed`의 `stage`와 예외 정보로 확인한다.
 
 `pipeline_completed`는 처리 종료를 뜻한다. 개별 문서의 성공·보류는 `storage_document_saved`, `storage_document_deferred` 등의 이벤트로 구분한다.

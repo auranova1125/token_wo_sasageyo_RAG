@@ -1,0 +1,147 @@
+# rag 모듈 가이드
+
+기존 Chroma DB에서 단일 질문과 관련된 청크를 검색하고, 원문·문서 메타데이터·원본 이미지로 답변을 생성한다. 반환값은 `RagResult(answer, sources)`다. 문서 청킹·적재와 캡션 생성은 선행 작업으로 둔다.
+
+실행 명령은 [프로젝트 안내](../../README.md), 선택한 기준과 실험 변인은 [RAG 베이스라인](../../docs/RAG_BASELINE.md), 파일 위치는 [데이터 경로 규격](../../docs/DATA_LAYOUT.md)을 따른다.
+
+## 함수 연결
+
+| 모듈 | 함수·정의 | 입력 → 출력 / 책임 |
+| --- | --- | --- |
+| `config.py` | `load_config(path, *, project_root)` | YAML → 검증된 `RagConfig`. DB·API는 열지 않음 |
+| `schemas.py` | `RetrievedChunk`, `RagContext`, `SourceReference`, `RagResult`, `RagState` | 행·메시지·출처·반환값·내부 상태의 형식 |
+| `retrieval.py` | `open_collection(config)` | `RetrievalConfig` → 호환성을 확인한 기존 Chroma 컬렉션 |
+| `retrieval.py` | `retrieve_chunks(question, *, config, collection, client)` | 질문·기존 리소스 → 검색 순서의 청크 DataFrame |
+| `context.py` | `build_context(chunks, config, *, project_root)` | 검색 DataFrame → `RagContext(content, sources)` |
+| `generation.py` | `create_model(config, *, client)` | 생성 설정·호출자 소유 OpenAI 클라이언트 → 재사용할 `ChatOpenAI` |
+| `generation.py` | `build_messages(question, context)` | 질문·컨텍스트 → 시스템·사용자 메시지 목록 |
+| `generation.py` | `generate_answer(question, context, *, model)` | 질문·컨텍스트·모델 → 답변 문자열. 근거 없음 분기와 호출·검증 담당 |
+| `generation.py` | `validate_answer(answer)` | 비어 있지 않은 답변 → 원래 문자열. 빈 답변은 `ValueError` |
+| `prompts.py` | `SYSTEM_PROMPT`, `PROMPT_VERSION` | 근거 해석·답변 지시와 로그에 기록할 프롬프트 버전 |
+| `pipeline.py` | `open_rag_chain(config)` | 설정 → `with` 구문 안에서 사용하는 재사용 체인 |
+| `pipeline.py` | `run_rag(question, chain)` | 독립 질문 → `RagResult`. 질문별 실행 로그의 경계 |
+
+```text
+open_rag_chain(config): 컬렉션·동기 API 클라이언트·모델 준비
+  run_rag(question, chain)
+    question
+      → assign(chunks = retrieve_chunks(...))
+      → assign(context = build_context(...))
+      → assign(answer = generate_answer(...))
+      → RagResult(answer, context.sources)
+with 종료: 소유한 API 클라이언트 닫기
+```
+
+`RagState`는 위 연결 안에서만 사용한다. 처리 함수에는 질문·DataFrame·컨텍스트 등 필요한 값을 직접 전달한다. `generate_answer()`는 근거 유무를 `if`로 판단하며, 근거가 있으면 다음 LCEL 체인을 실행한다.
+
+```text
+질문 → build_messages(질문, 현재 컨텍스트) | 모델 | StrOutputParser | validate_answer
+```
+
+## 준비와 리소스 수명
+
+```python
+from pathlib import Path
+from src.common.logging_utils import configure_logging
+from src.rag.config import load_config
+from src.rag.pipeline import open_rag_chain, run_rag
+
+root = Path.cwd().resolve()  # 이 예제는 프로젝트 루트에서 실행
+configure_logging(root / "artifacts/logs/rag.jsonl", logger_name="src.rag")
+config = load_config(root / "configs/rag.yaml", project_root=root)
+with open_rag_chain(config) as chain:
+    result = run_rag("제출 방식은 무엇인가요?", chain)
+    print(result.answer)
+```
+
+환경변수 `OPENAI_API_KEY`를 준비한 뒤 실행한다. CLI와 노트북은 루트 `.env`를 읽는다. 예제의 `run_rag()`는 실제 API를 호출한다.
+
+`open_rag_chain()`은 기존 DB를 먼저 검사하고, 동기 OpenAI 클라이언트 한 개를 질문 임베딩과 답변 생성에서 함께 사용한다. 타임아웃은 60초, 최대 재시도는 2회다. 이 범위를 벗어나면 정상 종료·예외·중단 모두 클라이언트를 닫는다. `create_model()`과 `generate_answer()`는 전달받은 클라이언트를 닫지 않는다.
+
+CLI는 `ExitStack`으로 전체 질문 루프의 연결 수명을 관리한다. 노트북은 준비 셀에서 `ExitStack`을 유지하고, 준비 셀 재실행 또는 연결 정리 셀에서 닫는다. 닫은 뒤 다시 질문하려면 준비 셀부터 실행한다. 실행은 동기 `invoke()`를 기준으로 한다.
+
+## 설정과 데이터 계약
+
+설정 파일은 프로젝트 루트의 `configs/` 바로 아래에 둔다. `RagConfig`는 프로젝트 루트와 세 설정으로 구성한다.
+
+| 설정 | 항목 |
+| --- | --- |
+| `RetrievalConfig` | `persist_directory`, `collection_name`, `embedding_model`, `top_k`, `distance_metric` |
+| `ContextConfig` | `metadata_fields`, 프로젝트 기준 상대 `image_directory` |
+| `GenerationConfig` | `model` |
+
+DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 절대 경로·프로젝트 밖 경로를 허용하지 않는다. 설정 로딩은 DB를 만들지 않는다. DB를 열 때 컬렉션의 모델·차원·실제 HNSW 거리 기준을 검증한다. 저장 단계와 검색 단계의 설정이 맞아야 한다.
+
+필드별 타입은 [schemas.py](schemas.py)에 정의한다. `TypedDict`와 데이터 클래스는 계약을 표현하며 자동으로 입력을 검증하지 않는다. 검색 응답은 `TypeAdapter`로 검증한다.
+
+| 전달 값 | 필드와 의미 |
+| --- | --- |
+| `RetrievedChunk` 행 | `rank`, `distance`, 식별정보, `content`, `embedding_text`, `source_path`, `parsed_document_file`, `metadata`, `position`, `attributes` |
+| `RagContext.content` | 모델에 전달할 LangChain 표준 텍스트·이미지 블록 목록 |
+| `RagContext.sources` | 모델에 제공한 근거를 원본과 연결하는 출처 목록 |
+| `RagResult` | `answer: str`, `sources: list[SourceReference]` |
+
+검색 결과의 `metadata`, `position`, `attributes`는 딕셔너리다. 저장 조회 `read_chunks()`와 같은 디코더를 사용한다. `rank`는 Chroma 검색 순서이며 1부터 시작한다. 손상된 행이 제외돼도 원래 순위를 유지한다. 빈 결과에도 `RetrievedChunk` 컬럼을 유지한다.
+
+검색은 공통 `embed_texts()`로 질문을 임베딩해 `collection.query()`에 직접 전달한다. 기준 검색은 전체 타입 통합·`top_k=5`·cosine 거리이며 `distance = 1 - cosine_similarity`다. 작은 값이 가까우며 거리만으로 답변 정확성을 판단하지 않는다. 빈 컬렉션은 임베딩 API를 호출하지 않는다.
+
+## 컨텍스트와 출처
+
+문서 메타데이터를 문서당 한 번씩 먼저 제공하고, 검색 순서대로 블록 내용을 추가한다. 메타데이터는 설정된 필드 중 `None`이 아닌 값만 포함하며 `0`은 유지한다.
+
+| 블록 타입 | 구성 |
+| --- | --- |
+| `text` | 검색된 청크의 원문 전체 |
+| `table` | 표 콘텐츠 전체와 제공된 부가 정보 |
+| `schedule` | 헤더·기간·`■` 표시를 포함한 일정표 콘텐츠 전체 |
+| `diagram` | 조직도·흐름도를 표현하는 `flowchart TD` 콘텐츠 전체 |
+| `image` | 원본 이미지 입력과 부가 정보의 생성 캡션 |
+
+`cover`, `toc`는 데이터 준비에서 검색 청크를 생성하지 않는다. 주변 청크나 원본 JSON을 조회해 문맥을 확장하지 않는다.
+
+이미지는 `{image_directory}/{document_id}/{content}`로 찾는다. `content`는 파일명이다. 실제 PNG·JPEG·WEBP·정적 GIF 바이트를 검증해 Base64와 MIME 타입으로 전달하며 원본 경로 문자열로 대체하지 않는다. `position.image_path`는 이미지 로딩에 쓰지 않는다.
+
+`SourceReference.evidence_type`은 `metadata`, `content`, `image`다. `citation_id`는 컨텍스트 안에서 `C1`, `C2`, … 순서로 부여하므로 **검색 순위와 다르다**. 문서 메타데이터에도 별도 ID가 있다. 출처 목록에는 문서·원본 경로와 해당되는 청크·블록·위치·이미지 경로를 보존한다. 알 수 없는 페이지는 만들지 않는다.
+
+답변 모델은 `context.content`와 질문을 읽는다. `sources` 목록을 별도로 전달하지 않지만, content의 텍스트에 인용 ID와 문서·블록·위치 정보가 포함된다. 계산한 이미지 경로는 출처·로그용이며 모델용 텍스트에는 넣지 않는다. 이미지 자체는 메시지에 포함한다.
+
+`RagResult.sources`는 제공한 전체 근거다. 답변에서 실제 인용한 출처만 추린 결과가 아니며 별도 인용 ID 검증은 수행하지 않는다.
+
+## 생성과 실패 정책
+
+답변은 `gpt-6-luna`의 Responses API를 사용한다. `store=False`이며 temperature·출력 토큰 상한·reasoning 요청 옵션은 별도로 지정하지 않아 기존 모델 기본 동작을 유지한다. 메시지는 매 질문 새로 만들고 이전 질답은 추가하지 않는다.
+
+프롬프트는 의미가 같은 표현·부정 조건·표와 도식의 관계·근거를 종합한 설명을 허용한다. 문서 고유의 금액·기한·의무를 추정해 채우지 않고, 실제 이미지와 생성 캡션의 역할을 구분한다. 버전은 `prompts.py`에서 관리한다.
+
+| 상황 | 처리 |
+| --- | --- |
+| 설정·DB·컬렉션 호환성 오류 | 초기화 중단. CLI 종료 코드 1 |
+| 손상된 검색 레코드 | 식별정보와 원래 순위를 기록하고 해당 행 제외 |
+| 이미지 누락·읽기 실패 | 오류·근거가 아닌 누락 안내를 남기고 다른 근거로 진행 |
+| 유효한 이미지의 캡션 누락 | 경고 후 실제 이미지 전달 |
+| 빈 비이미지 본문 | 경고 후 해당 청크 제외 |
+| `context.sources` 없음 | 모델 호출 없이 확인 불가 안내 반환 |
+| 질문·임베딩·DB 검색·모델 API·빈 응답 오류 | 단계 로그와 실행 실패 로그를 남기고 호출자에게 예외 전달 |
+| `KeyboardInterrupt` | 실행 중단 로그 후 호출자에게 전달. CLI는 루프 종료 |
+
+CLI·노트북 직접 질답은 질문 실패를 안내하고 다음 질문을 받는다. 노트북의 단일 예시 실행 셀은 로그를 읽은 뒤 예외를 전달한다.
+
+## 로그와 결과 확인
+
+`run_rag()`가 실행마다 `run_id`를 만들고 하위 LCEL 단계까지 공유한다. 같은 체인으로 다음 질문을 실행해도 다른 ID를 사용한다.
+
+```text
+rag_run_started: 질문
+  retrieval_started → retrieval_hit → retrieval_completed
+  context_built: 실제 텍스트·출처·이미지 참조
+  generation_started: 모델·프롬프트 버전
+  generation_completed: model_used
+  rag_answer: 답변·출처
+rag_run_completed: elapsed_seconds
+```
+
+실패하면 `rag_run_failed`, 중단하면 `rag_run_interrupted`로 끝난다. 질문 전문은 시작과 최종 실패, 답변 전문은 `rag_answer`에 기록한다. 질문 처리의 전체 traceback은 최종 실패에서 한 번 기록한다. `model_used`는 근거 없음 분기를 통과해 모델로 정상 생성했는지 나타내며 요청 횟수는 아니다.
+
+`context_built`에는 실제 전달한 텍스트·출처·이미지 경로를 기록하며 이미지 Base64와 임베딩 벡터는 기록하지 않는다. 이미지 표시는 기록된 경로의 현재 파일을 다시 읽으므로 사후에 파일을 바꾸면 당시 이미지와 달라질 수 있다.
+
+[RAG 노트북](../../notebooks/rag.ipynb)의 저장된 실행 선택 셀에서 `run_id`를 골라 CLI 실행도 분석한다. 이전 로그는 그대로 읽되 실행 ID 도입 전 기록은 ID로 묶을 수 없다. 공통 필드와 조회 예제는 [공통 모듈 가이드](../common/MODULE_GUIDE.md)를 참고한다.

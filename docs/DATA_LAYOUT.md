@@ -38,7 +38,9 @@ data/
 | `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
 | `data/examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
-파이프라인 로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`에 기록한다.
+로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`, `artifacts/logs/rag.jsonl`에 기록한다.
+두 파일은 Git 추적에서 제외한다. RAG의 CLI·노트북 실행은 같은 파일에 누적하며 질문별 `run_id`로 구분한다.
+로그 형식과 조회는 [공통 모듈 가이드](../src/common/MODULE_GUIDE.md)를 따른다.
 
 ## 문서 ID와 파일명
 
