@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from io import StringIO
 
 import pandas as pd
@@ -76,8 +77,13 @@ def test_configuration_appends_jsonl_without_duplicate_handlers(
     ]
     assert events[0]["document_id"] == "한글"
     assert events[0]["level"] == "INFO"
+    assert list(events[0])[:5] == ["run_id", "timestamp", "module", "event", "level"]
+    assert events[1]["level"] == "ERROR"
     assert events[1]["module"] == "src.data_pipeline.storage"
-    assert all(event["timestamp"].endswith("+00:00") for event in events)
+    assert all(
+        re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", event["timestamp"])
+        for event in events
+    )
     assert logging.getLogger().handlers == root_handlers
     assert "document_loaded" not in capsys.readouterr().err
 
@@ -204,6 +210,7 @@ def test_run_boundaries_filter_and_reset_after_failure(
     log_event("src.rag.pipeline", "outside")
 
     run = read_logs(path, run_id=run_id)
+    assert re.fullmatch(r"[0-9a-f]{8}", run_id)
     assert len(run) == 3
     assert run["run_id"].eq(run_id).all()
     assert run.iloc[-1]["elapsed_seconds"] >= 0

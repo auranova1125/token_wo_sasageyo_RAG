@@ -21,6 +21,21 @@ _IDENTITY_FIELDS = (
     "type",
 )
 _RUN_ID: ContextVar[str | None] = ContextVar("run_id", default=None)
+_LEADING_FIELDS = (
+    "run_id",
+    "timestamp",
+    "module",
+    "event",
+    "level",
+    "stage",
+    "document_id",
+    "block_id",
+    "chunk_id",
+    "type",
+    "sequence_in_block",
+    "rank",
+)
+_TRAILING_FIELDS = ("question", "answer", "text_blocks", "sources", "exception")
 
 
 class _JsonFormatter(logging.Formatter):
@@ -29,7 +44,9 @@ class _JsonFormatter(logging.Formatter):
         if details is None:
             details = {"event": "message", "message": record.getMessage()}
         payload = {
-            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, UTC).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            ),
             "run_id": getattr(record, "run_id", _RUN_ID.get()),
             "level": record.levelname,
             "module": record.name,
@@ -37,7 +54,15 @@ class _JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload, ensure_ascii=False, default=str)
+        ordered = {
+            field: payload[field] for field in _LEADING_FIELDS if field in payload
+        }
+        ordered.update(payload)
+        for field in _TRAILING_FIELDS:
+            if field in ordered:
+                value = ordered.pop(field)
+                ordered[field] = value
+        return json.dumps(ordered, ensure_ascii=False, default=str)
 
 
 class _ConsoleFormatter(logging.Formatter):
@@ -54,7 +79,7 @@ def configure_logging(log_path: str | Path, *, logger_name: str) -> None:
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger(logger_name)
-    file_handler = logging.FileHandler(log_path, encoding="utf-8")
+    file_handler = logging.FileHandler(log_path, mode="a", encoding="utf-8")
     file_handler.setFormatter(_JsonFormatter())
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.WARNING)
@@ -102,7 +127,7 @@ def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str
 
     같은 실행의 하위 함수와 LCEL 작업 스레드는 ID를 공유한다. 종료 시 이전 문맥을 복원한다.
     """
-    run_id = uuid4().hex
+    run_id = uuid4().hex[:8]
     token = _RUN_ID.set(run_id)
     started = perf_counter()
     try:
