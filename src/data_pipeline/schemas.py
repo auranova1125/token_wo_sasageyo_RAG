@@ -69,6 +69,15 @@ class Chunk(TypedDict):
     chunk_overlap: int
 
 
+class StoredChunk(Chunk):
+    """DB 조회 행. 중첩 필드는 딕셔너리이며 벡터는 반환하지 않는다."""
+
+    embedding_text: str
+    parsed_document_file: str
+    embedding_model: str
+    library_versions: str  # 저장 당시 라이브러리 버전의 JSON 문자열
+
+
 @dataclass
 class PipelineResult:
     """파이프라인이 터미널·노트북 진입점에 전달하는 결과."""

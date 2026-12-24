@@ -13,7 +13,7 @@ from openai import APIConnectionError
 
 from src.data_pipeline.config import StorageConfig
 from src.data_pipeline.schemas import DocumentMetadata
-from src.data_pipeline.storage import save_chunks
+from src.data_pipeline.storage import read_chunks, save_chunks
 from src.rag import retrieval
 from src.rag.config import RetrievalConfig
 from src.rag.schemas import RetrievedChunk
@@ -111,6 +111,19 @@ def test_search_restores_all_types_and_source_fields_without_changing_storage(
     assert chunks.iloc[-1]["attributes"]["generated_image_caption"] == "이미지 캡션"
     assert chunks.iloc[-1]["parsed_document_file"] == "F002.json"
     assert collection.get(include=["documents", "metadatas"]) == before
+    stored = read_chunks(
+        StorageConfig(config.persist_directory, config.collection_name),
+        document_ids=["F001", "F002"],
+    ).set_index("chunk_id")
+    for chunk in chunks.to_dict("records"):
+        for field in (
+            "content",
+            "embedding_text",
+            "metadata",
+            "position",
+            "attributes",
+        ):
+            assert chunk[field] == stored.loc[chunk["chunk_id"], field]
     client.embeddings.create.assert_called_once_with(
         model=config.embedding_model, input=["제출 방법은?"], encoding_format="float"
     )

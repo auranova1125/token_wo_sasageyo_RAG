@@ -1,4 +1,3 @@
-import json
 import logging
 
 import chromadb
@@ -12,6 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
+from src.data_pipeline.storage import decode_chunk_metadata
 
 from .config import RetrievalConfig
 from .schemas import RetrievedChunk
@@ -84,12 +84,10 @@ def _parse_query_result(result: QueryResult) -> pd.DataFrame:
         start=1,
     ):
         try:
-            row = dict(metadata)
+            row = decode_chunk_metadata(metadata)
             row.update(
                 chunk_id=chunk_id, embedding_text=text, rank=rank, distance=distance
             )
-            for field in ("metadata", "position", "attributes"):
-                row[field] = json.loads(row[field])
             chunk = _CHUNK_ADAPTER.validate_python(row, strict=True)
         except (KeyError, TypeError, ValueError) as error:
             reason = (

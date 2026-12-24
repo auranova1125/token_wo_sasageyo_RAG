@@ -379,6 +379,15 @@ def test_read_chunks_filters_documents_and_returns_original_content(
     image = result.loc[result["type"].eq("image")].iloc[0]
     assert image["content"] == "a.png"
     assert image["embedding_text"] == "이미지 캡션"
+    assert image["metadata"] == stored_chunks.at[1, "metadata"]
+    assert image["position"] == stored_chunks.at[1, "position"]
+    assert image["attributes"] == stored_chunks.at[1, "attributes"]
+    assert list(result.columns) == list(
+        storage.read_chunks(storage_config, document_ids=["missing"]).columns
+    )
+    assert list(result.columns) == list(
+        storage.read_chunks(storage_config, document_ids=[]).columns
+    )
     assert (
         len(storage.read_chunks(storage_config, document_ids=["doc-a"], limit=1)) == 1
     )
