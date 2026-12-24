@@ -177,6 +177,12 @@ def find_bars(table):
 
 
 # ─── ③ 표 종류 구분: 꾸미기 / 일정 / 도식 / 일반 ─────────────────────────────
+def is_layout(rows, cols, texts):
+    """[꾸미기용 표] 1칸짜리이거나 서로 다른 글이 2개 이하인 표. texts: 칸마다 글.
+    classify_table과 olefile 추출(표 안의 표를 나누기 전에 꾸미기용 표부터 걷어 냄)이 함께 쓴다."""
+    return rows * cols <= 1 or len({t.strip() for t in texts} - {""}) <= 2
+
+
 def classify_table(table):
     """표를 네 종류로 나눈다. 어떤 근거로 나눴는지도 함께 돌려준다.
 
@@ -192,7 +198,7 @@ def classify_table(table):
     texts = [cell_text(c) for c in table["cells"]]
     distinct = set(texts) - {""}
     n = len(table["cells"])
-    if table["rows"] * table["cols"] <= 1 or len(distinct) <= 2:
+    if is_layout(table["rows"], table["cols"], texts):
         return "layout", {"distinct_texts": len(distinct)}
     bars = find_bars(table)
     if bars:
@@ -519,6 +525,37 @@ def toc_same(entry_title, block_text):
     return toc_match(ec, bc) or toc_match(toc_core(entry_title, True), toc_core(block_text, True))
 
 
+NOTE_TAIL = re.compile(r"\s+※|\s+:\s")      # 본문 제목 뒤에 붙은 안내문의 시작: "… 제출서류   ※ 자세한 사항은 …", "… 개최 : 자세한 …"
+
+
+def drop_note(text):
+    """본문 제목 뒤에 붙은 ※·: 안내문을 뗀 앞부분. 안내문이 없으면 그대로."""
+    return NOTE_TAIL.split(text, maxsplit=1)[0].strip()
+
+
+def toc_label(t):
+    """별지·붙임·별첨 표시를 (종류, 번호)로. 표시로 시작하지 않으면 None. 예: "[별지 2-1] 가격제안서" → ("별지", "2-1")"""
+    m = ATTACHMENT.match(t.strip())
+    return attachment_label(m) if m else None
+
+
+def toc_hit(entry_title, block_text, way):
+    """[목차 항목 ↔ 본문 글 맞추기] toc_headings가 쓴다. way 방법으로 맞으면 True.
+    - "글": toc_same (같은 제목)
+    - "안내문 뗌": 본문 제목 뒤의 ※·: 안내문을 떼고 toc_same (D02 "5. 입찰서류 및 제안서 제출서류 ※ 자세한 사항은 …") (2026-12-22)
+    - "번호": 목차 항목이 [별지 n]·[붙임 n]·[별첨 n]이면 종류와 번호가 같은 본문 줄 (2026-12-22)
+       본문 서식 이름은 목차와 자주 다르다: 글자 사이를 띄운 "서 약 서", 가운뎃점 차이, "가격제안서 표지" ↔ "가 격 제 안 서",
+       번호만 한 줄에 있고 이름은 다음 줄·표에 있는 경우 (D02 별지 7개, D10 붙임 2개).
+    "안내문 뗌"과 "번호"는 "글"로 못 찾은 항목에만, 앞뒤 항목 사이에서만 쓴다 (toc_headings 2번)."""
+    if way == "글":
+        return toc_same(entry_title, block_text)
+    if way == "안내문 뗌":
+        cut = drop_note(block_text)
+        return cut != block_text.strip() and toc_same(entry_title, cut)
+    label = toc_label(entry_title)
+    return bool(label) and toc_label(block_text) == label
+
+
 def toc_match(entry_core, block_core):
     """목차 항목과 본문 글이 같은 제목인가. 같거나, 한쪽이 다른 쪽으로 시작하고 길이가 60% 이상 비슷하면
     같다고 본다 (목차 끝에서 잘린 항목, 본문에만 붙은 꼬리 글 등). 괄호 설명은 toc_same에서 따로 떼고 비교한다."""
@@ -624,13 +661,16 @@ def attachment_headings(blocks):
     return n
 
 
-def toc_headings(blocks, rule_fn=None, extra_depth=2):
+def toc_headings(blocks, rule_fn=None, extra_depth=2, *, match_notes_and_attachments=True):
     """[제목 계층, 목차 사용] 목차 항목을 본문에서 차례로 찾아 제목으로 정하고, 목차에 없는 더 작은 제목은
     번호 모양 규칙(rule_fn, 예: olefile_extract.detect_headings)으로 그 아래 단계에 둔다.
 
     1. 도구가 붙여 온 제목(heading_level)은 모두 지운다 (kordoc 자체 판단도 지움 → 두 도구가 같은 규칙).
     2. 목차 항목마다, 앞 항목을 찾은 곳 다음부터 본문의 짧은 글(80자 이하, 문장 아님)을 훑어 처음 맞는 글을 제목으로.
-       단계는 목차의 단계, 제목 글자(heading_text)는 목차의 글자.
+       맞추는 방법은 toc_hit. 먼저 같은 글로만 맞추고, 못 찾은 항목은 앞뒤 항목을 찾은 자리 사이에서
+       ※·: 안내문을 뗀 글 → [별지 n]·[붙임 n]은 같은 번호로 다시 찾는다.
+       단계는 목차의 단계, 제목 글자(heading_text)는 본문 글자 (안내문은 떼고, 번호만 있는 별지 줄이면 목차의 글자).
+       match_notes_and_attachments=False로 보완 매칭을 끄면 기존 PDF 규칙을 유지한다.
     3. 목차로 못 정한 글 중 rule_fn이 제목으로 본 것은 바로 위 목차 제목 단계 + (그 아래에서 번호 모양이 처음 나온 순서)로,
        extra_depth 단계까지만.
     4. 별지·붙임·별첨 줄은 attachment_headings로 제목이 된다 (3번보다 먼저. 별지 안의 번호 제목은 별지 아래 단계).
@@ -668,13 +708,45 @@ def toc_headings(blocks, rule_fn=None, extra_depth=2):
         return (same(i + 1) and same(i + 2)) or (same(i - 1) and same(i + 1))
 
     banned = {i for i, _ in cand if list_like(i)}
+    def label_only(k):
+        """번호 표시만 있는 별지 줄인가 ("[별지4]"처럼 뒤에 이름이 없음)."""
+        m = ATTACHMENT.match(cand[k][1])
+        return bool(m) and not m.group(4).strip()
+
+    def find(title, lo, hi, ways):
+        for way in ways:
+            k = next((k for k in range(lo, hi) if cand[k][0] not in banned and toc_hit(title, cand[k][1], way)), None)
+            if k is not None:
+                return k, way
+        return None, None
+
     for _ in range(5):
-        pos, hits = 0, []
+        # ① 같은 글로만 차례대로 맞춘다 (그전 방식 그대로)
+        pos, hits, how = 0, [], []
         for e in entries:
-            hit = next((k for k in range(pos, len(cand)) if cand[k][0] not in banned and toc_same(e["title"], cand[k][1])), None)
+            hit, way = find(e["title"], pos, len(cand), ["글"])
             hits.append(hit)
+            how.append(way)
             if hit is not None:
                 pos = hit + 1
+        # ② 못 찾은 항목만, 앞뒤 항목을 찾은 자리 사이에서 안내문 뗀 글 → 같은 번호 순으로 다시 찾는다.
+        #  ①에서 찾은 자리는 건드리지 않는다. 처음부터 섞어 쓰면 뒤쪽 서식의 "1. 사 업 명 : …"(F031 b0403)이
+        #  본문에 없던 목차 "1. 사업명"과 맞춰져, 그 뒤 목차 항목이 모두 빠졌다. 번호를 먼저 쓰면 번호 줄이 이름 줄보다 앞이라
+        #  이름으로 잘 맞던 서식 제목이 번호 줄로 옮겨 갔다.
+        if match_notes_and_attachments:
+            lo = 0
+            for j, e in enumerate(entries):
+                if hits[j] is not None:
+                    lo = hits[j] + 1
+                    continue
+                hi = next((h for h in hits[j + 1:] if h is not None), len(cand))
+                hit, way = find(e["title"], lo, hi, ["안내문 뗌", "번호"])
+                if hit is not None:
+                    hits[j], how[j] = hit, way
+                    lo = hit + 1
+                    # 번호만 있는 줄과 맞췄으면 바로 다음 줄(서식 이름)은 다음 목차 항목의 후보에서 뺀다
+                    if way == "번호" and label_only(hit) and lo < len(cand) and cand[lo][0] == cand[hit][0] + 1:
+                        lo += 1
         runs, cur = [], []
         for e, h in zip(entries, hits):
             if h is not None and cur and cand[h][0] == cand[cur[-1][1]][0] + 1 and e["level"] == cur[-1][0]:
@@ -689,11 +761,15 @@ def toc_headings(blocks, rule_fn=None, extra_depth=2):
             break
         banned |= {cand[h][0] for run in runs for _, h in run}
     missing, found = [], 0
-    for e, hit in zip(entries, hits):
+    for e, hit, h in zip(entries, hits, how):
         if hit is None:
             missing.append(e["title"])
             continue
         i, text = cand[hit]
+        if h == "안내문 뗌":                       # 제목 글자에서 안내문은 뺀다
+            text = drop_note(text)
+        elif h == "번호" and label_only(hit):      # 본문에 번호만 있으면 서식 이름은 목차의 것을 쓴다
+            text = e["title"].strip()
         # 제목 글자는 본문 글자. 본문에 번호가 없거나 모양이 다르면 목차의 번호를 앞에 붙인다
         # (olefile에서 빠진 자동 번호, 본문에 없는 [별지 1] 표시). 목차와 본문 번호가 다르면(D03 "3." / "4.") 본문을 따른다
         mark = toc_marker(e["title"])
