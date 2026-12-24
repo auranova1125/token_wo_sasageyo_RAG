@@ -21,6 +21,9 @@ _IDENTITY_FIELDS = (
     "type",
 )
 _RUN_ID: ContextVar[str | None] = ContextVar("run_id", default=None)
+_RUN_TOKEN_USAGES: ContextVar[list[Mapping[str, Any] | None] | None] = ContextVar(
+    "run_token_usages", default=None
+)
 _LEADING_FIELDS = (
     "run_id",
     "timestamp",
@@ -113,6 +116,9 @@ def log_event(
                 value = context[field]
                 payload[field] = int(value) if field == "sequence_in_block" else value
     payload.update(details)
+    usages = _RUN_TOKEN_USAGES.get()
+    if event == "token_usage" and usages is not None:
+        usages.append(details.get("usage"))
     logging.getLogger(module_name).log(
         level,
         event,
@@ -121,14 +127,32 @@ def log_event(
     )
 
 
+def _summarize_token_usage(
+    usages: list[Mapping[str, Any] | None],
+) -> dict[str, Any]:
+    """확인된 응답의 토큰만 합산하고 누락된 사용량이 있는지 함께 반환한다."""
+    known_usages = [usage for usage in usages if usage is not None]
+    totals = {}
+    for field in ("input_tokens", "output_tokens", "total_tokens"):
+        if usages and not known_usages:
+            totals[field] = None
+        else:
+            totals[field] = sum(usage[field] for usage in known_usages)
+    totals["token_usage_complete"] = len(known_usages) == len(usages)
+    return totals
+
+
 @contextmanager
 def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str]:
     """실행 ID와 시작·종료·소요 시간을 기록한다. 실패·중단은 기록 후 다시 전달한다.
 
-    같은 실행의 하위 함수와 LCEL 작업 스레드는 ID를 공유한다. 종료 시 이전 문맥을 복원한다.
+    같은 실행의 하위 함수와 LCEL 작업 스레드는 ID와 사용량 수집 목록을 공유한다.
+    정상 종료에 확인된 토큰 합계를 기록하고, 종료 시 이전 문맥을 복원한다.
     """
     run_id = uuid4().hex[:8]
     token = _RUN_ID.set(run_id)
+    usages: list[Mapping[str, Any] | None] = []
+    usage_token = _RUN_TOKEN_USAGES.set(usages)
     started = perf_counter()
     try:
         log_event(module_name, f"{event_prefix}_started", **details)
@@ -157,8 +181,10 @@ def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str
             module_name,
             f"{event_prefix}_completed",
             elapsed_seconds=round(perf_counter() - started, 3),
+            **_summarize_token_usage(usages),
         )
     finally:
+        _RUN_TOKEN_USAGES.reset(usage_token)
         _RUN_ID.reset(token)
 
 
@@ -175,3 +201,29 @@ def read_logs(
     if run_id is not None:
         events = [event for event in events if event.get("run_id") == run_id]
     return pd.DataFrame(events)
+
+
+def format_run_summary(
+    summary: Mapping[str, Any] | pd.Series,
+    *,
+    elapsed_seconds: float | None = None,
+) -> str:
+    """종료 로그의 시간·토큰 합계를 한 줄로 표시한다. 누락된 사용량은 추정하지 않는다.
+
+    시간 기록이 없으면 호출자가 측정한 elapsed_seconds를 사용한다.
+    """
+    elapsed = summary.get("elapsed_seconds")
+    if elapsed is None or pd.isna(elapsed):
+        elapsed = elapsed_seconds
+    duration = "확인 불가"
+    if elapsed is not None:
+        duration = f"{elapsed:.2f}초"
+
+    total = summary.get("total_tokens")
+    tokens = "확인 불가"
+    if total is not None and not pd.isna(total):
+        tokens = f"{total:,.0f}"
+        complete = summary.get("token_usage_complete", False)
+        if pd.isna(complete) or not complete:
+            tokens += " (확인된 사용량만)"
+    return f"소요 시간: {duration} | 사용 토큰: {tokens}"

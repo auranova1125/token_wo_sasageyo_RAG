@@ -93,7 +93,7 @@ print(local_time)
 | 컨텍스트 | `context_built` | `text_blocks`, `sources`, `image_paths`, 근거·이미지 개수 |
 | 생성 | `generation_started`, `generation_completed` | 모델·프롬프트 버전, `model_used` |
 | 결과 | `rag_answer` | 답변 전문과 제공한 전체 출처 |
-| 종료 | `rag_run_completed` | 질문 처리 완료와 소요 시간 |
+| 종료 | `rag_run_completed` | 질문 처리 완료·소요 시간·해당 실행의 토큰 합계 |
 
 검색은 다음처럼 순위와 원본 연결을 먼저 확인한다.
 
@@ -128,6 +128,58 @@ if not answers.empty:
 `C1`, `C2` 등의 인용 ID는 검색 순위와 별개다. 문서 메타데이터에도 인용 ID를 부여하므로 문서 출처와 블록 출처를 구분한다. `sources`는 모델에 제공한 전체 근거이며 실제 답변이 인용한 항목만 추린 목록은 아니다.
 
 `model_used=False`는 근거 없음 분기로 API 호출 없이 안내했다는 의미다. `True`는 모델을 거쳐 정상 반환한 경우이며, 실제 요청 횟수나 재시도 횟수 계측값은 아니다. 이미지 Base64와 임베딩 벡터는 로그에 기록하지 않는다.
+
+## 토큰 사용량 확인
+
+`token_usage` 이벤트는 로컬 추정치 대신 API 응답의 사용량을 기록한다. 질문 임베딩과 답변 생성은 같은 `run_id`로 묶이며, [RAG 노트북](../notebooks/rag.ipynb)의 **토큰 사용량** 셀에서 선택한 질문의 상세값과 API·모델별 합계를 확인한다. 데이터 적재의 임베딩 사용량은 `data_pipeline.jsonl`에 배치별로 기록한다.
+
+질문 전체의 합계만 보려면 `rag_run_completed`의 `input_tokens`, `output_tokens`, `total_tokens`를 확인한다. 질문 임베딩 12토큰, 생성 입력 100토큰·출력 30토큰이면 완료 이벤트에 입력 112·출력 30·합계 142가 기록된다. `token_usage_complete=True`는 기록된 모든 사용량 응답을 합산했다는 뜻이다. 일부 응답의 사용량이 누락되면 확인된 값만 합산하고 `False`로 표시하며, 모두 누락되면 합계는 `null`이다. 사용량 이벤트가 없는 실행은 0이다. 실패·중단 실행은 개별 사용량 이벤트에서 확인한다.
+
+완료 이벤트는 개별 `token_usage`를 요약한 값이므로 둘을 다시 더하지 않는다. `token_usage_complete`도 SDK 내부 재시도처럼 관측하지 못한 요청의 사용량까지 보장하지 않는다.
+
+CLI와 노트북의 질문 실행 끝에는 `소요 시간: 1.23초 | 사용 토큰: 1,234` 형식으로 표시한다. 일부 응답의 사용량이 누락되면 `(확인된 사용량만)`을 붙이며, 실패·중단·과거 로그 등으로 합계가 없으면 `사용 토큰: 확인 불가`로 표시한다. 현재 질문 이후의 로그만 읽으므로 이전 질문의 합계를 재사용하지 않는다.
+
+| 필드 | 의미 |
+| --- | --- |
+| `api` | 질문·문서 임베딩 `embeddings`, 답변 생성 `responses` |
+| `model` | 사용한 모델. 생성은 응답에 보고된 모델명 |
+| `usage_source` | API가 사용량을 제공하면 `api`, 제공하지 않으면 `unavailable` |
+| `usage.input_tokens` | 임베딩 입력 또는 답변 생성의 전체 입력 토큰 수. 생성은 시스템 프롬프트·질문·컨텍스트·이미지 입력 등을 포함 |
+| `usage.output_tokens` | 답변 생성 출력 토큰 수. 임베딩은 0 |
+| `usage.total_tokens` | 입력과 출력의 합계 |
+| `usage.input_token_details.cache_read` | 생성 응답에서 제공된 캐시 입력 토큰 수. 입력 합계에 이미 포함 |
+| `usage.output_token_details.reasoning` | 생성 응답에서 제공된 추론 토큰 수. 출력 합계에 이미 포함 |
+| `input_count` | 임베딩 배치의 입력 문자열 개수. 생성 이벤트에는 없음 |
+
+생성의 토큰 상세값은 LangChain이 정규화한 `usage_metadata`를 그대로 보존한다. 제공되지 않은 상세값은 생략될 수 있다. 추론 토큰은 화면에 보이는 답변 외에도 발생하므로 답변 글자 수로 출력 토큰을 판단하지 않는다. 캐시·추론 토큰은 합계에 다시 더하지 않는다. 관련 정의는 [OpenAI 추론 토큰 안내](https://developers.openai.com/api/docs/guides/reasoning#monitoring-and-managing-token-usage)를 참고한다.
+
+앞에서 읽은 질문 한 건의 `run`으로 사용량을 조회한다.
+
+```python
+usage_events = run.loc[run["event"].eq("token_usage")]
+if usage_events.empty:
+    print("기록된 토큰 사용량이 없습니다.")
+else:
+    usage_table = pd.concat(
+        [
+            usage_events.reindex(columns=["api", "model", "usage_source"]).reset_index(drop=True),
+            pd.json_normalize(usage_events["usage"].tolist()),
+        ],
+        axis=1,
+    )
+    print(usage_table.to_string(index=False))
+    known_usage = usage_table.loc[usage_table["usage_source"].eq("api")]
+    if not known_usage.empty:
+        print(
+            known_usage.groupby(["api", "model"], dropna=False)[
+                ["input_tokens", "output_tokens", "total_tokens"]
+            ].sum(min_count=1)
+        )
+```
+
+사용량을 얻지 못한 응답은 `usage=null`로 저장하므로 불명확한 값을 0으로 집계하지 않는다. 일부 응답의 사용량이 없으면 합계는 확인된 응답만 포함한다.
+
+API를 호출하지 않은 분기에는 사용량 이벤트도 없다. 사용량 기록 전에 생성한 과거 로그에서는 토큰 수를 복원하지 않는다. 응답 후 벡터·답변 검증에 실패해도 받은 사용량은 남지만, 응답을 받지 못한 요청이나 SDK 내부 재시도까지 모두 포괄하는 청구 내역은 아니다. 금액으로 환산하지 않으며 `show-chunk`의 로컬 토큰 추정치와도 구분한다.
 
 ## 실패 원인 찾기
 

@@ -6,7 +6,12 @@ from time import perf_counter
 from dotenv import load_dotenv
 from prompt_toolkit import PromptSession
 
-from src.common.logging_utils import configure_logging, log_event
+from src.common.logging_utils import (
+    configure_logging,
+    format_run_summary,
+    log_event,
+    read_logs,
+)
 from src.rag.config import load_config
 from src.rag.pipeline import open_rag_chain, run_rag
 from src.rag.schemas import RagResult
@@ -86,6 +91,7 @@ def main() -> None:
                 continue
 
             started = perf_counter()
+            log_offset = LOG_PATH.stat().st_size if LOG_PATH.is_file() else 0
             try:
                 result = run_rag(question, chain)
                 print_result(result)
@@ -97,7 +103,12 @@ def main() -> None:
                 print(f"로그를 확인하고 다음 질문을 입력해주세요: {LOG_PATH}")
                 continue
             finally:
-                print(f"\n소요 시간: {perf_counter() - started:.2f}초")
+                elapsed = perf_counter() - started
+                run_logs = read_logs(LOG_PATH, offset=log_offset)
+                summary = {}
+                if not run_logs.empty:
+                    summary = run_logs.iloc[-1]
+                print(f"\n{format_run_summary(summary, elapsed_seconds=elapsed)}")
                 print("─" * 60)
 
 

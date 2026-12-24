@@ -2,13 +2,20 @@ import json
 import logging
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from time import perf_counter
 from unittest.mock import Mock, call
 
 import pandas as pd
 import pytest
 from IPython.display import Markdown
 
-from src.common.logging_utils import configure_logging, log_event, log_run, read_logs
+from src.common.logging_utils import (
+    configure_logging,
+    format_run_summary,
+    log_event,
+    log_run,
+    read_logs,
+)
 from src.rag.schemas import RagResult
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -144,12 +151,44 @@ def chat_environment(tmp_path, rag_logger):
         "display": Mock(),
         "log_event": log_event,
         "read_logs": read_logs,
+        "format_run_summary": format_run_summary,
+        "perf_counter": perf_counter,
         "log_path": log_path,
         "chain": object(),
         "run_rag": Mock(),
         "result": RagResult("이전 질문의 답변", []),
     }
     return code, namespace
+
+
+@pytest.mark.parametrize("missing_usage", [False, True])
+def test_chat_displays_run_token_total_with_elapsed_time(
+    chat_environment, monkeypatch, capsys, missing_usage
+):
+    code, namespace = chat_environment
+    monkeypatch.setattr("builtins.input", Mock(side_effect=["질문", "종료"]))
+
+    def run_question(question, chain):
+        with log_run("src.rag.pipeline", "rag_run", question=question):
+            log_event(
+                "src.rag.retrieval",
+                "token_usage",
+                usage={
+                    "input_tokens": 1234,
+                    "output_tokens": 0,
+                    "total_tokens": 1234,
+                },
+            )
+            if missing_usage:
+                log_event("src.rag.generation", "token_usage", usage=None)
+        return RagResult("답변", [])
+
+    namespace["run_rag"].side_effect = run_question
+    exec(code, namespace)  # noqa: S102 - 저장소의 질답 셀을 모의 API로 검증한다.
+    output = capsys.readouterr().out
+    assert "소요 시간:" in output
+    assert "초 | 사용 토큰: 1,234" in output
+    assert ("확인된 사용량만" in output) is missing_usage
 
 
 @pytest.mark.parametrize("recover", [False, True])
@@ -285,3 +324,46 @@ def test_notebook_reinitialization_closes_previous_connection():
     assert events == ["open", "close", "open"]
     namespace["rag_resources"].close()
     assert events == ["open", "close", "open", "close"]
+
+
+def test_token_usage_view_keeps_missing_usage_and_sums_only_known_responses(capsys):
+    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    cell = next(
+        c for c in notebook["cells"] if "token-usage" in c["metadata"].get("tags", [])
+    )
+    logs = pd.DataFrame(
+        [
+            {
+                "event": "token_usage",
+                "api": "embeddings",
+                "model": "text-embedding-3-small",
+                "usage_source": "api",
+                "usage": {"input_tokens": 7, "output_tokens": 0, "total_tokens": 7},
+            },
+            {
+                "event": "token_usage",
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "usage_source": "api",
+                "usage": {"input_tokens": 80, "output_tokens": 20, "total_tokens": 100},
+            },
+            {
+                "event": "token_usage",
+                "api": "responses",
+                "model": "gpt-6-luna",
+                "usage_source": "unavailable",
+                "usage": None,
+            },
+        ]
+    )
+    display = Mock()
+    namespace = {"pd": pd, "run_logs": logs, "display": display}
+    exec(compile("".join(cell["source"]), "rag.ipynb:token-usage", "exec"), namespace)  # noqa: S102
+    table = display.call_args_list[0].args[0]
+    assert (
+        table.loc[table["usage_source"].eq("unavailable"), "total_tokens"].isna().all()
+    )
+    totals = display.call_args_list[1].args[0]
+    assert totals.loc[("responses", "gpt-6-luna"), "total_tokens"] == 100
+    assert totals.loc[("embeddings", "text-embedding-3-small"), "total_tokens"] == 7
+    assert "사용량이 없는 응답" in capsys.readouterr().out

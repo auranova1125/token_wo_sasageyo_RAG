@@ -199,7 +199,9 @@ def test_missing_collection_does_not_create_api_clients(config, components, open
     components.create_model.assert_not_called()
 
 
-def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch, open_chain):
+def test_full_pipeline_with_real_chroma_and_context(
+    config, monkeypatch, open_chain, caplog
+):
     from src.data_pipeline.chunking import chunk_document
     from src.data_pipeline.config import StorageConfig
     from src.data_pipeline.schemas import DocumentMetadata
@@ -234,7 +236,8 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch, open_ch
 
     client = Mock()
     client.embeddings.create.return_value = SimpleNamespace(
-        data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])]
+        data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])],
+        usage=SimpleNamespace(prompt_tokens=12, total_tokens=12),
     )
     monkeypatch.setattr(pipeline, "OpenAI", Mock(return_value=client))
 
@@ -242,13 +245,22 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch, open_ch
         text = "\n".join(block["text"] for block in messages[1].content_blocks)
         assert "제출 방식은?" in text
         assert "전자조달시스템으로 제출합니다." in text
-        return AIMessage(content="전자조달시스템으로 제출합니다. [C2]")
+        return AIMessage(
+            content="전자조달시스템으로 제출합니다. [C2]",
+            response_metadata={"model_name": config.generation.model},
+            usage_metadata={
+                "input_tokens": 100,
+                "output_tokens": 30,
+                "total_tokens": 130,
+            },
+        )
 
     model = RunnableLambda(answer)
     model.model_name = config.generation.model
     monkeypatch.setattr(pipeline, "create_model", Mock(return_value=model))
     chain = open_chain(config)
-    result = pipeline.run_rag("제출 방식은?", chain)
+    with caplog.at_level(logging.INFO, logger="src.rag"):
+        result = pipeline.run_rag("제출 방식은?", chain)
     assert result.answer == "전자조달시스템으로 제출합니다. [C2]"
     assert [source["evidence_type"] for source in result.sources] == [
         "metadata",
@@ -257,6 +269,25 @@ def test_full_pipeline_with_real_chroma_and_context(config, monkeypatch, open_ch
     assert result.sources[1]["document_id"] == "F000"
     assert result.sources[1]["block_id"] == "text-001"
     client.embeddings.create.assert_called_once()
+    usage_records = [
+        r for r in caplog.records if r.event_payload["event"] == "token_usage"
+    ]
+    assert {r.event_payload["api"] for r in usage_records} == {
+        "embeddings",
+        "responses",
+    }
+    assert sum(r.event_payload["usage"]["total_tokens"] for r in usage_records) == 142
+    assert len({r.run_id for r in usage_records}) == 1
+    assert usage_records[0].run_id is not None
+    completed = next(
+        r.event_payload
+        for r in caplog.records
+        if r.event_payload["event"] == "rag_run_completed"
+    )
+    assert completed["input_tokens"] == 112
+    assert completed["output_tokens"] == 30
+    assert completed["total_tokens"] == 142
+    assert completed["token_usage_complete"] is True
 
 
 def test_run_id_reaches_lcel_workers_and_question_answer_are_not_repeated(

@@ -1,3 +1,4 @@
+import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -12,7 +13,8 @@ from src.rag.schemas import RagResult
 
 
 @pytest.fixture
-def entrypoint(monkeypatch):
+def entrypoint(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "LOG_PATH", tmp_path / "rag.jsonl")
     resources = SimpleNamespace(
         config=object(),
         chain=object(),
@@ -39,6 +41,40 @@ def entrypoint(monkeypatch):
     ):
         monkeypatch.setattr(cli, name, getattr(resources, name))
     return resources
+
+
+def test_cli_displays_current_run_time_and_tokens_without_reusing_old_totals(
+    entrypoint, capsys
+):
+    cli.LOG_PATH.write_text(
+        json.dumps({"event": "rag_run_completed", "total_tokens": 999}) + "\n"
+    )
+    entrypoint.input.side_effect = ["질문", "실패할 질문", "종료"]
+
+    def run_question(question, chain):
+        if question == "실패할 질문":
+            raise RuntimeError("API 요청 실패")
+        with cli.LOG_PATH.open("a") as file:
+            file.write(
+                json.dumps(
+                    {
+                        "event": "rag_run_completed",
+                        "elapsed_seconds": 2.5,
+                        "total_tokens": 1234,
+                        "token_usage_complete": True,
+                    }
+                )
+                + "\n"
+            )
+        return RagResult("답변", [])
+
+    entrypoint.run_rag.side_effect = run_question
+    cli.main()
+    output = capsys.readouterr().out
+    assert "소요 시간: 2.50초 | 사용 토큰: 1,234" in output
+    assert output.count("사용 토큰: 1,234") == 1
+    assert "사용 토큰: 확인 불가" in output
+    assert "사용 토큰: 999" not in output
 
 
 def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):

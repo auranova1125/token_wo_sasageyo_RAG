@@ -1,6 +1,6 @@
 import logging
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import StrOutputParser
 from langchain_openai import ChatOpenAI
 from openai import OpenAI
@@ -40,6 +40,20 @@ def validate_answer(answer: str) -> str:
     if not answer.strip():
         raise ValueError("모델의 답변이 비어 있습니다.")
     return answer
+
+
+def _log_token_usage(message: AIMessage) -> AIMessage:
+    """문자열 변환 전에 API 사용량을 기록하고 같은 메시지를 다음 단계로 반환한다."""
+    usage = message.usage_metadata
+    log_event(
+        __name__,
+        "token_usage",
+        api="responses",
+        model=message.response_metadata.get("model_name"),
+        usage_source="api" if usage is not None else "unavailable",
+        usage=usage,
+    )
+    return message
 
 
 def create_model(config: GenerationConfig, *, client: OpenAI) -> ChatOpenAI:
@@ -99,6 +113,7 @@ def generate_answer(question: str, context: RagContext, *, model: ChatOpenAI) ->
             answer_chain = (
                 (lambda question: build_messages(question, context))
                 | model
+                | _log_token_usage
                 | StrOutputParser()
                 | validate_answer
             )

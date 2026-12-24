@@ -4,11 +4,13 @@
 
 ## 임베딩
 
-`embedding.embed_texts(texts, *, client, model) -> list[list[float]]`는 문자열 목록을 한 번 요청해 입력 순서대로 벡터를 반환한다. 빈 입력은 API 호출 없이 빈 목록을 반환한다.
+`embedding.embed_texts(texts, *, client, model, log_module=None) -> list[list[float]]`는 문자열 목록을 한 번 요청해 입력 순서대로 벡터를 반환한다. 빈 입력은 API 호출 없이 빈 목록을 반환한다.
 
 응답 인덱스·개수·유한한 숫자·벡터 차원을 확인하고 잘못된 응답은 `ValueError`로 알린다. API 예외도 호출자에게 전달한다. 클라이언트 생성·종료·재시도·입력 길이·배치·실패 로그는 호출자 책임이다. 단일 입력 토큰 한도 `MAX_INPUT_TOKENS=8192`를 공유한다.
 
 데이터 준비는 이 함수를 배치별로 호출하며 행별 실패를 유지한다. RAG는 질문 한 개를 임베딩하고 컬렉션 차원과 비교한다.
+
+두 호출자는 `log_module=__name__`을 전달해 각 패키지의 로그 파일에 `token_usage` 이벤트를 기록한다. `api="embeddings"`, `model`, `input_count`와 API 응답의 입력·합계 토큰 수를 보존한다. 임베딩의 출력 토큰은 0이다. 벡터 검증 전에 기록하므로 응답이 검증에 실패해도 받은 사용량은 남는다. 응답에 사용량이 없으면 `usage_source="unavailable"`, `usage=null`로 기록한다. `log_module`을 생략하면 사용량 이벤트를 기록하지 않는다.
 
 ## 로그 함수
 
@@ -16,8 +18,9 @@
 | --- | --- |
 | `configure_logging(log_path, *, logger_name)` | 지정한 패키지 아래의 로그를 UTF-8 JSONL에 누적하고 경고 이상을 콘솔에 짧게 출력 |
 | `log_event(module_name, event, *, level=INFO, context=None, exc_info=False, **details)` | 이벤트와 필요한 식별정보·상세값을 기록 |
-| `log_run(module_name, event_prefix, **details)` | `with` 범위에 실행 ID를 부여하고 시작·완료·실패·중단 및 소요 시간을 기록 |
+| `log_run(module_name, event_prefix, **details)` | `with` 범위에 실행 ID를 부여하고 시작·완료·실패·중단 및 소요 시간을 기록. 정상 완료에 토큰 합계 추가 |
 | `read_logs(log_path, *, offset=0, run_id=None)` | 바이트 위치 이후의 로그를 DataFrame으로 읽고 선택한 실행 ID로 필터링 |
+| `format_run_summary(summary, *, elapsed_seconds=None)` | 종료 로그의 시간·사용 토큰 합계를 한 줄로 변환. 시간 기록이 없으면 전달받은 측정값 사용 |
 
 파일에는 INFO 이상, 콘솔에는 WARNING 이상을 기록한다. 설정을 다시 호출하면 이 모듈이 설치한 핸들러만 교체하며 루트 로거와 다른 패키지의 출력 설정은 유지한다. 일반 Python 로거의 메시지도 JSONL의 `message` 이벤트로 기록할 수 있다.
 
@@ -50,6 +53,8 @@
 ```
 
 종료 이벤트에는 `elapsed_seconds`가 있다. 일반 예외는 이유·traceback을 기록하고 다시 전달하며 `KeyboardInterrupt`는 중단으로 기록하고 다시 전달한다.
+
+정상 완료 이벤트에는 같은 범위에서 기록한 `token_usage`의 `input_tokens`, `output_tokens`, `total_tokens` 합계와 `token_usage_complete`를 추가한다. 사용량 목록은 `ContextVar`로 실행마다 분리하며 LCEL 작업 스레드에서도 공유한다. 중첩 실행은 별도로 집계하고 종료 시 바깥 문맥을 복원한다. 기록된 응답 중 사용량이 누락되면 확인된 값만 합산하고 `token_usage_complete=False`로 표시한다. 모두 누락되면 합계는 `null`, 사용량 이벤트 자체가 없으면 0이다. 이 표시는 SDK 내부 재시도 등 관측하지 못한 요청의 청구 내역까지 보장하지 않는다.
 
 RAG는 `run_rag()`를 이 범위로 감싸 `rag_run_*` 이벤트를 기록한다. 질문은 시작 및 최종 실패에, 답변은 `rag_answer`에 기록하므로 하위 이벤트에서 반복하지 않는다. 초기화 이벤트와 현재 데이터 파이프라인의 이벤트는 실행 ID가 없으며, 문서·단계 식별정보와 바이트 위치로 조사할 수 있다.
 

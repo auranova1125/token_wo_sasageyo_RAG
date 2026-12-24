@@ -85,6 +85,8 @@ CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처�
 | `artifacts/logs/rag.jsonl` | 질문별 실행 ID·시각·상태·검색·컨텍스트·답변·오류 |
 | `artifacts/logs/data_pipeline.jsonl` | 입력·청킹·임베딩·문서별 저장 및 실패 |
 
+두 파일의 `token_usage` 이벤트에 API 응답의 토큰 사용량을 기록한다. RAG 노트북에서는 질문별 임베딩·답변 생성의 입력·출력·합계를 확인할 수 있다.
+
 상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 UTC다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/LOGGING_GUIDE.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
 
 ## 개발과 검증

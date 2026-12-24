@@ -35,7 +35,7 @@ with 종료: 소유한 API 클라이언트 닫기
 `RagState`는 위 연결 안에서만 사용한다. 처리 함수에는 질문·DataFrame·컨텍스트 등 필요한 값을 직접 전달한다. `generate_answer()`는 근거 유무를 `if`로 판단하며, 근거가 있으면 다음 LCEL 체인을 실행한다.
 
 ```text
-질문 → build_messages(질문, 현재 컨텍스트) | 모델 | StrOutputParser | validate_answer
+질문 → build_messages(질문, 현재 컨텍스트) | 모델 | _log_token_usage | StrOutputParser | validate_answer
 ```
 
 ## 준비와 리소스 수명
@@ -132,17 +132,24 @@ CLI·노트북 직접 질답은 질문 실패를 안내하고 다음 질문을 �
 
 ```text
 rag_run_started: 질문
-  retrieval_started → retrieval_hit → retrieval_completed
+  retrieval_started → token_usage(질문 임베딩) → retrieval_hit → retrieval_completed
   context_built: 실제 텍스트·출처·이미지 참조
   generation_started: 모델·프롬프트 버전
+  token_usage: 답변 생성의 입력·출력·합계와 제공된 캐시·추론 토큰 상세
   generation_completed: model_used
   rag_answer: 답변·출처
-rag_run_completed: elapsed_seconds
+rag_run_completed: elapsed_seconds, input_tokens, output_tokens, total_tokens, token_usage_complete
 ```
 
 실패하면 `rag_run_failed`, 중단하면 `rag_run_interrupted`로 끝난다. 질문 전문은 시작과 최종 실패, 답변 전문은 `rag_answer`에 기록한다. 질문 처리의 전체 traceback은 최종 실패에서 한 번 기록한다. `model_used`는 근거 없음 분기를 통과해 모델로 정상 생성했는지 나타내며 요청 횟수는 아니다.
 
+`token_usage`는 API 응답에서 받은 사용량이다. 질문 임베딩은 `api="embeddings"`, 답변 생성은 `api="responses"`로 구분하며 같은 질문의 `run_id`를 공유한다. 생성 응답을 문자열로 변환하기 전에 `AIMessage.usage_metadata`를 기록하므로 빈 답변 검증에 실패해도 사용량은 남는다. 사용량이 없는 응답은 `usage=null`로 구분하며, 모델을 호출하지 않은 분기에서는 생성 사용량 이벤트도 없다. SDK 내부 재시도나 응답을 받지 못한 요청의 사용량까지 집계하는 것은 아니다.
+
+`rag_run_completed`에는 해당 질문의 임베딩·답변 생성 토큰 합계도 기록한다. 일부 응답의 사용량이 없으면 확인된 값만 합산하고 `token_usage_complete=False`로 표시한다. 모든 응답의 사용량이 없으면 합계는 `null`, API 호출 없이 사용량 이벤트가 없으면 0이다. 실패·중단 시에는 기존 개별 `token_usage` 이벤트를 조회한다.
+
+CLI와 노트북의 직접 질답·예시 질문 실행은 이번 실행 이후의 로그를 읽어 `소요 시간: 1.23초 | 사용 토큰: 1,234`처럼 요약한다. 일부 사용량이 누락되면 `(확인된 사용량만)`을 붙이고, 합계 기록이 없으면 `확인 불가`로 표시한다. 시간 기록이 없으면 진입점에서 측정한 시간을 사용한다.
+
 `context_built`에는 실제 전달한 텍스트·출처·이미지 경로를 기록하며 이미지 Base64와 임베딩 벡터는 기록하지 않는다. 이미지 표시는 기록된 경로의 현재 파일을 다시 읽으므로 사후에 파일을 바꾸면 당시 이미지와 달라질 수 있다.
 
-[RAG 노트북](../../notebooks/rag.ipynb)의 저장된 실행 선택 셀에서 `run_id`를 골라 CLI 실행도 분석한다. 이전 로그는 그대로 읽되 실행 ID 도입 전 기록은 ID로 묶을 수 없다. 공통 필드와 조회 예제는 [공통 모듈 가이드](../common/MODULE_GUIDE.md)를 참고한다.
+[RAG 노트북](../../notebooks/rag.ipynb)의 저장된 실행 선택 셀에서 `run_id`를 골라 CLI 실행도 분석한다. **토큰 사용량** 셀에서 선택한 실행의 API·모델별 사용량과 합계를 확인한다. 이전 로그는 그대로 읽되 사용량 기록 전의 로그에서는 토큰 수를 복원하지 않는다. 실행 ID 도입 전 기록은 ID로 묶을 수 없다. 공통 필드와 조회 예제는 [공통 모듈 가이드](../common/MODULE_GUIDE.md)를 참고한다.
 질문 한 건의 검색·컨텍스트·답변·실패를 이어서 확인하는 방법은 [로그 조회·분석 가이드](../../docs/LOGGING_GUIDE.md)에 정리한다.

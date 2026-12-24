@@ -237,6 +237,37 @@ def test_common_embedding_restores_input_order_and_rejects_dimension_mismatch():
         embed_texts(["문서", "질문"], client=client, model=CONFIG.model)
 
 
+@pytest.mark.parametrize("has_usage", [True, False])
+def test_embedding_logs_response_usage_in_the_calling_package(caplog, has_usage):
+    client = Mock()
+    client.embeddings.create.return_value = SimpleNamespace(
+        data=[SimpleNamespace(index=0, embedding=[0.1, 0.2])],
+        usage=SimpleNamespace(prompt_tokens=7, total_tokens=7) if has_usage else None,
+    )
+    with caplog.at_level("INFO", logger="src.data_pipeline.embedding"):
+        result = embed_texts(
+            ["질문"],
+            client=client,
+            model=CONFIG.model,
+            log_module="src.data_pipeline.embedding",
+        )
+    assert result == [[0.1, 0.2]]
+    event = caplog.records[-1].event_payload
+    assert event["event"] == "token_usage"
+    assert event["api"] == "embeddings"
+    assert event["input_count"] == 1
+    if has_usage:
+        assert event["usage_source"] == "api"
+        assert event["usage"] == {
+            "input_tokens": 7,
+            "output_tokens": 0,
+            "total_tokens": 7,
+        }
+    else:
+        assert event["usage_source"] == "unavailable"
+        assert event["usage"] is None
+
+
 def test_failed_rerun_does_not_reuse_previous_vectors(chunks, api):
     previous = embedding.embed_chunks(chunks, CONFIG)
     client = api.return_value.__enter__.return_value

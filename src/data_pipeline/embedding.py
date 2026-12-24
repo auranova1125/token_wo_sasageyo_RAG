@@ -120,6 +120,7 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
                     chunks.loc[batch, "embedding_text"].tolist(),
                     client=client,
                     model=config.model,
+                    log_module=__name__,
                 )
                 if dimensions is None:
                     dimensions = len(vectors[0])

@@ -156,7 +156,10 @@ def retrieve_chunks(
         else:
             stage = "embedding"
             vector = embed_texts(
-                [question], client=client, model=config.embedding_model
+                [question],
+                client=client,
+                model=config.embedding_model,
+                log_module=__name__,
             )[0]
             if len(vector) != collection.metadata["embedding_dimensions"]:
                 raise ValueError("질문 벡터의 차원이 컬렉션과 일치하지 않습니다.")
