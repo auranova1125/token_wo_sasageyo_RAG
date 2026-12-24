@@ -239,14 +239,21 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
 
 
 def read_chunks(
-    config: StorageConfig, *, document_ids: list[str], limit: int = 20
+    config: StorageConfig,
+    *,
+    document_ids: list[str] | None = None,
+    chunk_ids: list[str] | None = None,
+    limit: int = 20,
 ) -> pd.DataFrame:
-    """선택 문서의 StoredChunk 행과 메타데이터 필터 컬럼을 최대 limit개 반환한다.
+    """문서 ID 또는 청크 ID로 StoredChunk 행과 필터 컬럼을 최대 limit개 조회한다.
 
+    조건은 하나 이상 필요하며 둘 다 지정하면 교집합을 조회한다. 빈 ID 목록은 빈 결과다.
     metadata·position·attributes는 dict이며 빈 결과도 같은 컬럼을 갖는다.
     DB 누락·저장 형식 오류는 호출자에게 전달한다. 벡터와 임베딩 API는 사용하지 않는다.
     """
-    if not document_ids:
+    if document_ids is None and chunk_ids is None:
+        raise ValueError("document_ids 또는 chunk_ids 조회 조건이 필요합니다.")
+    if document_ids == [] or chunk_ids == []:
         return pd.DataFrame(columns=_STORED_COLUMNS)
     if not (config.persist_directory / "chroma.sqlite3").is_file():
         raise FileNotFoundError(
@@ -257,8 +264,12 @@ def read_chunks(
         settings=Settings(anonymized_telemetry=False),
     )
     collection = client.get_collection(config.collection_name, embedding_function=None)
+    where = None
+    if document_ids is not None:
+        where = {"document_id": {"$in": document_ids}}
     stored = collection.get(
-        where={"document_id": {"$in": document_ids}},
+        ids=chunk_ids,
+        where=where,
         include=["documents", "metadatas"],
         limit=limit,
     )

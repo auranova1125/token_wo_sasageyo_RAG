@@ -534,7 +534,7 @@ def test_data_pipeline_entrypoint_loads_dotenv_and_preserves_environment(
         return context
 
     api.side_effect = client_with_environment
-    data_main.main()
+    data_main.main(["run"])
     assert seen_keys == [existing_key or "dotenv-test-key"]
     assert pipeline_config.storage.persist_directory.is_dir()
 

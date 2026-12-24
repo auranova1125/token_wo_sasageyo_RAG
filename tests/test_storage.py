@@ -398,3 +398,39 @@ def test_read_chunks_does_not_create_missing_database(storage_config):
     with pytest.raises(FileNotFoundError, match="Chroma DB"):
         storage.read_chunks(storage_config, document_ids=["doc-a"])
     assert not storage_config.persist_directory.exists()
+
+
+def test_read_chunks_by_id_preserves_content_and_does_not_change_records(
+    stored_chunks, storage_config
+):
+    storage.save_chunks(stored_chunks, storage_config)
+    collection = get_collection(storage_config)
+    before = collection.get(include=["documents", "metadatas"])
+    result = storage.read_chunks(storage_config, chunk_ids=["a-image", "b-text"])
+    assert set(result["chunk_id"]) == {"a-image", "b-text"}
+    image = result.loc[result["chunk_id"].eq("a-image")].iloc[0]
+    assert image["content"] == "a.png"
+    assert image["embedding_text"] == "이미지 캡션"
+    assert image["position"] == stored_chunks.at[1, "position"]
+    assert image["attributes"] == stored_chunks.at[1, "attributes"]
+    assert "embedding" not in result.columns
+    assert storage.read_chunks(storage_config, chunk_ids=["missing"]).empty
+    assert (
+        storage.read_chunks(storage_config, chunk_ids=[]).columns.tolist()
+        == result.columns.tolist()
+    )
+    assert collection.get(include=["documents", "metadatas"]) == before
+
+
+def test_read_chunks_combines_document_and_chunk_filters(stored_chunks, storage_config):
+    storage.save_chunks(stored_chunks, storage_config)
+    result = storage.read_chunks(
+        storage_config, document_ids=["doc-a"], chunk_ids=["a-text", "b-text"]
+    )
+    assert result["chunk_id"].tolist() == ["a-text"]
+
+
+def test_read_chunks_requires_a_lookup_condition(storage_config):
+    with pytest.raises(ValueError, match="조회 조건"):
+        storage.read_chunks(storage_config)
+    assert not storage_config.persist_directory.exists()
