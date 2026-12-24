@@ -48,18 +48,30 @@ def convert_value(value, typ):
     return int(number)
 
 
-def load_metadata(csv_path):
+# 같은 파일(sha256 동일)이 발주 기관 이름만 달리해 두 번 실린 행. 빠지는 행 → 남기는 행.
+# 공고 번호가 있는 행을 남기고, 빠지는 행의 발주 기관 이름은 남기는 행의 organization에 덧붙인다.
+# 빠지는 번호(F015, F046)는 비워 둔다: 나머지 F 번호를 다시 매기지 않는다.
+DUPLICATES = {"F015": "F053", "F046": "F021"}
+
+
+def load_metadata(csv_path, duplicates=DUPLICATES):
     """data_list.csv를 읽어 {파일명: (document_id, metadata)}로 돌려준다.
     document_id는 행 번호(0부터)로 만든다: 34번 행 → F034.
     사업 금액 0원은 None(금액 모름)으로 바꾼다. 실제 금액이 아니라 기재되지 않은 값이고(F034 원본에는 예산이 있음),
-    0으로 두면 "1억 원 이하" 같은 금액 필터에 잘못 걸린다. 실제 예산은 본문 블록에서 찾을 수 있다."""
-    out = {}
+    0으로 두면 "1억 원 이하" 같은 금액 필터에 잘못 걸린다. 실제 예산은 본문 블록에서 찾을 수 있다.
+    duplicates의 빠지는 행은 결과에 넣지 않고, 그 발주 기관을 남기는 행에 "기관A, 기관B"로 합친다."""
+    by_id = {}
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for i, row in enumerate(csv.DictReader(f)):
             meta = {name: convert_value(row[col], typ) for col, (name, typ) in METADATA_FIELDS.items()}
             meta["budget"] = meta["budget"] or None
-            out[unicodedata.normalize("NFC", meta["file_name"])] = (f"F{i:03d}", meta)
-    return out
+            by_id[f"F{i:03d}"] = meta
+    for drop, keep in duplicates.items():
+        if drop not in by_id or keep not in by_id:
+            continue
+        names = [by_id[keep]["organization"], by_id.pop(drop)["organization"]]
+        by_id[keep]["organization"] = ", ".join(dict.fromkeys(n for n in names if n)) or None
+    return {unicodedata.normalize("NFC", m["file_name"]): (did, m) for did, m in by_id.items()}
 
 
 # ─── 블록 → 규격 ──────────────────────────────────────────────────────────

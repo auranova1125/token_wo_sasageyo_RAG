@@ -59,6 +59,16 @@ def test_load_metadata(tmp_path):
     assert (meta["notice_round"], meta["budget"]) == (0, None)      # 0차는 그대로, 0원은 금액 모름
 
 
+def test_load_metadata_duplicates(tmp_path):
+    f = tmp_path / "list.csv"
+    f.write_text(",".join(METADATA_FIELDS) + "\n" + ",,이름,,기관B,d,,d,요약,hwp,b.hwp\n"
+                 + "2024,0.0,이름,,기관A,d,,d,요약,hwp,a.hwp\n", encoding="utf-8")
+    out = load_metadata(f, duplicates={"F000": "F001"})
+    assert list(out) == ["a.hwp"]                                   # 빠지는 행은 없음, 번호는 그대로
+    did, meta = out["a.hwp"]
+    assert (did, meta["notice_id"], meta["organization"]) == ("F001", "2024", "기관A, 기관B")
+
+
 def test_to_spec():
     doc = sample()
     assert validate(doc) == []
