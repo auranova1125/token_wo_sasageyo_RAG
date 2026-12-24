@@ -384,7 +384,7 @@ def pdf_headings(blocks):
     """목차 + 번호 규칙으로 제목을 정한 뒤, 붙임 제목의 위치를 바로잡는다.
     "8.1 품질보증요구조건 / 8.2 사업관리요구조건"처럼 제목만 나란히 적고 실제 내용은 뒤에 따로 붙인 경우,
     뒤에서 같은 제목이 다시 나오는 곳을 진짜 제목으로 삼는다."""
-    info = toc_headings(blocks, detect_headings)
+    info = toc_headings(blocks, detect_headings, match_notes_and_attachments=False)
     i = 0
     while i < len(blocks):
         run = [i]

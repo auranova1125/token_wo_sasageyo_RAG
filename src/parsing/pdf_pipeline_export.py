@@ -17,18 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 def convert_pdf_result(result, document_id, source_path, metadata):
     image_base = f"data/images/{document_id}"
     doc = to_spec(result['blocks'], document_id, source_path, metadata, image_base)
-    for block in doc['blocks']:
-        position = block.get('position', {})
-        if block['type'] == 'image':
-            name = position.pop('image', None)
-            if not name or Path(name).name != name:
-                raise ValueError(f"이미지 이름을 확인할 수 없습니다: {block['block_id']}")
-            relative = f'{image_base}/{name}'
-            block['content'] = relative
-            position['image_path'] = relative
-            block.get('attributes', {}).pop('image_path', None)
-        if block['type'] == 'table' and block.get('attributes', {}).get('kind') == 'schedule':
-            block['type'] = 'schedule'
     validate_document(doc)
     return doc
 
