@@ -512,7 +512,9 @@ def test_root_entrypoint_handles_questions_without_running_data_pipeline(
             return value
         raise value
 
-    monkeypatch.setattr("builtins.input", read_question)
+    monkeypatch.setattr(
+        main, "PromptSession", Mock(return_value=Mock(prompt=read_question))
+    )
     main.main()
     output = capsys.readouterr().out
     assert output.count("테스트 RAG 답변") == 2

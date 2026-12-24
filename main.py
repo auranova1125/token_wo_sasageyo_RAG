@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
+from prompt_toolkit import PromptSession
 
 from src.common.logging_utils import configure_logging, log_event
 from src.rag.config import load_config
@@ -66,10 +67,11 @@ def main() -> None:
     print(f"로그 파일: {LOG_PATH}")
     print("RAG 질문 입력을 시작합니다. 각 질문은 대화 이력 없이 처리합니다.")
     print("종료: 종료, exit, quit 또는 Ctrl+C / Ctrl+D")
+    session = PromptSession()
 
     while True:
         try:
-            question = input("\n질문> ").strip()
+            question = session.prompt("\n질문> ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\n종료합니다.")
             break

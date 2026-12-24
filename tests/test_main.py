@@ -2,6 +2,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
+from prompt_toolkit import PromptSession
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 
 import main as cli
 from src.rag.schemas import RagResult
@@ -20,7 +23,9 @@ def entrypoint(monkeypatch):
     )
     resources.load_config = Mock(return_value=resources.config)
     resources.build_rag_chain = Mock(return_value=resources.chain)
-    monkeypatch.setattr("builtins.input", resources.input)
+    resources.session = Mock(prompt=resources.input)
+    resources.create_session = Mock(return_value=resources.session)
+    monkeypatch.setattr(cli, "PromptSession", resources.create_session)
     for name in (
         "load_dotenv",
         "configure_logging",
@@ -59,6 +64,7 @@ def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
         cli.CONFIG_PATH, project_root=cli.PROJECT_ROOT
     )
     entrypoint.build_rag_chain.assert_called_once_with(entrypoint.config)
+    entrypoint.create_session.assert_called_once_with()
     assert entrypoint.run_rag.call_args_list == [
         call("첫 질문", entrypoint.chain),
         call("다음 질문", entrypoint.chain),
@@ -122,4 +128,35 @@ def test_processing_interrupt_exits_cleanly(entrypoint, capsys):
     cli.main()
     assert entrypoint.input.call_count == 1
     entrypoint.log_event.assert_not_called()
+    assert "종료합니다." in capsys.readouterr().out
+
+
+def test_korean_editing_passes_final_buffer_to_pipeline(entrypoint, monkeypatch):
+    with create_pipe_input() as terminal_input:
+        session = PromptSession(input=terminal_input, output=DummyOutput())
+        monkeypatch.setattr(cli, "PromptSession", Mock(return_value=session))
+        terminal_input.send_text("한글")
+        terminal_input.send_bytes(b"\x7f")  # 글 삭제
+        terminal_input.send_text("국")
+        terminal_input.send_bytes(b"\x1b[D")  # 왼쪽으로 이동
+        terminal_input.send_text("의 요구사항은?\r")
+        terminal_input.send_text("종료\r")
+
+        cli.main()
+
+    entrypoint.run_rag.assert_called_once_with("한의 요구사항은?국", entrypoint.chain)
+
+
+def test_prompt_session_ctrl_c_exits_without_processing(
+    entrypoint, monkeypatch, capsys
+):
+    with create_pipe_input() as terminal_input:
+        session = PromptSession(input=terminal_input, output=DummyOutput())
+        monkeypatch.setattr(cli, "PromptSession", Mock(return_value=session))
+        terminal_input.send_text("작성 중인 질문")
+        terminal_input.send_bytes(b"\x03")
+
+        cli.main()
+
+    entrypoint.run_rag.assert_not_called()
     assert "종료합니다." in capsys.readouterr().out
