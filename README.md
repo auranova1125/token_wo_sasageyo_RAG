@@ -26,7 +26,7 @@ cp .env.example .env
 ```
 
 필요한 환경변수는 `.env` 파일에 설정한다.
-루트 `main.py`와 데이터 파이프라인 노트북은 이 파일을 자동으로 읽으며 이미 설정된 환경변수를 우선한다.
+데이터 파이프라인과 RAG의 CLI·노트북은 이 파일을 자동으로 읽으며 이미 설정된 환경변수를 우선한다.
 
 ## 의존성 관리
 
@@ -48,12 +48,34 @@ uv sync --locked
 
 ## 코드 실행
 
+데이터 준비는 필요한 시점에 별도 명령으로 실행한다.
+
 ```bash
-uv run python main.py
+uv run python -m src.data_pipeline
 ```
 
 데이터 파이프라인은 [확인 노트북](notebooks/data_pipeline.ipynb)에서도 독립적으로 실행할 수 있다.
 두 진입점은 `src/data_pipeline`의 같은 설정·실행·로깅 함수를 사용한다.
+실행 로그는 `artifacts/logs/data_pipeline.jsonl` 파일에 누적되며 CLI와 노트북에 저장 위치를 표시한다.
+로그 파일은 `artifacts/`의 Git 추적 제외 규칙을 따른다.
+
+저장된 DB로 RAG를 실행한다. 데이터 준비는 별도로 실행하며 RAG에서 DB를 갱신하지 않는다.
+
+```bash
+uv run python main.py
+```
+
+`configs/rag.yaml`로 검색·컨텍스트·모델을 설정하며, 질문마다 답변과 제공한 근거의 출처를 출력한다.
+질문 처리 실패 시 안내와 로그를 남기고 다음 질문을 받는다. 초기화 실패 시 종료한다.
+`종료`, `exit`, `quit`, Ctrl+C 또는 Ctrl+D로 종료할 수 있다.
+
+[RAG 확인 노트북](notebooks/rag.ipynb)은 `main.py`를 호출하지 않고 같은 RAG 모듈을 직접 사용한다.
+파이프라인 준비 후 직접 질답 셀에서 반복해서 질문하거나, 예시 질문을 선택해 실행할 수 있다.
+직접 질답은 답변과 출처를 바로 표시하고, 종료 후 분석 셀에서 마지막 질문의 검색 순위·컨텍스트·로그를 확인할 수 있다.
+질답·예시 실행 셀에서 API를 호출하며 결과 확인 셀은 API를 다시 호출하지 않는다.
+예시 질문은 `data/examples/questions.json`에서 읽고 노트북의 `question_index`로 선택한다.
+로그는 두 진입점 모두 `artifacts/logs/rag.jsonl`에 누적한다.
+RAG 구현 기준은 [RAG 베이스라인](docs/RAG_BASELINE.md)을 따른다.
 
 ## Jupyter Kernel 등록
 

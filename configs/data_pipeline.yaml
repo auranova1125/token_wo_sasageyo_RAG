@@ -11,3 +11,4 @@ embedding:
 storage:
   persist_directory: data/examples/vector_store
   collection_name: rfp_chunks
+  distance_metric: cosine

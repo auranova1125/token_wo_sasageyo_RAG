@@ -45,7 +45,7 @@ class DocumentMetadata(TypedDict):
 class ParsedDocument(TypedDict):
     """원본 문서 한 건과 그 안의 블록 목록."""
 
-    document_id: str  # F와 세 자리 숫자. 실제 문서와의 대응은 문서 목록 기준.
+    document_id: str  # F000~F099. 실제 문서와의 대응은 문서 목록 기준.
     source_path: str
     metadata: DocumentMetadata
     blocks: list[ParsedBlock]

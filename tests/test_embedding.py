@@ -12,6 +12,7 @@ import yaml
 from chromadb.config import Settings
 from openai import APIConnectionError
 
+from src.common.embedding import embed_texts
 from src.data_pipeline import embedding
 from src.data_pipeline.config import EmbeddingConfig
 from src.data_pipeline.storage import select_storage_chunks
@@ -28,7 +29,7 @@ def chunks():
             "block_id": ["text-001", "image-001", "text-001"],
             "type": ["text", "image", "text"],
             "sequence_in_block": [0, 0, 0],
-            "content": ["  제출 방법  ", "images/a.png", "문의 안내"],
+            "content": ["  제출 방법  ", "a.png", "문의 안내"],
             "source_path": ["a.hwp", "a.hwp", "b.hwp"],
             "metadata": [{}, {}, {}],
             "position": [{}, {}, {}],
@@ -93,7 +94,7 @@ def test_embedding_keeps_one_row_with_exact_api_input_and_matching_vector(chunks
         for text in call.kwargs["input"]
     ]
     assert sent == result["embedding_text"].tolist()
-    assert result.loc[1, "content"] == "images/a.png"
+    assert result.loc[1, "content"] == "a.png"
     pd.testing.assert_frame_equal(selected, result)
 
 
@@ -141,6 +142,19 @@ def test_empty_frame_keeps_schema_and_does_not_call_api(chunks, api):
     api.assert_not_called()
 
 
+@pytest.mark.parametrize("filename", ["images/a.png", "../a.png", r"C:\images\a.png"])
+def test_invalid_image_filename_does_not_get_embedded(chunks, api, caplog, filename):
+    chunks.at[7, "content"] = filename
+    result = embedding.embed_chunks(chunks, CONFIG)
+    assert result.loc[1, "embedding"] is None
+    assert result.loc[[0, 2], "embedding"].notna().all()
+    assert any(
+        json.loads(record.getMessage()).get("chunk_id") == "a-image"
+        for record in caplog.records
+    )
+    assert select_storage_chunks(result)["document_id"].tolist() == ["doc-b"]
+
+
 @pytest.mark.parametrize(
     "limit,value", [("MAX_REQUEST_INPUTS", 2), ("MAX_REQUEST_TOKENS", 20)]
 )
@@ -184,22 +198,43 @@ def test_embed_texts_rejects_invalid_vectors(vector):
         data=[SimpleNamespace(index=0, embedding=vector)]
     )
     with pytest.raises(ValueError):
-        embedding.embed_texts(["문장"], client=client, model=CONFIG.model)
+        embed_texts(["문장"], client=client, model=CONFIG.model)
 
 
-def test_embed_texts_rejects_missing_response_items():
+@pytest.mark.parametrize("indices", [[0], [0, 0], [0, 2], [0, 1, 2]])
+def test_embed_texts_rejects_missing_or_invalid_response_indices(indices):
     client = Mock()
     client.embeddings.create.return_value = SimpleNamespace(
-        data=[SimpleNamespace(index=0, embedding=[0.1, 0.2])]
+        data=[SimpleNamespace(index=index, embedding=[0.1, 0.2]) for index in indices]
     )
     with pytest.raises(ValueError, match="인덱스"):
-        embedding.embed_texts(["문장1", "문장2"], client=client, model=CONFIG.model)
+        embed_texts(["문장1", "문장2"], client=client, model=CONFIG.model)
 
 
 def test_embed_texts_empty_input_does_not_call_api():
     client = Mock()
-    assert embedding.embed_texts([], client=client, model=CONFIG.model) == []
+    assert embed_texts([], client=client, model=CONFIG.model) == []
     client.embeddings.create.assert_not_called()
+
+
+def test_common_embedding_restores_input_order_and_rejects_dimension_mismatch():
+    client = Mock()
+    client.embeddings.create.return_value = SimpleNamespace(
+        data=[
+            SimpleNamespace(index=1, embedding=[0.3, 0.4]),
+            SimpleNamespace(index=0, embedding=[0.1, 0.2]),
+        ]
+    )
+    assert embed_texts(["문서", "질문"], client=client, model=CONFIG.model) == [
+        [0.1, 0.2],
+        [0.3, 0.4],
+    ]
+    client.embeddings.create.assert_called_once_with(
+        model=CONFIG.model, input=["문서", "질문"], encoding_format="float"
+    )
+    client.embeddings.create.return_value.data[0].embedding = [0.3]
+    with pytest.raises(ValueError, match="차원"):
+        embed_texts(["문서", "질문"], client=client, model=CONFIG.model)
 
 
 def test_failed_rerun_does_not_reuse_previous_vectors(chunks, api):
@@ -216,10 +251,10 @@ def test_failed_rerun_does_not_reuse_previous_vectors(chunks, api):
 
 @pytest.fixture
 def pipeline_config(tmp_path, monkeypatch):
-    import main
+    from src.data_pipeline import __main__ as data_main
 
-    config = main.load_data_config(
-        main.DATA_CONFIG_PATH, project_root=main.PROJECT_ROOT
+    config = data_main.load_config(
+        data_main.CONFIG_PATH, project_root=data_main.PROJECT_ROOT
     )
     input_path = tmp_path / config.input_path.name
     input_path.write_bytes(config.input_path.read_bytes())
@@ -228,15 +263,15 @@ def pipeline_config(tmp_path, monkeypatch):
         input_path=input_path,
         storage=replace(config.storage, persist_directory=tmp_path / "chroma"),
     )
-    monkeypatch.setattr(main, "load_data_config", Mock(return_value=config))
+    monkeypatch.setattr(data_main, "load_config", Mock(return_value=config))
     monkeypatch.setattr(
-        main, "DATA_LOG_PATH", tmp_path / "logs" / "data_pipeline.jsonl"
+        data_main, "LOG_PATH", tmp_path / "logs" / "data_pipeline.jsonl"
     )
     return config
 
 
-def test_main_saves_pipeline_result_and_reloads_image_caption(api, pipeline_config):
-    from main import prepare_data
+def test_data_pipeline_entrypoint_saves_and_reloads_image_caption(api, pipeline_config):
+    from src.data_pipeline.__main__ import prepare_data
 
     result = prepare_data()
     assert isinstance(result.chunks, pd.DataFrame)
@@ -264,7 +299,7 @@ def test_main_saves_pipeline_result_and_reloads_image_caption(api, pipeline_conf
 
 
 def test_pipeline_rerun_replaces_changed_chunks(api, pipeline_config):
-    from main import prepare_data
+    from src.data_pipeline.__main__ import prepare_data
 
     previous = prepare_data()
     document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
@@ -282,7 +317,7 @@ def test_pipeline_rerun_replaces_changed_chunks(api, pipeline_config):
 
 
 def test_pipeline_failed_embedding_keeps_existing_index(api, pipeline_config):
-    from main import prepare_data
+    from src.data_pipeline.__main__ import prepare_data
 
     previous = prepare_data()
     collection = chromadb.PersistentClient(
@@ -302,7 +337,7 @@ def test_pipeline_failed_embedding_keeps_existing_index(api, pipeline_config):
 def test_pipeline_without_searchable_chunks_skips_api_and_database(
     api, pipeline_config
 ):
-    from main import prepare_data
+    from src.data_pipeline.__main__ import prepare_data
 
     document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
     document["blocks"] = [
@@ -320,10 +355,10 @@ def test_pipeline_without_searchable_chunks_skips_api_and_database(
 
 @pytest.fixture
 def notebook_cells():
-    import main
+    from src.data_pipeline import __main__ as data_main
 
     notebook = json.loads(
-        (main.PROJECT_ROOT / "notebooks/data_pipeline.ipynb").read_text(
+        (data_main.PROJECT_ROOT / "notebooks/data_pipeline.ipynb").read_text(
             encoding="utf-8"
         )
     )
@@ -336,13 +371,13 @@ def notebook_cells():
 
 @pytest.fixture
 def notebook_project(tmp_path, pipeline_config, monkeypatch):
-    import main
+    from src.data_pipeline import __main__ as data_main
 
     root = tmp_path / "notebook-project"
     (root / "configs").mkdir(parents=True)
     (root / "notebooks").mkdir()
-    (root / "src").symlink_to(main.PROJECT_ROOT / "src", target_is_directory=True)
-    data = yaml.safe_load(main.DATA_CONFIG_PATH.read_text(encoding="utf-8"))
+    (root / "src").symlink_to(data_main.PROJECT_ROOT / "src", target_is_directory=True)
+    data = yaml.safe_load(data_main.CONFIG_PATH.read_text(encoding="utf-8"))
     data["input_path"] = str(pipeline_config.input_path)
     data["storage"]["persist_directory"] = str(
         pipeline_config.storage.persist_directory
@@ -355,9 +390,9 @@ def notebook_project(tmp_path, pipeline_config, monkeypatch):
     monkeypatch.syspath_prepend(str(root))
     monkeypatch.chdir(root / "notebooks")
     monkeypatch.setattr(
-        main,
+        data_main,
         "prepare_data",
-        Mock(side_effect=AssertionError("노트북은 main.py에 의존하면 안 됩니다.")),
+        Mock(side_effect=AssertionError("노트북은 CLI 진입점에 의존하면 안 됩니다.")),
     )
     return root
 
@@ -428,13 +463,13 @@ def test_notebook_empty_result_skips_api_and_index_read(
 
 
 @pytest.mark.parametrize("existing_key", [None, "already-configured-key"])
-def test_main_loads_root_dotenv_before_api_and_preserves_environment(
+def test_data_pipeline_entrypoint_loads_dotenv_and_preserves_environment(
     api, pipeline_config, tmp_path, monkeypatch, existing_key
 ):
-    import main
+    from src.data_pipeline import __main__ as data_main
 
     (tmp_path / ".env").write_text("OPENAI_API_KEY=dotenv-test-key\n", encoding="utf-8")
-    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(data_main, "PROJECT_ROOT", tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", existing_key or "temporary-key")
     if existing_key is None:
         monkeypatch.delenv("OPENAI_API_KEY")
@@ -446,23 +481,59 @@ def test_main_loads_root_dotenv_before_api_and_preserves_environment(
         return context
 
     api.side_effect = client_with_environment
-    main.main()
+    data_main.main()
     assert seen_keys == [existing_key or "dotenv-test-key"]
     assert pipeline_config.storage.persist_directory.is_dir()
+
+
+@pytest.mark.parametrize("ending", ["종료", EOFError, KeyboardInterrupt])
+def test_root_entrypoint_handles_questions_without_running_data_pipeline(
+    api, tmp_path, monkeypatch, capsys, ending
+):
+    import main
+    from src.data_pipeline import pipeline
+    from src.rag.schemas import RagResult
+
+    run = Mock(
+        side_effect=AssertionError("루트 진입점에서 데이터 준비를 실행하면 안 됩니다.")
+    )
+    monkeypatch.setattr(pipeline, "run_pipeline", run)
+    monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(main, "configure_logging", Mock())
+    monkeypatch.setattr(main, "load_config", Mock(return_value=object()))
+    monkeypatch.setattr(main, "build_rag_chain", Mock(return_value=object()))
+    answer = Mock(return_value=RagResult("테스트 RAG 답변", []))
+    monkeypatch.setattr(main, "run_rag", answer)
+    inputs = iter(["   ", "제출 기한은?", "사업 예산은?", ending])
+
+    def read_question(prompt):
+        value = next(inputs)
+        if isinstance(value, str):
+            return value
+        raise value
+
+    monkeypatch.setattr("builtins.input", read_question)
+    main.main()
+    output = capsys.readouterr().out
+    assert output.count("테스트 RAG 답변") == 2
+    assert answer.call_count == 2
+    assert "종료합니다." in output
+    run.assert_not_called()
+    api.assert_not_called()
 
 
 def test_invalid_chunking_is_logged_with_document_and_stage(
     api, pipeline_config, monkeypatch
 ):
-    import main
+    from src.data_pipeline import __main__ as data_main
 
     config = replace(
         pipeline_config, chunking=replace(pipeline_config.chunking, chunk_size=0)
     )
-    monkeypatch.setattr(main, "load_data_config", Mock(return_value=config))
+    monkeypatch.setattr(data_main, "load_config", Mock(return_value=config))
     with pytest.raises(ValueError, match="chunk_size"):
-        main.prepare_data()
-    events = [json.loads(line) for line in main.DATA_LOG_PATH.read_text().splitlines()]
+        data_main.prepare_data()
+    events = [json.loads(line) for line in data_main.LOG_PATH.read_text().splitlines()]
     chunking_error = next(
         event for event in events if event["event"] == "chunking_failed"
     )

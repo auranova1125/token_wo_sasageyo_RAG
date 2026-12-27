@@ -6,7 +6,8 @@ from copy import deepcopy
 import pandas as pd
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from .logging_utils import log_event
+from src.common.logging_utils import log_event
+
 from .schemas import Chunk, ParsedDocument
 
 

@@ -37,11 +37,13 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
-def configure_logging(log_path: str | Path) -> None:
-    """모듈 로그를 JSONL 파일에 누적하고 경고·오류는 터미널에도 출력한다."""
+def configure_logging(log_path: str | Path, *, logger_name: str) -> None:
+    """지정한 패키지의 로그를 JSONL에 누적하고 경고·오류는 터미널에도 출력한다."""
+    if not logger_name.strip():
+        raise ValueError("로그를 기록할 패키지 이름이 필요합니다.")
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    logger = logging.getLogger(__package__)
+    logger = logging.getLogger(logger_name)
     formatter = _JsonFormatter()
     file_handler = logging.FileHandler(log_path, encoding="utf-8")
     console_handler = logging.StreamHandler()
@@ -49,12 +51,12 @@ def configure_logging(log_path: str | Path) -> None:
 
     # 재실행해도 우리가 추가한 핸들러만 교체하며 루트 로거는 변경하지 않는다.
     for handler in logger.handlers[:]:
-        if getattr(handler, "_data_pipeline_handler", False):
+        if getattr(handler, "_rfp_rag_handler", False):
             logger.removeHandler(handler)
             handler.close()
     for handler in (file_handler, console_handler):
         handler.setFormatter(formatter)
-        handler._data_pipeline_handler = True
+        handler._rfp_rag_handler = True
         logger.addHandler(handler)
     logger.setLevel(logging.INFO)
 
