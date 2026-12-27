@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from parsing import llm_diagrams
+from parsing.common_rules import classify_table
 from parsing.diagram_mech import mech_graph, mech_mermaid, mech_ok
 from parsing.llm_diagrams import apply_diagrams, cells_texts
 
@@ -94,3 +95,12 @@ def test_apply_diagrams_not_connected(monkeypatch):
     assert b["type"] == "table" and b["attributes"]["kind"] == "data"
     assert b["content"].startswith("추진 체계\n| ") and "기관 A" in b["content"]
     assert b["attributes"]["diagram_source"] == "not_connected"
+
+
+def test_form_with_flow_arrows_is_not_diagram():
+    flow = [cell(1, k, t) for k, t in enumerate(["신청서 작성", "➔", "접 수", "➔", "결재"])]
+    label = lambda k, t: cell(0, k, t, ALL)
+    kind = lambda cells: classify_table({"rows": 2, "cols": 5, "cells": cells})[0]
+    assert kind([label(0, "접수 번호"), label(1, "처리기간")] + flow) == "data"
+    assert kind([label(0, "접수 번호")] + flow) == "diagram"      # 한 칸만 있으면 양식으로 보지 않는다
+    assert kind(flow) == "diagram"

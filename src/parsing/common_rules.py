@@ -183,6 +183,16 @@ def is_layout(rows, cols, texts):
     return rows * cols <= 1 or len({t.strip() for t in texts} - {""}) <= 2
 
 
+FORM_LABELS = ("접수번호", "처리기간")      # 신청서 양식에만 함께 나오는 칸 (과업변경요청서 등)
+
+
+def is_form(texts):
+    """[신청서 양식] FORM_LABELS로 시작하는 칸이 모두 있는 표. texts: 칸마다 글. 띄어쓰기는 무시한다.
+    양식 아래쪽에 처리 절차 화살표(신청서 작성 → 접수 → …)가 붙어 있어도 도식이 아니라 일반 표로 둔다."""
+    texts = [compact(t) for t in texts]
+    return all(any(t.startswith(label) for t in texts) for label in FORM_LABELS)
+
+
 def classify_table(table):
     """표를 네 종류로 나눈다. 어떤 근거로 나눴는지도 함께 돌려준다.
 
@@ -191,6 +201,7 @@ def classify_table(table):
     - diagram (도식)    : 표로 그린 그림 (조직도·흐름도·구성도) → 구조 파일로 따로 저장
         근거: 화살표가 든 칸 2개 이상, 또는 (칸 6개 이상 + 테두리가 안 보이는 칸 30% 이상 + 빈칸 40% 이상)
               (도식은 칸을 위치 잡기용으로 써서 테두리 없는 빈칸이 많다. 서식 표는 빈칸이 많아도 테두리가 있다)
+        제외: 신청서 양식(is_form)은 절차 화살표가 있어도 일반 표
         한계: 글자 모양·테두리만 보는 추측 규칙이다. 테두리 없는 서명란·그림 모음 표를 도식으로,
               테두리를 다 그린 도식을 일반 표로 볼 수 있다 (10개 문서에서 확인됨).
     - data    (일반 표) : 나머지 → 마크다운 표
@@ -209,7 +220,7 @@ def classify_table(table):
     empty = sum(1 for t in texts if not t)
     info = {"cells": n, "arrow_cells": arrow_cells,
             "borderless_ratio": round(borderless / n, 2), "empty_ratio": round(empty / n, 2)}
-    if n >= 4 and (arrow_cells >= 2 or (n >= 6 and borderless / n >= 0.3 and empty / n >= 0.4)):
+    if n >= 4 and not is_form(texts) and (arrow_cells >= 2 or (n >= 6 and borderless / n >= 0.3 and empty / n >= 0.4)):
         return "diagram", info
     return "data", info
 
