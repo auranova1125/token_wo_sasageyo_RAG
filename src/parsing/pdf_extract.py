@@ -292,7 +292,7 @@ def append_table(a, b, page):
     a["page_end"] = page
 
 
-def extract_pdf(path, image_dir, doc_id):
+def extract_pdf(path, image_dir, doc_id, *, trace=None):
     """PDF를 읽는 순서대로 공통 블록 목록(글·표·그림)으로 바꾼다. 쪽 번호는 파일의 실제 쪽(1부터)이다."""
     image_dir = Path(image_dir)
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -314,7 +314,16 @@ def extract_pdf(path, image_dir, doc_id):
             body = [l for l, r in zip(lines, rep)
                     if not r and not any(center(l["box"]) in c for _, t in tables for c in t["boxes"])]
             items = []                                            # (종류, 내용, 단의 첫 항목인가, 단의 오른쪽 끝)
-            for column in split_columns(page, body, tables):
+            columns = split_columns(page, body, tables)
+            if trace is not None:
+                trace[no] = {
+                    "areas": [tuple(rect) for rect in columns],
+                    "lines": [{"bbox": tuple(line["box"]), "excluded": bool(flag)}
+                              for line, flag in zip(lines, rep)],
+                    "images": [{"xref": info["xref"], "bbox": tuple(info["bbox"]),
+                                "excluded": image_count[image_key(info)] >= 3} for info in infos],
+                }
+            for column in columns:
                 rows = join_rows([l for l in body if center(l["box"]) in column])
                 right = max((r["box"].x1 for r in rows), default=0)
                 part = [(r["box"].y0, "text", r) for r in rows]
