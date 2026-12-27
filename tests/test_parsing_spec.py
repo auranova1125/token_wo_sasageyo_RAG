@@ -66,7 +66,20 @@ def test_load_metadata_duplicates(tmp_path):
     out = load_metadata(f, duplicates={"F000": "F001"})
     assert list(out) == ["a.hwp"]                                   # 빠지는 행은 없음, 번호는 그대로
     did, meta = out["a.hwp"]
-    assert (did, meta["notice_id"], meta["organization"]) == ("F001", "2024", "기관A, 기관B")
+    assert (did, meta["notice_id"], meta["organization"]) == ("F001", "2024", ["기관A", "기관B"])  # 따로따로
+
+
+def test_organization_is_list(tmp_path):
+    f = tmp_path / "list.csv"
+    f.write_text(",".join(METADATA_FIELDS) + "\n" + ",,이름,,기관,d,,d,요약,hwp,a.hwp\n"
+                 + ",,이름,,,d,,d,요약,hwp,b.hwp\n", encoding="utf-8")
+    out = load_metadata(f)
+    assert (out["a.hwp"][1]["organization"], out["b.hwp"][1]["organization"]) == (["기관"], None)
+    doc = sample()
+    doc["metadata"] = {**META, "organization": "기관A, 기관B"}
+    assert validate(doc) == ["metadata.organization 자료형이 list가 아님"]
+    doc["metadata"] = {**META, "organization": []}
+    assert len(validate(doc)) == 1
 
 
 def test_to_spec():
@@ -76,8 +89,8 @@ def test_to_spec():
     assert doc["blocks"][1]["attributes"]["entries"] == [{"title": "1. 개요", "level": 1, "page": 1}]
     assert doc["blocks"][2]["position"] == {"section": "1. 개요", "page_start": 3, "page_end": 4}
     assert doc["blocks"][3]["attributes"]["parent_block_id"] == "F000-cover"
-    image = doc["blocks"][4]                     # 데이터 경로 규격: content와 position.image_path에 그림 경로
-    assert image["content"] == image["position"]["image_path"] == "data/images/F000/a.png"
+    image = doc["blocks"][4]                     # 팀 DATA_LAYOUT: content는 파일명만, 경로는 position.image_path
+    assert (image["content"], image["position"]["image_path"]) == ("a.png", "data/images/F000/a.png")
     assert image["attributes"] == {}
     assert "일정 막대 요약" in doc["blocks"][5]["content"]
 
@@ -103,3 +116,9 @@ def test_validate_paths(tmp_path):
     (tmp_path / "data/images/F000").mkdir(parents=True)
     (tmp_path / "data/images/F000/a.png").write_bytes(b"")
     assert validate(sample(), tmp_path) == []
+
+
+def test_validate_image_content_is_filename():
+    doc = sample()
+    doc["blocks"][4]["content"] = "data/images/F000/a.png"
+    assert len(validate(doc)) == 1
