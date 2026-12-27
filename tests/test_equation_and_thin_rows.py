@@ -66,3 +66,7 @@ def test_real_rows_are_kept(name, t):
     before = to_grid(t)
     assert merge_thin_rows(t) == 0, name
     assert to_grid(t) == before
+
+
+def test_decode_text_converts_private_use_arrow():
+    assert decode_text("접수 \uf0e8 검토".encode("utf-16le")) == "접수 ➔ 검토"
