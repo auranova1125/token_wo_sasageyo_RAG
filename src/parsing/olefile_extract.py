@@ -11,6 +11,10 @@ TAG_LIST_HEADER = 72   # 셀 시작 (셀 위치·합침 정보)
 TAG_TABLE = 77         # 표 정보 (행·열 개수)
 SKIP_CTRLS = {"head", "foot"}   # 머리말·꼬리말은 쪽마다 반복되는 장식이라 제외
 
+# 한컴은 화살표로 보여 주지만 표준 문자가 아닌 글자(사용자 정의 영역) → 표준 문자.
+# 그대로 두면 칸 그림에서 깨지고, 도식 판정(common_rules.ARROWS)이 화살표로 세지 못한다.
+SPECIAL_CHARS = {0xF0E8: "➔"}   # Wingdings 0xE8 자리
+
 
 def read_records(data):
     """압축 푼 섹션 데이터를 (기록 번호, 깊이, 내용)으로 하나씩 꺼낸다."""
@@ -28,7 +32,7 @@ def read_records(data):
 
 def decode_text(payload, equation_mark=""):
     """문단 글자 기록을 글자로 바꾼다. 표·그림 위치 표시 같은 제어 문자는 건너뛴다.
-    equation_mark를 주면 수식이 있던 자리에 그 글자를 남긴다."""
+    equation_mark를 주면 수식이 있던 자리에 그 글자를 남긴다. 특수 코드 화살표는 표준 화살표로 바꾼다."""
     out = bytearray()
     i = 0
     while i + 2 <= len(payload):
@@ -50,7 +54,7 @@ def decode_text(payload, equation_mark=""):
             elif payload[i + 2:i + 6] == b"deqe":                    # 수식 "eqed" (거꾸로 저장됨)
                 out += equation_mark.encode("utf-16le")
             i += 16
-    return out.decode("utf-16le", errors="ignore").strip()
+    return out.decode("utf-16le", errors="ignore").translate(SPECIAL_CHARS).strip()
 
 
 class Table:
