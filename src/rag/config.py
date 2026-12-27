@@ -1,0 +1,158 @@
+import logging
+from dataclasses import dataclass
+from pathlib import Path, PureWindowsPath
+from typing import Any
+
+import yaml
+
+from src.common.logging_utils import log_event
+from src.data_pipeline.schemas import DocumentMetadata
+
+
+@dataclass(frozen=True)
+class RetrievalConfig:
+    persist_directory: Path
+    collection_name: str
+    embedding_model: str
+    top_k: int
+    distance_metric: str = "cosine"
+
+
+@dataclass(frozen=True)
+class ContextConfig:
+    metadata_fields: tuple[str, ...]
+    image_directory: Path
+
+
+@dataclass(frozen=True)
+class GenerationConfig:
+    model: str
+
+
+@dataclass(frozen=True)
+class RagConfig:
+    project_root: Path
+    retrieval: RetrievalConfig
+    context: ContextConfig
+    generation: GenerationConfig
+
+
+def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
+    value = data.get(name)
+    if not isinstance(value, dict):
+        raise TypeError(f"{name} 설정은 YAML 객체 형식이어야 합니다.")
+    return value
+
+
+def _required_text(section: dict[str, Any], field: str, *, name: str) -> str:
+    value = section.get(field)
+    if not isinstance(value, str):
+        raise TypeError(f"{name}.{field}는 문자열이어야 합니다.")
+    if not value.strip():
+        raise ValueError(f"{name}.{field}는 비어 있을 수 없습니다.")
+    return value
+
+
+def load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
+    """RAG 설정을 검증하고 성공·실패를 공통 형식으로 기록한다."""
+    try:
+        config = _load_config(path, project_root=project_root)
+    except Exception as error:
+        log_event(
+            __name__,
+            "configuration_failed",
+            level=logging.ERROR,
+            config_path=Path(path),
+            reason=f"{type(error).__name__}: {error}",
+            exc_info=True,
+        )
+        raise
+    log_event(__name__, "configuration_loaded", config_path=Path(path))
+    return config
+
+
+def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
+    """configs 바로 아래의 설정을 읽는다. DB·모델은 초기화하지 않는다."""
+    project_root = Path(project_root).resolve()
+    config_path = Path(path).resolve()
+    expected_directory = project_root / "configs"
+    if config_path.parent != expected_directory:
+        raise ValueError(
+            f"설정 파일은 {expected_directory} 바로 아래에 있어야 합니다. "
+            f"전달된 경로: {config_path}"
+        )
+    if not config_path.is_file():
+        raise FileNotFoundError(f"설정 파일을 찾을 수 없습니다: {config_path}")
+
+    with config_path.open(encoding="utf-8") as file:
+        data = yaml.safe_load(file)
+    if not isinstance(data, dict):
+        raise TypeError("설정 파일은 YAML 객체 형식이어야 합니다.")
+
+    retrieval = _section(data, "retrieval")
+    persist_directory = Path(
+        _required_text(retrieval, "persist_directory", name="retrieval")
+    )
+    if not persist_directory.is_absolute():
+        persist_directory = project_root / persist_directory
+    persist_directory = persist_directory.resolve()
+    if persist_directory.exists() and not persist_directory.is_dir():
+        raise ValueError(f"저장 경로가 디렉터리가 아닙니다: {persist_directory}")
+
+    top_k = retrieval.get("top_k")
+    if type(top_k) is not int:
+        raise TypeError("retrieval.top_k는 정수여야 합니다.")
+    if top_k <= 0:
+        raise ValueError("retrieval.top_k는 0보다 커야 합니다.")
+
+    distance_metric = _required_text(retrieval, "distance_metric", name="retrieval")
+    if distance_metric not in {"cosine", "l2", "ip"}:
+        raise ValueError(
+            "retrieval.distance_metric은 cosine, l2, ip 중 하나여야 합니다."
+        )
+
+    context = _section(data, "context")
+    image_directory = Path(_required_text(context, "image_directory", name="context"))
+    if image_directory.is_absolute() or PureWindowsPath(str(image_directory)).drive:
+        raise ValueError(
+            "context.image_directory는 프로젝트 기준 상대 경로여야 합니다."
+        )
+    image_path = (project_root / image_directory).resolve()
+    if not image_path.is_relative_to(project_root):
+        raise ValueError("context.image_directory가 프로젝트 루트 밖을 가리킵니다.")
+    if image_path.exists() and not image_path.is_dir():
+        raise ValueError("context.image_directory는 디렉터리 경로여야 합니다.")
+    metadata_fields = context.get("metadata_fields")
+    if not isinstance(metadata_fields, list) or not all(
+        isinstance(field, str) for field in metadata_fields
+    ):
+        raise TypeError("context.metadata_fields는 문자열 목록이어야 합니다.")
+    if not metadata_fields:
+        raise ValueError("context.metadata_fields는 비어 있을 수 없습니다.")
+    unknown_fields = set(metadata_fields) - DocumentMetadata.__annotations__.keys()
+    if unknown_fields:
+        raise ValueError(f"알 수 없는 메타데이터 필드: {sorted(unknown_fields)}")
+    if len(metadata_fields) != len(set(metadata_fields)):
+        raise ValueError("context.metadata_fields에 중복 필드를 지정할 수 없습니다.")
+
+    generation = _section(data, "generation")
+    return RagConfig(
+        project_root=project_root,
+        retrieval=RetrievalConfig(
+            persist_directory=persist_directory,
+            collection_name=_required_text(
+                retrieval, "collection_name", name="retrieval"
+            ),
+            embedding_model=_required_text(
+                retrieval, "embedding_model", name="retrieval"
+            ),
+            top_k=top_k,
+            distance_metric=distance_metric,
+        ),
+        context=ContextConfig(
+            metadata_fields=tuple(metadata_fields), image_directory=image_directory
+        ),
+        generation=GenerationConfig(
+            model=_required_text(generation, "model", name="generation")
+        ),
+    )

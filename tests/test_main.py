@@ -1,0 +1,125 @@
+from types import SimpleNamespace
+from unittest.mock import Mock, call
+
+import pytest
+
+import main as cli
+from src.rag.schemas import RagResult
+
+
+@pytest.fixture
+def entrypoint(monkeypatch):
+    resources = SimpleNamespace(
+        config=object(),
+        chain=object(),
+        input=Mock(),
+        load_dotenv=Mock(),
+        configure_logging=Mock(),
+        log_event=Mock(),
+        run_rag=Mock(return_value=RagResult("테스트 답변", [])),
+    )
+    resources.load_config = Mock(return_value=resources.config)
+    resources.build_rag_chain = Mock(return_value=resources.chain)
+    monkeypatch.setattr("builtins.input", resources.input)
+    for name in (
+        "load_dotenv",
+        "configure_logging",
+        "log_event",
+        "load_config",
+        "build_rag_chain",
+        "run_rag",
+    ):
+        monkeypatch.setattr(cli, name, getattr(resources, name))
+    return resources
+
+
+def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
+    entrypoint.input.side_effect = ["  ", " 첫 질문 ", "다음 질문", "QUIT"]
+    source = {
+        "citation_id": "C1",
+        "evidence_type": "image",
+        "document_id": "F001",
+        "file_name": "예시.hwp",
+        "source_path": "data/raw/documents/예시.hwp",
+        "block_id": "image-001",
+        "position": {"page_start": 2, "page_end": 3, "section": "시스템 구성"},
+        "image_path": "data/images/F001/system.png",
+    }
+    entrypoint.run_rag.return_value = RagResult("확인했습니다. [C1]", [source])
+
+    cli.main()
+
+    entrypoint.load_dotenv.assert_called_once_with(
+        cli.PROJECT_ROOT / ".env", override=False
+    )
+    entrypoint.configure_logging.assert_called_once_with(
+        cli.LOG_PATH, logger_name="src.rag"
+    )
+    entrypoint.load_config.assert_called_once_with(
+        cli.CONFIG_PATH, project_root=cli.PROJECT_ROOT
+    )
+    entrypoint.build_rag_chain.assert_called_once_with(entrypoint.config)
+    assert entrypoint.run_rag.call_args_list == [
+        call("첫 질문", entrypoint.chain),
+        call("다음 질문", entrypoint.chain),
+    ]
+    output = capsys.readouterr().out
+    for expected in (
+        "확인했습니다. [C1]",
+        "[C1] 문서 F001",
+        source["source_path"],
+        "블록: image-001",
+        "절: 시스템 구성",
+        "페이지: 2~3",
+        source["image_path"],
+        "종료합니다.",
+    ):
+        assert expected in output
+
+
+def test_failed_question_is_logged_and_next_question_runs(entrypoint, capsys):
+    entrypoint.input.side_effect = ["실패할 질문", "다음 질문", "종료"]
+    entrypoint.run_rag.side_effect = [
+        RuntimeError("API 요청 실패"),
+        RagResult("다음 질문의 답변", []),
+    ]
+
+    cli.main()
+
+    assert entrypoint.run_rag.call_count == 2
+    event = entrypoint.log_event.call_args
+    assert event.args == ("src.rag.cli", "question_failed")
+    assert event.kwargs["question"] == "실패할 질문"
+    assert event.kwargs["exc_info"] is True
+    output = capsys.readouterr().out
+    assert "질문 처리에 실패했습니다: API 요청 실패" in output
+    assert "다음 질문의 답변" in output
+
+
+@pytest.mark.parametrize("stage", ["load_config", "build_rag_chain"])
+def test_initialization_failure_exits_before_input(entrypoint, capsys, stage):
+    getattr(entrypoint, stage).side_effect = FileNotFoundError("설정 또는 DB 누락")
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+    assert error.value.code == 1
+    entrypoint.input.assert_not_called()
+    entrypoint.run_rag.assert_not_called()
+    assert entrypoint.log_event.call_args.args[1] == "rag_initialization_failed"
+    assert "RAG 초기화에 실패했습니다" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("signal", [EOFError, KeyboardInterrupt])
+def test_input_interrupt_exits_cleanly(entrypoint, capsys, signal):
+    entrypoint.input.side_effect = signal
+    cli.main()
+    entrypoint.run_rag.assert_not_called()
+    assert "종료합니다." in capsys.readouterr().out
+
+
+def test_processing_interrupt_exits_cleanly(entrypoint, capsys):
+    entrypoint.input.side_effect = ["질문"]
+    entrypoint.run_rag.side_effect = KeyboardInterrupt
+    cli.main()
+    assert entrypoint.input.call_count == 1
+    entrypoint.log_event.assert_not_called()
+    assert "종료합니다." in capsys.readouterr().out
