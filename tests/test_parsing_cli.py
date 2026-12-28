@@ -109,7 +109,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     monkeypatch.setattr(cli, "LOG_PATH", tmp_path / "artifacts/logs/parsing.jsonl")
     parse = Mock(wraps=parser.parse_document)
     monkeypatch.setattr(pipeline, "parse_document", parse)
-    assert cli.main([]) == 0
+    assert cli.main(["--all"]) == 0
     assert parse.call_count == 2
     for call in parse.call_args_list:
         assert call.kwargs["headings"] == "llm"
@@ -165,6 +165,20 @@ def test_all_and_document_ids_are_mutually_exclusive():
     with pytest.raises(SystemExit) as error:
         cli.main(["--all", "F000"])
     assert error.value.code == 2
+
+
+@pytest.mark.parametrize("arguments", [[], ["--input-dir", "tmp/raw"]])
+def test_cli_requires_scope_before_initialization(monkeypatch, arguments):
+    cli = importlib.import_module("src.parsing.__main__")
+    load = Mock()
+    run = Mock()
+    monkeypatch.setattr(cli, "load_config", load)
+    monkeypatch.setattr(cli, "run_pipeline", run)
+    with pytest.raises(SystemExit) as error:
+        cli.main(arguments)
+    assert error.value.code == 2
+    load.assert_not_called()
+    run.assert_not_called()
 
 
 def test_package_import_and_help_work_without_legacy_path_or_kordoc():

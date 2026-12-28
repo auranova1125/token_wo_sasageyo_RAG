@@ -84,5 +84,26 @@ def test_notebook_cells_use_shared_modules_without_cli_or_real_api(
     assert namespace["blocks"].iloc[0]["content_length"] == len("합성 본문")
     assert show.call_count >= 4
     namespace["document_ids"] = []
+    namespace["run_all"] = True
     exec(compile(cells[2], "parsing.ipynb:run", "exec"), namespace)  # noqa: S102 - 동일 실행 셀의 전체 범위 호출을 검증한다.
     assert run.call_args.args == (settings, [])
+
+
+def test_notebook_rejects_ambiguous_scope_before_run(monkeypatch):
+    import pytest
+
+    root = Path(__file__).resolve().parents[1]
+    notebook = json.loads((root / "notebooks/parsing.ipynb").read_text())
+    cell = next(
+        "".join(c["source"])
+        for c in notebook["cells"]
+        if c["cell_type"] == "code" and "result = run_pipeline" in "".join(c["source"])
+    )
+    run = Mock()
+    for run_all, document_ids in ((False, []), (True, ["F024"])):
+        with pytest.raises(ValueError, match="문서 ID"):
+            exec(  # noqa: S102 - 저장소 노트북 셀을 모의 의존성으로 검증한다.
+                compile(cell, "parsing.ipynb:run", "exec"),
+                {"run_all": run_all, "document_ids": document_ids, "run_pipeline": run},
+            )
+    run.assert_not_called()

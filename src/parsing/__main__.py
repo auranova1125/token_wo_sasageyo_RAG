@@ -22,17 +22,17 @@ def main(argv: list[str] | None = None) -> int:
         prog="python -m src.parsing",
         description="등록된 HWP·PDF를 문서별 JSON으로 파싱한다.",
     )
+    parser.add_argument("document_id", nargs="*", help="처리할 문서 ID")
     parser.add_argument(
-        "document_id", nargs="*", help="생략하면 입력 폴더의 전체 등록 문서"
-    )
-    parser.add_argument(
-        "--all", action="store_true", help="전체 처리: 인자를 생략한 실행과 동일"
+        "--all", action="store_true", help="입력 폴더의 전체 등록 문서 처리"
     )
     parser.add_argument("--input-dir", help="프로젝트 기준 원본 폴더 상대 경로")
     parser.add_argument("--output-dir", help="프로젝트 기준 JSON 출력 폴더 상대 경로")
     args = parser.parse_args(argv)
     if args.all and args.document_id:
         parser.error("--all과 문서 ID는 함께 지정할 수 없습니다.")
+    if not args.all and not args.document_id:
+        parser.error("처리할 문서 ID 또는 --all을 지정해야 합니다.")
     configure_logging(LOG_PATH, logger_name="src.parsing")
     try:
         load_dotenv(PROJECT_ROOT / ".env")
