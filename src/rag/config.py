@@ -11,6 +11,8 @@ from src.data_pipeline.schemas import DocumentMetadata
 
 @dataclass(frozen=True)
 class RetrievalConfig:
+    """기존 Chroma 컬렉션과 같은 임베딩 모델·거리 기준을 사용하는 검색 설정."""
+
     persist_directory: Path
     collection_name: str
     embedding_model: str
@@ -20,17 +22,23 @@ class RetrievalConfig:
 
 @dataclass(frozen=True)
 class ContextConfig:
+    """답변에 제공할 문서 필드와 프로젝트 기준 상대 이미지 디렉터리."""
+
     metadata_fields: tuple[str, ...]
     image_directory: Path
 
 
 @dataclass(frozen=True)
 class GenerationConfig:
+    """Responses API로 호출할 답변 모델. 온도는 지정하지 않는다."""
+
     model: str
 
 
 @dataclass(frozen=True)
 class RagConfig:
+    """검색·컨텍스트·생성 모듈이 공유하는 검증 완료 설정."""
+
     project_root: Path
     retrieval: RetrievalConfig
     context: ContextConfig
@@ -54,7 +62,10 @@ def _required_text(section: dict[str, Any], field: str, *, name: str) -> str:
 
 
 def load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
-    """RAG 설정을 검증하고 성공·실패를 공통 형식으로 기록한다."""
+    """프로젝트의 configs 바로 아래 YAML을 읽어 RagConfig를 반환한다.
+
+    경로·필수 필드·값이 잘못되면 로그를 남기고 예외를 전달한다. DB·API는 열지 않는다.
+    """
     try:
         config = _load_config(path, project_root=project_root)
     except Exception as error:

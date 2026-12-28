@@ -25,13 +25,16 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     config = load_config(path, project_root=tmp_path)
 
     assert config.project_root == tmp_path
-    assert config.retrieval.persist_directory == tmp_path / "data/examples/vector_store"
+    assert (
+        config.retrieval.persist_directory
+        == tmp_path / "data/synthetic_examples/vector_store"
+    )
     assert config.retrieval.collection_name == "rfp_chunks"
     assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
     assert config.retrieval.top_k == 5
     assert config.generation.model == "gpt-6-luna"
-    assert config.context.image_directory == Path("data/examples/images")
+    assert config.context.image_directory == Path("data/synthetic_examples/images")
     assert not config.context.image_directory.is_absolute()
     assert config.context.metadata_fields == (
         "project_name",
@@ -57,7 +60,10 @@ def test_relative_paths_resolve_from_project_root_not_cwd(
 
     config = load_config(path, project_root=tmp_path)
 
-    assert config.retrieval.persist_directory == tmp_path / "data/examples/vector_store"
+    assert (
+        config.retrieval.persist_directory
+        == tmp_path / "data/synthetic_examples/vector_store"
+    )
 
 
 def test_absolute_database_path_is_preserved(tmp_path, config_data):

@@ -1,4 +1,3 @@
-import json
 import logging
 from dataclasses import replace
 from types import SimpleNamespace
@@ -14,7 +13,7 @@ from openai import APIConnectionError
 
 from src.data_pipeline.config import StorageConfig
 from src.data_pipeline.schemas import DocumentMetadata
-from src.data_pipeline.storage import save_chunks
+from src.data_pipeline.storage import read_chunks, save_chunks
 from src.rag import retrieval
 from src.rag.config import RetrievalConfig
 from src.rag.schemas import RetrievedChunk
@@ -112,6 +111,19 @@ def test_search_restores_all_types_and_source_fields_without_changing_storage(
     assert chunks.iloc[-1]["attributes"]["generated_image_caption"] == "이미지 캡션"
     assert chunks.iloc[-1]["parsed_document_file"] == "F002.json"
     assert collection.get(include=["documents", "metadatas"]) == before
+    stored = read_chunks(
+        StorageConfig(config.persist_directory, config.collection_name),
+        document_ids=["F001", "F002"],
+    ).set_index("chunk_id")
+    for chunk in chunks.to_dict("records"):
+        for field in (
+            "content",
+            "embedding_text",
+            "metadata",
+            "position",
+            "attributes",
+        ):
+            assert chunk[field] == stored.loc[chunk["chunk_id"], field]
     client.embeddings.create.assert_called_once_with(
         model=config.embedding_model, input=["제출 방법은?"], encoding_format="float"
     )
@@ -169,7 +181,7 @@ def test_open_collection_checks_metric_and_logs_search_policy(
 ):
     with caplog.at_level(logging.INFO, logger="src.rag.retrieval"):
         opened = retrieval.open_collection(config)
-    ready = json.loads(caplog.records[-1].getMessage())
+    ready = caplog.records[-1].event_payload
     assert ready["distance_metric"] == opened.configuration["hnsw"]["space"] == "cosine"
     assert ready["search_method"] == "dense"
     with pytest.raises(ValueError, match="거리 기준"):
@@ -220,7 +232,7 @@ def test_invalid_question_is_logged_without_api_request(
         retrieval.retrieve_chunks(
             question, config=config, collection=collection, client=client
         )
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "retrieval_failed"
     assert event["stage"] == "question"
     client.embeddings.create.assert_not_called()
@@ -240,7 +252,7 @@ def test_query_vector_dimension_mismatch_is_logged_before_search(
             "제출 방법은?", config=config, collection=collection, client=client
         )
     query.assert_not_called()
-    assert json.loads(caplog.records[-1].getMessage())["stage"] == "embedding"
+    assert caplog.records[-1].event_payload["stage"] == "embedding"
 
 
 def test_api_failure_does_not_prevent_next_question(config, collection, client, caplog):
@@ -253,7 +265,7 @@ def test_api_failure_does_not_prevent_next_question(config, collection, client, 
         retrieval.retrieve_chunks(
             "첫 질문", config=config, collection=collection, client=client
         )
-    assert json.loads(caplog.records[-1].getMessage())["stage"] == "embedding"
+    assert caplog.records[-1].event_payload["stage"] == "embedding"
     assert not retrieval.retrieve_chunks(
         "다음 질문", config=config, collection=collection, client=client
     ).empty
@@ -270,7 +282,7 @@ def test_database_query_failure_is_logged_and_propagated(
         retrieval.retrieve_chunks(
             "제출 방법은?", config=config, collection=collection, client=client
         )
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "retrieval_failed"
     assert event["stage"] == "search"
 
@@ -286,7 +298,7 @@ def test_corrupt_row_is_logged_and_skipped_without_renumbering_other_hits(
     )
     assert chunks["rank"].tolist() == [2, 3, 4, 5]
     assert "chunk-0" not in chunks["chunk_id"].tolist()
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "retrieval_chunk_skipped"
     assert event["chunk_id"] == "chunk-0"
     assert event["rank"] == 1

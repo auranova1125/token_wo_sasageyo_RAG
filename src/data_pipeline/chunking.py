@@ -17,7 +17,11 @@ def chunk_document(
     chunk_size: int,
     chunk_overlap: int,
 ) -> pd.DataFrame:
-    """문서의 블록 순서를 유지하면서 청크 한 개를 한 행으로 반환한다."""
+    """검증된 ParsedDocument를 Chunk 행의 DataFrame으로 변환한다.
+
+    텍스트만 글자 수로 나누고 표·일정표·도식·이미지는 한 블록을 한 청크로 유지한다.
+    표지·목차와 빈 텍스트는 제외하며 빈 결과에도 Chunk 컬럼을 유지한다.
+    """
     if chunk_size <= 0 or not 0 <= chunk_overlap < chunk_size:
         log_event(
             __name__,
@@ -64,11 +68,8 @@ def chunk_document(
                     document_id=document["document_id"],
                     reason="empty_text_content",
                 )
-            content_segments = (
-                splitter.split_text(block["content"])
-                if block["content"].strip()
-                else []
-            )
+                continue
+            content_segments = splitter.split_text(block["content"])
         else:
             # 표·일정표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
             content_segments = [block["content"]]
@@ -84,7 +85,7 @@ def chunk_document(
                 ],
                 ensure_ascii=False,
             )
-            chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+            chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
             chunk: Chunk = {
                 "chunk_id": chunk_id,

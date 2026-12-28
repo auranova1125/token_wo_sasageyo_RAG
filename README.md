@@ -1,94 +1,120 @@
 # token_wo_sasageyo_RAG
-Sprint AI 팀 프로젝트 RAG(Retrieval-Augmented Generation)
 
-## 프로젝트 개요
+공공입찰 컨설턴트의 RFP 검토를 지원하는 RAG 프로젝트다. HWP·PDF 문서 100건과 메타데이터에서 관련 내용을 검색하고, 본문·표·일정표·도식·원본 이미지를 근거로 한국어 답변과 출처를 제공한다.
 
-공공입찰 컨설턴트의 RFP 검토 업무를 지원하는 사내 RAG 시스템을 구축한다. 실제 RFP 문서 100건과 메타데이터를 활용하여 필요한 정보를 검색하고 원본 문서에 근거한 답변과 요약을 제공한다.
+## 전체 흐름과 모듈
 
-## 협업 일지
-- [김대현 협업 일지](https://app.notion.com/p/auranova25/437d31206d348096accfc6b6e3d9e8f4?source=copy_link)
-- [권영현 협업 일지](https://app.notion.com/p/43813527a9368118aa1bd3717acbc647?source=copy_link)
-- [이채정 협업 일지](https://app.notion.com/p/43739b558df98034aec1ee4a74a832fe)
+```text
+문서 파싱·이미지 캡션 생성
+  → 파싱 JSON·이미지 준비
+  → data_pipeline: 입력 검증 → 청킹 → 임베딩 → Chroma 저장
+  → rag: 질문 → 검색 → 컨텍스트 구성 → 답변과 출처
+```
 
-## 개발 환경
+데이터 준비와 질의응답은 별도 작업이다. RAG 실행은 기존 DB를 읽으며 청킹·문서 임베딩·DB 갱신을 반복하지 않는다.
 
-- Python 3.12
-- 패키지 및 가상환경 관리: uv
-- 실행 환경: Local / GCP JupyterHub
+| 위치 | 역할 | 상세 문서 |
+| --- | --- | --- |
+| `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
+| `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
+| `src/common/` | 공통 임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
+| `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
+| `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/data_pipeline.ipynb), [RAG](notebooks/rag.ipynb) |
+| `docs/` | 데이터 경로와 베이스라인 선택 기준 | [데이터 규격](docs/DATA_LAYOUT.md), [RAG 기준·실험 변인](docs/RAG_BASELINE.md) |
+| `tests/` | 모의 API와 임시 DB를 사용하는 동작 검증 | 아래 검증 명령 참고 |
 
-## 초기 설정
+파싱과 캡션 생성은 이 두 파이프라인의 선행 작업이다. 모듈 사이의 필드·자료형은 각 `schemas.py`, 처리 의미와 실패 정책은 모듈 가이드와 함수 독스트링을 기준으로 한다.
 
-[uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치한 후 Repository 루트에서 다음 명령어를 실행한다.
+## 실행 준비
+
+Python 3.12와 [uv](https://docs.astral.sh/uv/getting-started/installation/)를 사용한다. 프로젝트 루트에서 실행한다.
 
 ```bash
 uv sync --locked
 cp .env.example .env
 ```
 
-필요한 환경변수는 `.env` 파일에 설정한다.
-데이터 파이프라인과 RAG의 CLI·노트북은 이 파일을 자동으로 읽으며 이미 설정된 환경변수를 우선한다.
+`.env`에 `OPENAI_API_KEY`를 설정한다. 적재·질답 CLI와 노트북이 자동으로 읽으며 이미 설정된 환경변수는 유지한다. 저장된 청크 조회에는 API 키가 필요하지 않다.
 
-## 의존성 관리
+현재 설정은 `data/synthetic_examples/`의 합성 예시를 사용한다. 이 폴더의 JSON·HTML·질문 목록과 제공된 이미지는 Git으로 공유한다. 벡터 DB는 적재 명령으로 생성하거나 별도로 공유받는다. 실제 원본·파싱 데이터는 계속 Git에서 제외한다. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
+
+| 실행 | 준비할 데이터 | 설정 |
+| --- | --- | --- |
+| 데이터 준비 | `data/synthetic_examples/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
+| RAG | 해당 파싱 JSON으로 만든 `data/synthetic_examples/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
+| 노트북의 예시 질문 | 위 데이터와 `data/synthetic_examples/questions.json`의 문자열 배열 | 노트북의 `question_index` |
+
+원본 HWP·PDF도 직접 열람하려면 공유받아 배치한다. 실제 문서로 전환할 때는 두 YAML의 DB 경로·컬렉션·모델·거리 기준을 맞추고 이미지 루트도 함께 변경한다.
+
+## 데이터 준비 실행
 
 ```bash
-# 패키지 추가
+uv run --locked python -m src.data_pipeline run
+```
+
+`input_path`에 디렉터리를 지정하면 하위 JSON을 재귀적으로 찾아 처리하고 Chroma를 갱신한다. 기본값은 `data/synthetic_examples/parsed`이며 실제 데이터는 `data/parsed`로 지정한다. 특정 문서만 처리하려면 JSON 파일 경로를 지정할 수도 있다.
+
+같은 문서를 다시 실행하면 그 문서의 청크를 교체하며, 일부 임베딩 실패 시 해당 문서의 교체를 보류한다. 입력에 없는 문서의 저장본은 유지한다. 모든 입력을 먼저 검증하며 파일·규격 오류나 문서 ID 중복이 있으면 임베딩 전에 중단한다. 실제 임베딩 API를 호출하므로 데이터가 바뀌었거나 DB가 필요할 때 실행한다.
+
+[데이터 파이프라인 노트북](notebooks/data_pipeline.ipynb)에서도 같은 모듈을 직접 실행하고 청크·임베딩·저장 결과를 확인할 수 있다.
+
+저장된 청크 ID의 원문·임베딩 입력·위치·문서 메타데이터·부가 정보는 다음 명령으로 조회한다. 원문·임베딩 입력의 글자 수와 임베딩 토큰 수도 표시하며, 같은 본문은 한 번만 출력한다. 청크 ID는 16자리 16진수다. `configs/data_pipeline.yaml`의 저장 DB를 읽으며 API 호출이나 청크 갱신을 수행하지 않는다.
+
+```bash
+uv run --locked python -m src.data_pipeline show-chunk <청크ID>
+```
+
+서브커맨드 없이 실행하면 사용법만 표시한다. `show-chunk`에서 ID를 찾지 못하면 안내 후 종료 코드 1로 끝난다.
+
+## RAG 실행
+
+```bash
+uv run --locked python main.py
+```
+
+질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. 출처의 `C1` 등은 컨텍스트 인용 ID이며 검색 순위가 아니다. 질문마다 대화 이력 없이 독립적으로 처리한다.
+
+CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
+
+[RAG 노트북](notebooks/rag.ipynb)은 `main.py` 대신 같은 RAG 모듈을 호출한다. 직접 질답 또는 예시 질문을 실행한 뒤 검색 순위·거리·모델 컨텍스트를 확인한다. 준비 셀은 연결을 재사용하고, 재실행 시 기존 연결을 닫는다. 사용을 마치면 연결 정리 셀을 실행한다.
+
+## 로그 확인
+
+| 파일 | 내용 |
+| --- | --- |
+| `artifacts/logs/rag.jsonl` | 질문별 실행 ID·시각·상태·검색·컨텍스트·답변·오류 |
+| `artifacts/logs/data_pipeline.jsonl` | 입력·청킹·임베딩·문서별 저장 및 실패 |
+
+두 파일의 `token_usage` 이벤트에 API 응답의 토큰 사용량을 기록한다. RAG 노트북에서는 질문별 임베딩·답변 생성의 입력·출력·합계를 확인할 수 있다.
+
+상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 UTC다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/LOGGING_GUIDE.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
+
+## 개발과 검증
+
+```bash
 uv add <package>
-
-# 개발용 패키지 추가
 uv add --dev <package>
-
-# 패키지 제거
 uv remove <package>
-
-# 개발 환경 동기화
 uv sync --locked
 ```
 
-의존성 변경 시 `pyproject.toml`과 `uv.lock`을 함께 커밋한다.
-
-## 코드 실행
-
-데이터 준비는 필요한 시점에 별도 명령으로 실행한다.
+의존성을 변경하면 `pyproject.toml`과 `uv.lock`을 함께 커밋한다.
 
 ```bash
-uv run python -m src.data_pipeline
+uv run --locked python -m pytest -q
+uv run --locked ruff check main.py src tests notebooks/data_pipeline.ipynb notebooks/rag.ipynb
+uv run --locked ruff format --check main.py src tests notebooks/data_pipeline.ipynb notebooks/rag.ipynb
 ```
 
-데이터 파이프라인은 [확인 노트북](notebooks/data_pipeline.ipynb)에서도 독립적으로 실행할 수 있다.
-두 진입점은 `src/data_pipeline`의 같은 설정·실행·로깅 함수를 사용한다.
-실행 로그는 `artifacts/logs/data_pipeline.jsonl` 파일에 누적되며 CLI와 노트북에 저장 위치를 표시한다.
-로그 파일은 `artifacts/`의 Git 추적 제외 규칙을 따른다.
+테스트는 실제 OpenAI API를 호출하지 않는다. 답변 품질 평가는 별도 작업이다.
 
-저장된 DB로 RAG를 실행한다. 데이터 준비는 별도로 실행하며 RAG에서 DB를 갱신하지 않는다.
+Jupyter 커널은 다음과 같이 등록한 뒤 노트북에서 선택한다.
 
 ```bash
-uv run python main.py
+uv run python -m ipykernel install --user --name rfp-rag --display-name "Python (RFP RAG)"
 ```
 
-`configs/rag.yaml`로 검색·컨텍스트·모델을 설정하며, 질문마다 답변과 제공한 근거의 출처를 출력한다.
-질문 처리 실패 시 안내와 로그를 남기고 다음 질문을 받는다. 초기화 실패 시 종료한다.
-`종료`, `exit`, `quit`, Ctrl+C 또는 Ctrl+D로 종료할 수 있다.
-
-[RAG 확인 노트북](notebooks/rag.ipynb)은 `main.py`를 호출하지 않고 같은 RAG 모듈을 직접 사용한다.
-파이프라인 준비 후 직접 질답 셀에서 반복해서 질문하거나, 예시 질문을 선택해 실행할 수 있다.
-직접 질답은 답변과 출처를 바로 표시하고, 종료 후 분석 셀에서 마지막 질문의 검색 순위·컨텍스트·로그를 확인할 수 있다.
-질답·예시 실행 셀에서 API를 호출하며 결과 확인 셀은 API를 다시 호출하지 않는다.
-예시 질문은 `data/examples/questions.json`에서 읽고 노트북의 `question_index`로 선택한다.
-로그는 두 진입점 모두 `artifacts/logs/rag.jsonl`에 누적한다.
-RAG 구현 기준은 [RAG 베이스라인](docs/RAG_BASELINE.md)을 따른다.
-
-## Jupyter Kernel 등록
-
-```bash
-uv run python -m ipykernel install \
-    --user \
-    --name rfp-rag \
-    --display-name "Python (RFP RAG)"
-```
-
-Notebook 실행 시 `Python (RFP RAG)` 커널을 선택한다.
-
-## Notebook Git 설정
+노트북의 실행 결과·횟수·환경별 버전 메타데이터는 Git 저장본에서 제거한다. 각 로컬 저장소에서 필터를 설치한다.
 
 ```bash
 uv tool install nbstripout
@@ -97,91 +123,26 @@ git config --local filter.nbstripout.extrakeys metadata.language_info.version
 nbstripout --status
 ```
 
-`nbstripout`은 노트북의 출력과 실행 횟수를 Git 저장본에서 제거한다. 위 추가 설정은 실행 환경에 따라 달라지는 Python 버전 메타데이터도 제거한다.
-코드·Markdown·커널 선택 등 나머지 변경은 Git으로 추적한다. 노트북을 추적 제외하는 도구는 아니다.
-필터 설정은 각 로컬 저장소에서 설치해야 하며, 커밋된 출력·메타데이터가 있으면 다음 스테이징 때 정규화된다.
+코드·Markdown·커널 선택 변경은 계속 추적한다. `nbstripout`은 노트북을 추적 제외하는 도구가 아니다.
 
-## 협업 규칙
+## 협업
 
-- 최신 `main`에서 작업 브랜치를 생성한다.
-- Pull Request를 통해 `main`에 병합한다.
-- Notebook은 출력 제거 후 커밋한다.
-- API Key, 원천 데이터 및 대용량 결과물은 커밋하지 않는다.
-- 세부 협업 규칙 및 프로젝트 진행 상황은 팀 Notion에서 관리한다.
+최신 `main`에서 `이슈번호-작업명` 브랜치를 만들고, `유형: 변경 내용` 형식으로 의미 있는 단위를 커밋한다. 변경은 PR과 팀원 리뷰를 거쳐 일반 Merge로 통합한다. API 키·원본 문서·실제 데이터·`artifacts/`는 커밋하지 않는다. `data/` 아래에서는 `synthetic_examples/`의 합성 예시 원본만 예외로 관리하며, 그 안의 `vector_store/`는 제외한다. 상세 규칙과 진행 기록은 팀 Notion에서 관리한다.
 
-## 디렉터리 구조
+- [김대현 협업 일지](https://app.notion.com/p/auranova25/437d31206d348096accfc6b6e3d9e8f4?source=copy_link)
+- [권영현 협업 일지](https://app.notion.com/p/43813527a9368118aa1bd3717acbc647?source=copy_link)
+- [이채정 협업 일지](https://app.notion.com/p/43739b558df98034aec1ee4a74a832fe)
 
-```text
-rfp-rag/
-├── data/                  # 데이터 (Git 추적 제외)
-│   ├── raw/               # 원본 문서(documents/) 및 문서 목록
-│   ├── parsed/            # 문서별 파싱 JSON
-│   ├── images/            # 문서 ID별 추출 이미지
-│   ├── vector_store/      # 실제 데이터의 Chroma DB
-│   └── examples/          # 합성 예시의 파싱 JSON·이미지·DB
-├── docs/                  # 코드와 함께 관리하는 기술 규격
-├── src/                   # 공통 모듈 및 파이프라인
-├── notebooks/             # EDA 및 탐색적 실험
-├── experiments/           # 비교 실험 코드
-├── evaluation/            # 평가 코드 및 평가 데이터셋
-├── configs/               # 모델 및 파이프라인 설정
-├── artifacts/             # 모델, 로그, 실험 결과물 (Git 추적 제외)
-├── tests/                 # 단위 및 통합 테스트
-├── .env.example           # 환경변수 설정 양식
-├── .gitignore             # Git 추적 제외 설정
-├── .python-version        # Python 버전
-├── pyproject.toml         # 프로젝트 설정 및 의존성
-├── uv.lock                # 의존성 잠금 파일
-└── README.md
-```
+## kordoc 파싱 환경
 
-### 디렉터리 사용 원칙
-
-- 탐색적 분석 및 초기 실험은 `notebooks/`에서 진행한다.
-- 재사용 가능한 함수 및 클래스는 `src/`에서 관리한다.
-- 재현 가능한 비교 실험 코드는 `experiments/`에서 관리한다.
-- 공통 평가 로직은 `evaluation/`에서 관리한다.
-- 실험에 사용되는 모델 및 파라미터 설정은 `configs/`에서 관리한다.
-- 원천 데이터, 가공 데이터 및 실험 출력은 Git에 커밋하지 않는다.
-- 데이터 경로 등 코드와 함께 관리하는 규격은 `docs/`에 기록한다.
-- 실험 분석 결과 및 참고 자료는 Notion에서 관리한다.
-
-데이터 폴더의 상세 규칙은 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
-
-세부 디렉터리 구조는 프로젝트 진행에 따라 확장하며, 공통 구조 변경이 필요한 경우 팀원 간 협의 후 반영한다.
-
-### kordoc 실행 환경 설정
-
-kordoc Python SDK는 uv를 통해 설치되지만, 실제 문서 파싱에 필요한 엔진은 별도로 설치해야 한다.
-
-**요구사항**
-
-- Node.js 20 이상
-- npm
-- kordoc CLI
-
-Node.js 및 npm 설치 여부를 확인한다.
+kordoc으로 파싱하는 환경에서는 uv 의존성 외에 Node.js 20 이상·npm·kordoc CLI가 필요하다. 설치 상태를 확인하고 필요한 경우 엔진을 설치한다.
 
 ```bash
 node --version
 npm --version
-```
-
-Node.js가 설치되어 있지 않다면 공식 설치 가이드(https://nodejs.org/en/download)를 참고한다.
-
-**kordoc 엔진 설치**
-
-```bash
 npm install -g kordoc
-```
-
-**설치 확인**
-
-```bash
 kordoc --version
 uv run --locked python -c "import kordoc; print('OK')"
 ```
 
-GCP에서는 개인 사용자 환경에 설치하며, 공용 시스템 환경을 임의로 변경하지 않는다.
-
-Node.js 및 kordoc CLI는 uv 의존성 관리 대상에 포함되지 않으므로 별도 설치가 필요하다.
+Node.js는 [공식 설치 안내](https://nodejs.org/en/download)를 참고한다. GCP에서는 개인 사용자 환경에 설치한다. Node.js와 CLI는 uv로 관리하지 않는다.
