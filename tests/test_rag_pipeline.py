@@ -343,3 +343,12 @@ def test_open_chain_closes_owned_client_on_exit(config, components, failure):
         with pytest.raises(type(failure)):
             execute()
     components.client.close.assert_called_once()
+
+
+def test_optional_capture_keeps_actual_intermediates(config, components):
+    capture = {}
+    with pipeline.open_rag_chain(config, capture=capture) as chain:
+        result = pipeline.run_rag("평가 질문", chain)
+    assert capture["chunks"].iloc[0]["content"] == "평가 질문"
+    assert capture["context"].content[1]["base64"] == "AA=="
+    assert capture["answer"] == result.answer

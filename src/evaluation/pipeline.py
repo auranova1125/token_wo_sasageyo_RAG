@@ -1,26 +1,49 @@
+"""실험 실행과 저장 결과의 채점을 별도 진입점으로 연결한다."""
+
 from pathlib import Path
+
+from src.common.logging_utils import log_run
+from src.rag.config import load_config as load_rag_config
 
 from .config import EvaluationConfig
 from .dataset import load_questions
+from .execution import inspect_index, load_corpus, run_cases
+from .results import create_experiment, load_runs, update_manifest
 
 
-def run_experiment(config: EvaluationConfig) -> Path:
-    """질문 세트로 RAG를 실행하고 결과를 보관할 실험 디렉터리를 반환할 진입점.
+def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
+    """질문·원본·DB를 확인한 뒤 RAG 결과를 새 실험 폴더에 저장하고 경로를 반환한다.
 
-    현재는 질문 검증까지만 연결한다. 실행 결과 수집을 구현하기 전에는
-    NotImplementedError로 알리며 API를 호출하거나 결과 파일을 만들지 않는다.
+    질문별 오류는 계속 처리하며 초기화 실패·중단도 실험 상태에 기록한다.
     """
-    # 1. 질문과 정답 근거 검증
     questions = load_questions(
         config.questions_path, documents_directory=config.documents_directory
     )
-    # 2. results.create_experiment(config): 실험 ID·설정·질문 사본 보관
-    # 3. execution.run_cases(questions, config, experiment_directory):
-    #    기존 RAG를 실행하고 검색 결과·실제 컨텍스트·답변을 질문별로 저장
-    # 4. 실험 디렉터리 반환. 실행한 결과의 채점은 아래 진입점에서 별도로 수행
-    raise NotImplementedError(
-        f"평가 질문 {len(questions)}개를 검증했습니다. RAG 실행과 결과 저장은 다음 단계에서 연결합니다."
+    rag_config = load_rag_config(
+        config.rag_config_path, project_root=config.project_root
     )
+    documents = load_corpus(config.documents_directory)
+    index = inspect_index(rag_config, documents)
+    directory = create_experiment(config, rag_config, questions, documents, index)
+    try:
+        with log_run(__name__, "evaluation_experiment", experiment_id=directory.name):
+            run_cases(questions, rag_config, directory, progress=progress)
+    except KeyboardInterrupt:
+        update_manifest(directory, status="interrupted")
+        raise
+    except Exception as error:
+        update_manifest(
+            directory, status="failed", error=f"{type(error).__name__}: {error}"
+        )
+        raise
+    runs = load_runs(directory)
+    update_manifest(
+        directory,
+        status="completed",
+        succeeded=int(runs["status"].eq("completed").sum()),
+        failed=int(runs["status"].eq("error").sum()),
+    )
+    return directory
 
 
 def evaluate_experiment(experiment_directory: str | Path) -> Path:

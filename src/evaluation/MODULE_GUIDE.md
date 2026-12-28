@@ -10,15 +10,15 @@
 
 ## 현재 제공하는 기능
 
-1. `config.load_config(path, *, project_root)`로 평가 설정을 읽고 경로를 검증한다.
-2. `dataset.load_questions(path, *, documents_directory)`로 질문 목록과 원본 근거를 검증하고 DataFrame으로 반환한다.
-3. 노트북에서 질문 목록과 선택한 질문의 기대 답변·근거를 확인한다.
-4. 파이프라인의 실행 순서는 의사코드로 정의하며 `run_experiment()`의 질문 검증까지만 연결한다.
+1. 평가 질문·원본 근거를 검증해 DataFrame으로 읽는다.
+2. DB와 평가 원본의 문서 목록·내용 해시를 확인한다.
+3. 기존 RAG 체인을 한 번 열어 질문을 독립 실행하고 결과를 즉시 저장한다.
+4. 검색 청크·순위·거리·글자 수, 실제 텍스트·이미지 컨텍스트, 답변·오류·시간·토큰·실행 ID를 보관한다.
+5. 설정·질문·원본·이미지·생성 프롬프트 사본을 실험별로 보관한다.
 
-`run_experiment()`와 `evaluate_experiment()`는 아직 실행할 수 없으며 호출하면
-`NotImplementedError`를 낸다. `run_experiment()`는 질문을 먼저 검증한다.
-빈 결과나 임의 점수를 반환하지 않는다.
-설정 로딩과 기본 노트북 실행은 API·DB를 열거나 결과 파일을 생성하지 않는다.
+실험 실행은 `run_experiment()`에서 명시적으로 호출한다. 기본 노트북의
+`RUN_EXPERIMENT = False`에서는 API·DB를 열거나 결과를 생성하지 않는다.
+검색 채점과 답변 평가는 이후 단계에서 별도로 연결한다.
 
 ## 설정
 
@@ -42,7 +42,7 @@
 notebooks/evaluation.ipynb
   → config.load_config(...)
   → dataset.load_questions(...)                 # 질문 목록·정답 근거 검토
-  → pipeline.run_experiment(config)              # RAG 실행·기록, 후속 구현
+  → pipeline.run_experiment(config)              # 기존 RAG 실행·기록
   → pipeline.evaluate_experiment(experiment_dir) # 저장 결과의 검색 채점, 후속 구현
 ```
 
@@ -84,11 +84,21 @@ notebooks/evaluation.ipynb
 실행·채점 결과 형식은 다음 단계에서 구체화한다. 함수별 입출력과 연결은
 각 단계의 구현에 맞춰 이 가이드에 반영한다.
 
-## 실행 연동 전 확인 사항
+## 실행 결과
 
-현재 평가 브랜치에는 13번 브랜치의 실행 ID·토큰 사용량·RAG 리소스 정리 개선이
-아직 반영되지 않았다. 실제 결과 수집 단계 전에 연결하고, 같은 기능을 평가 모듈에
-중복 구현하지 않는다. 이번 골격은 기존 RAG와 데이터 파이프라인을 변경하지 않는다.
+`run_experiment(config)`는 질문 검증과 인덱스 사전 검사를 마친 뒤 고유 디렉터리를 만들고 그 경로를 반환한다. 원본 폴더와 DB가 다르거나 예전 원본의 해시가 남아 있으면 재적재를 안내한다. 실행 중 문서·DB를 변경하지 않는다.
 
-질문 세트와 평가 기준은 Git으로 공유하고, 실행·평가 결과는 `artifacts/evaluation/`
-아래에 보관한다. 노트북 출력은 결과의 유일한 저장 수단으로 사용하지 않는다.
+```text
+artifacts/evaluation/{실험 ID}/
+  manifest.json       # 실행 조건·프롬프트·데이터 해시·상태
+  questions.json      # 당시 질문·기대 답변·정답 근거
+  documents/          # 당시 파싱 JSON
+  images/             # 존재하는 원본 이미지 사본
+  runs/0001.json      # 질문별 검색·컨텍스트·답변·이벤트·사용량
+```
+
+실험을 반복해도 이전 결과를 덮어쓰지 않는다. 질문별 실패는 error 행으로 저장하고 다음 질문을 처리한다. 중단에는 현재 질문의 부분 결과와 interrupted 상태를 남긴다. 누락 사용량은 0으로 추정하지 않으며 `token_usage_complete`로 구분한다.
+
+중간값 수집에는 RAG의 선택적 `capture`를 사용한다. 검색·컨텍스트·생성 구현은 기존 모듈을 사용하며 정답 정보는 RAG 입력에 전달하지 않는다. 공통 `capture_events()`는 기존 로그 파일 핸들러를 유지하고 LCEL 스레드 이벤트를 포함해 수집한다.
+
+질문 세트와 평가 기준은 Git으로 공유하고 생성 결과는 artifacts 아래에 보관한다. 노트북 출력은 결과의 유일한 저장 수단으로 사용하지 않는다.

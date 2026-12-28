@@ -127,7 +127,7 @@ def log_event(
     )
 
 
-def _summarize_token_usage(
+def summarize_token_usage(
     usages: list[Mapping[str, Any] | None],
 ) -> dict[str, Any]:
     """확인된 응답의 토큰만 합산하고 누락된 사용량이 있는지 함께 반환한다."""
@@ -181,11 +181,42 @@ def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str
             module_name,
             f"{event_prefix}_completed",
             elapsed_seconds=round(perf_counter() - started, 3),
-            **_summarize_token_usage(usages),
+            **summarize_token_usage(usages),
         )
     finally:
         _RUN_TOKEN_USAGES.reset(usage_token)
         _RUN_ID.reset(token)
+
+
+class _EventCollector(logging.Handler):
+    def __init__(self, events):
+        super().__init__()
+        self.events = events
+        self.setFormatter(_JsonFormatter())
+
+    def emit(self, record):
+        self.events.append(json.loads(self.format(record)))
+
+
+@contextmanager
+def capture_events(logger_name: str = "src") -> Iterator[list[dict[str, Any]]]:
+    """지정한 패키지의 이벤트 사본을 수집한다. 기존 파일 핸들러는 유지한다.
+
+    LCEL 스레드의 이벤트도 포함하며 종료·예외 시 임시 핸들러와 로그 수준을 복원한다.
+    """
+    events = []
+    logger = logging.getLogger(logger_name)
+    previous_level = logger.level
+    collector = _EventCollector(events)
+    logger.addHandler(collector)
+    if logger.getEffectiveLevel() > logging.INFO:
+        logger.setLevel(logging.INFO)
+    try:
+        yield events
+    finally:
+        logger.removeHandler(collector)
+        collector.close()
+        logger.setLevel(previous_level)
 
 
 def read_logs(

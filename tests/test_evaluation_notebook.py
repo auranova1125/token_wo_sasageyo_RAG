@@ -40,11 +40,14 @@ def test_notebook_inspects_question_set_without_api_or_database(
     database.assert_not_called()
 
 
-def test_experiment_checks_questions_before_unimplemented_execution(tmp_path):
+def test_experiment_checks_questions_before_opening_index(tmp_path, monkeypatch):
     config = load_config("configs/evaluation.yaml", project_root=PROJECT_ROOT)
     config = replace(config, output_directory=tmp_path / "results")
-    with pytest.raises(NotImplementedError, match="평가 질문 10개"):
+    index = Mock(side_effect=ValueError("합성 DB 미준비"))
+    monkeypatch.setattr("src.evaluation.pipeline.inspect_index", index)
+    with pytest.raises(ValueError, match="DB 미준비"):
         run_experiment(config)
+    index.assert_called_once()
     assert not config.output_directory.exists()
 
     invalid = replace(config, questions_path=tmp_path / "missing.json")

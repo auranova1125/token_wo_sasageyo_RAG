@@ -1,0 +1,186 @@
+"""평가 실행의 스냅샷·실패 격리·실제 컨텍스트 보관을 검사한다."""
+
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pandas as pd
+import pytest
+
+from src.common.logging_utils import capture_events, log_event, log_run
+from src.evaluation import execution, pipeline
+from src.evaluation.config import EvaluationConfig
+from src.evaluation.results import fingerprint, load_json, load_runs
+from src.rag.schemas import RagContext, RagResult
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def config(tmp_path):
+    for relative in (
+        "configs/rag.yaml",
+        "evaluation/datasets/synthetic_questions.json",
+        "data/synthetic_examples/parsed/F000.json",
+        "data/synthetic_examples/parsed/F001.json",
+    ):
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / relative).read_bytes())
+    return EvaluationConfig(
+        tmp_path,
+        tmp_path / "evaluation/datasets/synthetic_questions.json",
+        tmp_path / "data/synthetic_examples/parsed",
+        tmp_path / "configs/rag.yaml",
+        tmp_path / "artifacts/evaluation",
+    )
+
+
+@pytest.fixture
+def fake_rag(monkeypatch):
+    trace = {}
+    closed = []
+
+    @contextmanager
+    def open_chain(config, *, capture):
+        trace["capture"] = capture
+        try:
+            yield object()
+        finally:
+            closed.append(True)
+
+    def run(question, chain):
+        with log_run("src.rag.pipeline", "rag_run", question=question):
+            if "오류" in question:
+                raise ValueError("합성 검색 실패")
+            if "중단" in question:
+                raise KeyboardInterrupt
+            capture = trace["capture"]
+            capture["chunks"] = pd.DataFrame(
+                [
+                    {
+                        "chunk_id": "abc123",
+                        "content": "근거",
+                        "embedding_text": "검색 근거",
+                        "rank": 1,
+                        "distance": 0.1,
+                        "document_id": "F000",
+                        "block_id": "text-001",
+                        "type": "text",
+                    }
+                ]
+            )
+            capture["context"] = RagContext(
+                [
+                    {"type": "text", "text": "[C1] 근거"},
+                    {"type": "image", "base64": "AA==", "mime_type": "image/png"},
+                ],
+                [],
+            )
+            log_event(
+                "src.rag.generation",
+                "token_usage",
+                usage={"input_tokens": 10, "output_tokens": 3, "total_tokens": 13},
+            )
+            return RagResult("답변 [C1]", [])
+
+    monkeypatch.setattr(execution, "open_rag_chain", open_chain)
+    monkeypatch.setattr(execution, "run_rag", run)
+    return trace, closed
+
+
+def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake_rag):
+    questions = pd.DataFrame(
+        [
+            {"question_id": f"S{i}", "question": text}
+            for i, text in enumerate(["정상", "오류", "다음 정상"])
+        ]
+    )
+    execution.run_cases(questions, None, tmp_path)
+    runs = load_runs(tmp_path)
+    assert runs["status"].tolist() == ["completed", "error", "completed"]
+    assert runs["run_id"].str.len().eq(8).all()
+    assert runs.iloc[0]["total_tokens"] == 13
+    assert runs.iloc[0]["context"]["content"][1]["base64"] == "AA=="
+    assert runs.iloc[0]["retrieved_chunks"][0]["content_chars"] == 2
+    assert runs.iloc[1]["retrieved_chunks"] is None
+    assert runs.iloc[1]["context"] is None
+    assert fake_rag[1] == [True]
+
+
+def test_interrupt_saves_current_case_and_closes_chain(tmp_path, fake_rag):
+    questions = pd.DataFrame(
+        [
+            {"question_id": "S1", "question": "중단"},
+            {"question_id": "S2", "question": "다음"},
+        ]
+    )
+    with pytest.raises(KeyboardInterrupt):
+        execution.run_cases(questions, None, tmp_path)
+    assert load_runs(tmp_path)["status"].tolist() == ["interrupted"]
+    assert fake_rag[1] == [True]
+
+
+def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
+    monkeypatch.setattr(
+        pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
+    )
+    first = pipeline.run_experiment(config)
+    original = (first / "questions.json").read_bytes()
+    second = pipeline.run_experiment(config)
+    assert first != second
+    assert (first / "questions.json").read_bytes() == original
+    manifest = load_json(first / "manifest.json")
+    assert manifest["status"] == "completed"
+    assert manifest["question_count"] == 10
+    assert manifest["settings"]["rag"]["project_root"] == "."
+    assert load_json(first / "documents/F000.json")["metadata"]["organization"] == [
+        "가상도서관"
+    ]
+    assert len(load_runs(first)) == 10
+    assert all(
+        not row["question"].startswith("개인정보 암호화")
+        for row in load_runs(first).to_dict(orient="records")
+    )
+
+
+def test_index_checks_corpus_and_hash_before_api(config, monkeypatch):
+    documents = execution.load_corpus(config.documents_directory)
+    collection = SimpleNamespace(
+        metadata={},
+        configuration={},
+        get=Mock(
+            return_value={
+                "metadatas": [
+                    {
+                        "document_id": doc["document_id"],
+                        "parsed_document_sha256": fingerprint(doc),
+                    }
+                    for doc in documents
+                ]
+            }
+        ),
+    )
+    monkeypatch.setattr(execution, "open_collection", lambda config: collection)
+    assert (
+        execution.inspect_index(SimpleNamespace(retrieval=None), documents)[
+            "chunk_count"
+        ]
+        == 2
+    )
+    collection.get.return_value["metadatas"][0]["parsed_document_sha256"] = "stale"
+    with pytest.raises(ValueError, match="원본 내용"):
+        execution.inspect_index(SimpleNamespace(retrieval=None), documents)
+
+
+def test_collector_restores_handlers_and_does_not_duplicate_events():
+    import logging
+
+    logger = logging.getLogger("src")
+    original = list(logger.handlers)
+    for _ in range(2):
+        with capture_events() as events:
+            log_event("src.evaluation.execution", "test_event")
+        assert sum(e["event"] == "test_event" for e in events) == 1
+        assert logger.handlers == original
