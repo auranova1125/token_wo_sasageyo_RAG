@@ -46,16 +46,36 @@ def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
     return directory
 
 
-def evaluate_experiment(experiment_directory: str | Path) -> Path:
-    """저장된 실험의 검색 결과를 채점하고 평가 결과 디렉터리를 반환할 진입점.
+def evaluate_experiment(
+    experiment_directory: str | Path, *, ks: tuple[int, ...] | None = None
+) -> Path:
+    """저장된 실험의 검색·컨텍스트 근거를 채점하고 새 평가 폴더를 반환한다.
 
-    현재는 연결 순서만 정의한다. RAG를 다시 실행하지 않으며 자동 답변 평가도
-    호출하지 않는다. 검색 채점을 구현하기 전에는 NotImplementedError로 알린다.
+    RAG·API를 호출하지 않는다. 기본 k는 1·3·실제 검색 개수 중 가능한 값이다.
     """
-    # 1. results.load_runs(experiment_directory): 당시 질문·정답 근거·실행 결과 읽기
-    # 2. retrieval.evaluate_retrieval(runs): Hit@k·MRR@k·필수 근거 포함 여부 계산
-    # 3. results.save_scores(...): 검색 평가 결과 저장 후 디렉터리 반환
-    # 사람의 답변 검토와 모델을 호출하는 자동 답변 평가는 후속 단계에서 따로 연결
-    raise NotImplementedError(
-        "저장 결과 평가는 실행 결과 형식과 검색 평가 지표를 구현한 뒤 연결합니다."
+    from .results import create_evaluation, frame_records, load_snapshot, save_json
+    from .retrieval import evaluate_retrieval
+
+    manifest, questions, runs, documents = load_snapshot(experiment_directory)
+    top_k = manifest["settings"]["rag"]["retrieval"]["top_k"]
+    if ks is None:
+        ks = tuple(sorted({min(1, top_k), min(3, top_k), top_k}))
+    if not ks or any(type(k) is not int or not 1 <= k <= top_k for k in ks):
+        raise ValueError("k는 실제 검색 개수 이하의 양의 정수여야 합니다.")
+    cases, groups = evaluate_retrieval(
+        questions, runs, documents, ks=tuple(sorted(set(ks)))
     )
+    directory = create_evaluation(experiment_directory, "retrieval")
+    save_json(
+        directory / "manifest.json",
+        {
+            "experiment_id": manifest["experiment_id"],
+            "dataset_sha256": manifest["dataset_sha256"],
+            "corpus_sha256": manifest["corpus_sha256"],
+            "kind": "retrieval",
+            "ks": ks,
+        },
+    )
+    save_json(directory / "cases.json", frame_records(cases))
+    save_json(directory / "groups.json", frame_records(groups))
+    return directory

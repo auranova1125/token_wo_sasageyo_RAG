@@ -18,7 +18,7 @@
 
 실험 실행은 `run_experiment()`에서 명시적으로 호출한다. 기본 노트북의
 `RUN_EXPERIMENT = False`에서는 API·DB를 열거나 결과를 생성하지 않는다.
-검색 채점과 답변 평가는 이후 단계에서 별도로 연결한다.
+저장 결과의 검색·컨텍스트 채점은 `evaluate_experiment()`로 별도 실행한다. 답변 평가는 별도 단계다.
 
 ## 설정
 
@@ -43,7 +43,7 @@ notebooks/evaluation.ipynb
   → config.load_config(...)
   → dataset.load_questions(...)                 # 질문 목록·정답 근거 검토
   → pipeline.run_experiment(config)              # 기존 RAG 실행·기록
-  → pipeline.evaluate_experiment(experiment_dir) # 저장 결과의 검색 채점, 후속 구현
+  → pipeline.evaluate_experiment(experiment_dir) # 저장 결과의 검색·컨텍스트 채점
 ```
 
 두 진입점은 별도로 호출한다. 채점을 다시 할 때 RAG를 재실행하지 않는다.
@@ -78,7 +78,7 @@ notebooks/evaluation.ipynb
 | --- | --- |
 | `execution.py` | 기존 RAG 실행, 검색·컨텍스트·답변·실패 정보 수집 |
 | `results.py` | 실험 생성, 질문별 저장, 실행·평가 결과 조회 |
-| `retrieval.py` | 검색 지표 계산 |
+| `retrieval.py` | Hit·MRR·필수 근거와 실제 컨텍스트 포함 여부 계산 |
 | `answer.py`, `prompts.py` | 답변 채점과 자동 평가 프롬프트 |
 
 실행·채점 결과 형식은 다음 단계에서 구체화한다. 함수별 입출력과 연결은
@@ -102,3 +102,9 @@ artifacts/evaluation/{실험 ID}/
 중간값 수집에는 RAG의 선택적 `capture`를 사용한다. 검색·컨텍스트·생성 구현은 기존 모듈을 사용하며 정답 정보는 RAG 입력에 전달하지 않는다. 공통 `capture_events()`는 기존 로그 파일 핸들러를 유지하고 LCEL 스레드 이벤트를 포함해 수집한다.
 
 질문 세트와 평가 기준은 Git으로 공유하고 생성 결과는 artifacts 아래에 보관한다. 노트북 출력은 결과의 유일한 저장 수단으로 사용하지 않는다.
+
+## 검색 채점
+
+`evaluate_experiment(directory, ks=None)`는 당시 질문·원본의 내용 식별값을 확인한 뒤 새 `evaluations/retrieval_.../` 디렉터리에 cases.json·groups.json·평가 조건을 저장한다. 재채점은 이전 결과를 덮어쓰지 않는다. 기본 k는 1·3·실제 검색 개수 중 가능한 값이며 실제 top_k를 넘겨 평가하지 않는다.
+
+메타데이터 문서 확보와 본문 검색 성공, 실제 컨텍스트 포함을 구분한다. 근거 구절의 일부 포함과 필수 근거 전체 확보도 별도 지표다. 실패·미적용은 null로 남긴다. 정의와 진단 방법은 `evaluation/METRICS_GUIDE.md`를 참고한다.

@@ -1,5 +1,6 @@
 """평가 실행의 스냅샷·실패 격리·실제 컨텍스트 보관을 검사한다."""
 
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -184,3 +185,33 @@ def test_collector_restores_handlers_and_does_not_duplicate_events():
             log_event("src.evaluation.execution", "test_event")
         assert sum(e["event"] == "test_event" for e in events) == 1
         assert logger.handlers == original
+
+
+def test_saved_experiment_can_be_scored_without_rag_or_api(
+    config, monkeypatch, fake_rag
+):
+    monkeypatch.setattr(
+        pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
+    )
+    directory = pipeline.run_experiment(config)
+    monkeypatch.setattr(
+        execution,
+        "open_rag_chain",
+        Mock(side_effect=AssertionError("검색 채점 중 RAG 실행")),
+    )
+    first = pipeline.evaluate_experiment(directory)
+    second = pipeline.evaluate_experiment(directory)
+    assert first != second
+    records = load_json(first / "cases.json")
+    assert len(records) == 30
+    assert (
+        next(row for row in records if row["question_id"] == "S009")["hit_at_k"] is None
+    )
+    with pytest.raises(ValueError, match="검색 개수"):
+        pipeline.evaluate_experiment(directory, ks=(6,))
+    path = directory / "questions.json"
+    changed = load_json(path)
+    changed[0]["question"] = "바뀐 질문"
+    path.write_text(json.dumps(changed, ensure_ascii=False))
+    with pytest.raises(ValueError, match="질문 스냅샷"):
+        pipeline.evaluate_experiment(directory)

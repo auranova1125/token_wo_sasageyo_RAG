@@ -150,3 +150,44 @@ def create_evaluation(directory: str | Path, kind: str) -> Path:
     target = Path(directory) / "evaluations" / f"{kind}_{identifier}"
     target.mkdir(parents=True, exist_ok=False)
     return target
+
+
+def frame_records(frame: pd.DataFrame) -> list[dict]:
+    """DataFrame의 미적용·누락 수치를 JSON null로 보존하는 행 목록을 반환한다."""
+    return frame.astype(object).where(pd.notna(frame), None).to_dict(orient="records")
+
+
+def load_snapshot(directory: str | Path):
+    """저장된 질문·원본을 검증하고 manifest·질문·실행·원본 DataFrame을 반환한다."""
+    from .dataset import validate_questions
+    from .execution import load_corpus
+
+    directory = Path(directory)
+    manifest = load_json(directory / "manifest.json")
+    records = load_json(directory / "questions.json")
+    if fingerprint(records) != manifest["dataset_sha256"]:
+        raise ValueError("실험의 질문 스냅샷이 변경되었습니다.")
+    questions = pd.DataFrame(validate_questions(records))
+    docs = load_corpus(directory / "documents")
+    if {doc["document_id"]: fingerprint(doc) for doc in docs} != manifest["documents"]:
+        raise ValueError("실험의 원본 스냅샷이 변경되었습니다.")
+    for relative, expected in manifest.get("images", {}).items():
+        image_path = (directory / "images" / relative).resolve()
+        if not image_path.is_relative_to((directory / "images").resolve()):
+            raise ValueError("이미지 스냅샷 경로가 실험 폴더 밖을 가리킵니다.")
+        actual = (
+            hashlib.sha256(image_path.read_bytes()).hexdigest()
+            if image_path.is_file()
+            else None
+        )
+        if actual != expected:
+            raise ValueError("실험의 이미지 스냅샷이 변경되었습니다.")
+    runs = load_runs(directory)
+    if runs["question_id"].duplicated().any() or not set(runs["question_id"]).issubset(
+        questions["question_id"]
+    ):
+        raise ValueError("실행 결과의 질문 ID가 중복되었거나 질문 세트와 다릅니다.")
+    originals = questions.set_index("question_id")["question"]
+    if not runs["question"].eq(runs["question_id"].map(originals)).all():
+        raise ValueError("실행 결과의 질문 원문이 스냅샷과 다릅니다.")
+    return manifest, questions, runs, pd.DataFrame(docs).set_index("document_id")
