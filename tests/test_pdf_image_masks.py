@@ -54,7 +54,8 @@ def test_parser_saves_masked_png_and_unmasked_original(tmp_path):
     assert len(images)==2
     masked=next(b for b in images if b['file'].endswith('.png'))
     unmasked=next(b for b in images if b['file'].endswith('.jpeg'))
-    assert Image.open(image_dir/masked['file']).getpixel((0,0))[3]==0
+    assert Image.open(image_dir/masked['file']).getpixel((0,0)) == (255,255,255)
+    assert Image.open(image_dir/masked['file']).getpixel((1,1)) == (20,80,160)
     assert (image_dir/unmasked['file']).is_file()
     meta={name:None for name,_ in METADATA_FIELDS.values()}
     spec=to_spec([{**b,'part':'body'} for b in images],'F000','data/raw/documents/a.pdf',meta)
@@ -78,3 +79,41 @@ def test_parser_mask_failure_identifies_location(tmp_path,monkeypatch):
     monkeypatch.setattr(pdf_extract,'combine_pdf_image_mask',fail)
     with pytest.raises(RuntimeError,match=rf'F000, 물리 페이지 1, 배치 1, xref {xref}.*test mask failure'):
         pdf_extract.extract_pdf(path,tmp_path/'images','F000')
+
+
+def test_explicit_image_mask_matches_page_render(tmp_path):
+    from PIL import ImageChops
+    image = Image.new('RGB', (8, 8), (220, 30, 20))
+    stream = BytesIO(); image.save(stream, format='PNG')
+    doc = pymupdf.open(); page = doc.new_page(width=80, height=80)
+    xref = page.insert_image(pymupdf.Rect(0, 0, 80, 80), stream=stream.getvalue())
+    mask = doc.get_new_xref()
+    doc.update_object(mask, '<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ImageMask true /BitsPerComponent 1 >>')
+    doc.update_stream(mask, bytes([0xF0] * 8))
+    doc.xref_set_key(xref, 'Mask', f'{mask} 0 R')
+    result = combine_pdf_image_mask(doc, xref)
+    assert result['mask_kind'] == 'Mask'
+    rgba = Image.open(BytesIO(result['png'])).convert('RGBA').resize((80, 80), Image.Resampling.NEAREST)
+    white = Image.new('RGBA', (80, 80), 'white'); white.alpha_composite(rgba)
+    rendered = Image.open(BytesIO(page.get_pixmap(alpha=False).tobytes('png'))).convert('RGB')
+    assert ImageChops.difference(white.convert('RGB'), rendered).getbbox() is None
+    path=tmp_path/'mask.pdf';doc.save(path);doc.close()
+    from parsing.pdf_extract import extract_pdf
+    blocks=extract_pdf(path,tmp_path/'images','F000')
+    file=next(b['file'] for b in blocks if b['type']=='image')
+    assert file.endswith('.png')
+    saved = Image.open(tmp_path/'images'/file)
+    assert saved.mode == 'RGB'
+    assert ImageChops.difference(saved.resize((80, 80), Image.Resampling.NEAREST), rendered).getbbox() is None
+
+
+def test_composite_png_on_white_handles_partial_alpha():
+    from parsing.pdf_image_masks import composite_png_on_white
+    im = Image.new("RGBA", (2, 1))
+    im.putpixel((0, 0), (0, 0, 0, 0))
+    im.putpixel((1, 0), (0, 0, 0, 128))
+    buffer = BytesIO(); im.save(buffer, format="PNG")
+    out = Image.open(BytesIO(composite_png_on_white(buffer.getvalue())))
+    assert out.mode == "RGB"
+    assert out.getpixel((0, 0)) == (255, 255, 255)
+    assert out.getpixel((1, 0)) == (127, 127, 127)

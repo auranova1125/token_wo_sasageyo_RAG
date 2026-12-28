@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 import unicodedata
+import warnings
 from collections import Counter
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from parsing.common_rules import finalize, toc_headings
 from parsing.olefile_extract import detect_headings, extract_hwp_rich
 from parsing.pdf_extract import extract_pdf, pdf_headings
 from parsing.pdf_page_numbers import collect_printed_pages, printed_page_range
+from parsing.pdf_processing_integration import prepare_pdf_blocks
 from parsing.spec import load_metadata, to_spec, validate
 
 RAW = ROOT / "data" / "raw" / "documents"
@@ -39,17 +41,37 @@ def parse_document(path, document_id, metadata, image_root=IMAGES):
     path, image_dir = Path(path).resolve(), Path(image_root).resolve() / document_id
     suffix = path.suffix.lower()
     pdf_numbers = None
+    original_images = {}
     if suffix == ".hwp":
         blocks = extract_hwp_rich(path, image_dir, document_id)
         heading_fn = hwp_headings
     elif suffix == ".pdf":
-        trace = {}
-        blocks = extract_pdf(path, image_dir, document_id, trace=trace)
-        pdf_numbers, _ = collect_printed_pages(path, trace)
+        if image_dir.exists() and any(image_dir.iterdir()):
+            raise FileExistsError(f"기존 이미지 폴더가 비어 있지 않습니다: {image_dir}")
+        prepared = prepare_pdf_blocks(path, image_dir, document_id)
+        blocks = prepared["blocks"]
+        pdf_numbers = prepared["printed_pages"]
+        original_images = {item.name: item.read_bytes() for item in image_dir.iterdir() if item.is_file()}
+        for crop in prepared["crops"]:
+            target = image_dir / crop["filename"]
+            with target.open("xb") as image_file:
+                image_file.write(crop["png"])
+        for block in blocks:
+            if block.get("type") == "diagram" and block.get("_pdf_diagram_markdown"):
+                block["type"] = "table"  # 공통 후처리에서 원래 셀 구조를 보존한다.
+            for cell in block.get("cells", []):
+                cell.pop("_sources", None)
+                cell.pop("_bbox", None)
+        if prepared["review"]:
+            warnings.warn(f"PDF 후보 {len(prepared['review'])}건은 검토가 필요합니다.", RuntimeWarning)
         heading_fn = pdf_headings
     else:
         raise ValueError(f"아직 지원하지 않는 형식: {suffix}")
     finalize(blocks, document_id, heading_fn=heading_fn, image_dir=image_dir)
+    for name, data in original_images.items():
+        target = image_dir / name
+        if not target.exists():
+            target.write_bytes(data)
     kwargs = {"page_range_fn": printed_page_range(pdf_numbers)} if pdf_numbers is not None else {}
     return to_spec(blocks, document_id, path.relative_to(ROOT).as_posix(), metadata,
                    image_dir.relative_to(ROOT).as_posix(), **kwargs)
