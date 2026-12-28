@@ -10,6 +10,7 @@ class EvaluationConfig:
 
     project_root: Path
     questions_path: Path
+    documents_directory: Path
     rag_config_path: Path
     output_directory: Path
 
@@ -36,7 +37,12 @@ def load_config(path: str | Path, *, project_root: str | Path) -> EvaluationConf
         raise TypeError("평가 설정 파일은 YAML 객체 형식이어야 합니다.")
 
     paths = {}
-    for field in ("questions_path", "rag_config_path", "output_directory"):
+    for field in (
+        "questions_path",
+        "documents_directory",
+        "rag_config_path",
+        "output_directory",
+    ):
         value = data.get(field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(
