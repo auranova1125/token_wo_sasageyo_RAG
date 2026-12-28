@@ -1,4 +1,3 @@
-import json
 import logging
 
 import chromadb
@@ -12,6 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
+from src.data_pipeline.storage import decode_chunk_metadata
 
 from .config import RetrievalConfig
 from .schemas import RetrievedChunk
@@ -70,7 +70,7 @@ def open_collection(config: RetrievalConfig) -> Collection:
     return collection
 
 
-def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
+def _parse_query_result(result: QueryResult) -> pd.DataFrame:
     """검색 응답의 열별 목록과 JSON 문자열을 청크 DataFrame으로 변환한다."""
     chunks: list[RetrievedChunk] = []
     for rank, (chunk_id, metadata, text, distance) in enumerate(
@@ -84,12 +84,10 @@ def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
         start=1,
     ):
         try:
-            row = dict(metadata)
+            row = decode_chunk_metadata(metadata)
             row.update(
                 chunk_id=chunk_id, embedding_text=text, rank=rank, distance=distance
             )
-            for field in ("metadata", "position", "attributes"):
-                row[field] = json.loads(row[field])
             chunk = _CHUNK_ADAPTER.validate_python(row, strict=True)
         except (KeyError, TypeError, ValueError) as error:
             reason = (
@@ -101,7 +99,6 @@ def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
                 __name__,
                 "retrieval_chunk_skipped",
                 level=logging.ERROR,
-                question=question,
                 chunk_id=chunk_id,
                 rank=rank,
                 reason=reason,
@@ -112,7 +109,6 @@ def _parse_query_result(result: QueryResult, *, question: str) -> pd.DataFrame:
             __name__,
             "retrieval_hit",
             context=chunk,
-            question=question,
             rank=rank,
             distance=distance,
         )
@@ -126,13 +122,16 @@ def retrieve_chunks(
     collection: Collection,
     client: OpenAI,
 ) -> pd.DataFrame:
-    """밀집 벡터 검색으로 상위 청크를 반환한다. 베이스라인 거리 기준은 cosine이다."""
+    """질문을 임베딩해 상위 k개의 RetrievedChunk 행을 검색 순서로 반환한다.
+
+    rank는 1부터 시작하며 distance는 컬렉션의 거리 기준을 따른다(기본 cosine).
+    손상된 개별 행은 로그 후 제외한다. 질문·API·DB 오류는 호출자에게 전달한다.
+    """
     # 아래 try에서 예외가 나면 실패한 작업명을 로그에 남긴다.
     stage = "question"
     log_event(
         __name__,
         "retrieval_started",
-        question=question,
         top_k=config.top_k,
         search_method="dense",
         distance_metric=config.distance_metric,
@@ -157,7 +156,10 @@ def retrieve_chunks(
         else:
             stage = "embedding"
             vector = embed_texts(
-                [question], client=client, model=config.embedding_model
+                [question],
+                client=client,
+                model=config.embedding_model,
+                log_module=__name__,
             )[0]
             if len(vector) != collection.metadata["embedding_dimensions"]:
                 raise ValueError("질문 벡터의 차원이 컬렉션과 일치하지 않습니다.")
@@ -170,23 +172,20 @@ def retrieve_chunks(
                 include=["documents", "metadatas", "distances"],
             )
             stage = "parse_result"
-            chunks = _parse_query_result(result, question=question)
+            chunks = _parse_query_result(result)
     except Exception as error:
         log_event(
             __name__,
             "retrieval_failed",
             level=logging.ERROR,
-            question=question,
             stage=stage,
             reason=f"{type(error).__name__}: {error}",
-            exc_info=True,
         )
         raise
 
     log_event(
         __name__,
         "retrieval_completed",
-        question=question,
         result_count=len(chunks),
     )
     return chunks

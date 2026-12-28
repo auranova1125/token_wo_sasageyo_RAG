@@ -1,8 +1,9 @@
 """PDF 선·상자 기반 다이어그램 후보 실험. 파일 저장과 기존 파서 변경은 하지 않는다."""
 from copy import deepcopy
 import pymupdf
-from .pdf_extract import pdf_lines, page_tables, grid_index, center
-from .common_rules import table_markdown
+from .extractors.pdf_layout import pdf_lines, center
+from .extractors.pdf_tables import page_tables, grid_index
+from .block_text_conversion import table_markdown
 
 td78_cluster_tolerance_pt = 3.0
 td78_min_cluster_width_pt = 20.0

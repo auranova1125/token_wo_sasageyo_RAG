@@ -1,0 +1,6 @@
+# data/synthetic_examples/questions.json은 질답 예시 목록이므로 별도로 유지한다.
+questions_path: evaluation/datasets/synthetic_questions.json
+documents_directory: data/synthetic_examples/parsed
+rag_config_path: configs/evaluation_rag.yaml
+output_directory: artifacts/evaluation
+judge_model: gpt-6-luna

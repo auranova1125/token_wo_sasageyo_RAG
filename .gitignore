@@ -29,7 +29,9 @@ Thumbs.db
 .idea/
 
 # Data and artifacts
-data/
+/data/*
+!/data/synthetic_examples/
+/data/synthetic_examples/vector_store/
 artifacts/
 
 # Temporary folder

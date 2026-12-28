@@ -37,7 +37,10 @@ class PipelineConfig:
 
 
 def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig:
-    """설정 파일을 검증하고 성공·실패를 공통 로그로 기록한다."""
+    """configs 바로 아래 YAML을 읽고 경로·처리 옵션을 검증해 PipelineConfig를 반환한다.
+
+    잘못된 설정은 로그 후 예외로 전달한다. 입력 JSON을 읽거나 DB·API를 열지는 않는다.
+    """
     try:
         config = _load_config(path, project_root=project_root)
     except Exception as error:
@@ -55,11 +58,11 @@ def load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig
 
 
 def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfig:
+    """YAML의 입력·청킹·임베딩·저장 설정을 검증하고 상대 경로를 해석한다."""
     project_root = Path(project_root).resolve()
     config_path = Path(path).resolve()
     expected_directory = project_root / "configs"
 
-    # data_pipeline.yaml validation
     if config_path.parent != expected_directory:
         raise ValueError(
             f"설정 파일은 {expected_directory} 바로 아래에 있어야 합니다. "
@@ -75,13 +78,11 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
     if not isinstance(data, dict):
         raise TypeError("설정 파일은 YAML 객체 형식이어야 합니다.")
 
-    # input_path validation
     input_path = Path(data["input_path"])
 
     if not input_path.is_absolute():
         input_path = (project_root / input_path).resolve()
 
-    # chunking validation
     chunking = ChunkingConfig(**data["chunking"])
 
     if chunking.chunk_size <= 0:
@@ -90,13 +91,11 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
     if not 0 <= chunking.chunk_overlap < chunking.chunk_size:
         raise ValueError("chunk_overlap은 0 이상, chunk_size 미만이어야 합니다.")
 
-    # embedding validation
     embedding = EmbeddingConfig(**data["embedding"])
 
     if embedding.batch_size <= 0:
         raise ValueError("embedding.batch_size는 0보다 커야 합니다.")
 
-    # storage validation
     storage_data = data["storage"]
     if not isinstance(storage_data, dict):
         raise TypeError("storage 설정은 YAML 객체 형식이어야 합니다.")
