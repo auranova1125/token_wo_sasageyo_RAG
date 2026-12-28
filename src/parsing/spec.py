@@ -99,16 +99,16 @@ def block_attributes(b, table_block):
     return {k: v for k, v in a.items() if v not in (None, "", [], {}, False)}
 
 
-def merged_block(block_id, kind, group, attributes):
+def merged_block(block_id, kind, group, attributes, page_range_fn=page_range):
     """표지·목차는 여러 블록을 한 블록으로 합친다. 그림은 [그림: 이름] 표시로 남긴다."""
     text = "\n".join(f"[그림: {b.get('file') or b.get('name')}]" if b["type"] == "image" else block_content(b)
                      for b in group)
     return {"block_id": block_id, "type": kind, "content": text.strip(),
-            "position": {"section": None, **page_range(group)},
+            "position": {"section": None, **page_range_fn(group)},
             "attributes": {"merged_blocks": len(group), **attributes}}
 
 
-def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
+def to_spec(blocks, document_id, source_path, metadata, image_dir=None, *, page_range_fn=page_range):
     """공통 정리(common_rules.finalize)를 마친 블록 목록을 규격 문서로 바꾼다.
     image_dir은 기존 호출과의 호환을 위해 유지한다. 이미지 content에는 파일명만 기록한다."""
     parts = {p: [b for b in blocks if b["part"] == p] for p in ("cover", "toc", "body")}
@@ -124,15 +124,15 @@ def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
 
     out = []
     if parts["cover"]:
-        out.append(merged_block(f"{document_id}-cover", "cover", parts["cover"], {}))
+        out.append(merged_block(f"{document_id}-cover", "cover", parts["cover"], {}, page_range_fn))
     if parts["toc"]:
         entries = [{k: e[k] for k in ("title", "level", "page")} for e in parse_toc(blocks)]
-        out.append(merged_block(f"{document_id}-toc", "toc", parts["toc"], {"entries": entries}))
+        out.append(merged_block(f"{document_id}-toc", "toc", parts["toc"], {"entries": entries}, page_range_fn))
     for bid, b in zip(ids, parts["body"]):
         kind = b["type"]
         if kind == "table" and b["kind"] in ("diagram", "schedule"):
             kind = b["kind"]
-        position = {"section": " > ".join(b.get("heading_path") or []) or None, **page_range([b])}
+        position = {"section": " > ".join(b.get("heading_path") or []) or None, **page_range_fn([b])}
         content = block_content(b)
         if kind == "image":
             content = b.get("file") or ""
@@ -177,7 +177,8 @@ def validate(doc, root=None):
         if set(pos) - POSITION_KEYS:
             errors.append(f"{bid} position에 다른 키")
         start, end = pos.get("page_start"), pos.get("page_end")
-        if (start is None) != (end is None) or (start is not None and not 1 <= start <= end):
+        if ((start is not None and (type(start) is not int or start < 1))
+                or (end is not None and (type(end) is not int or start is None or end < start))):
             errors.append(f"{bid} 쪽 범위 {start}~{end}")
         if attrs.get("parent_block_id", bid) not in ids:
             errors.append(f"{bid} 부모 표가 없음")

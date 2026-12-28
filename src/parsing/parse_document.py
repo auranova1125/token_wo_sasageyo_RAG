@@ -20,6 +20,7 @@ if __package__ in (None, ""):                      # 파일로 직접 실행할 
 from parsing.common_rules import finalize, toc_headings
 from parsing.olefile_extract import detect_headings, extract_hwp_rich
 from parsing.pdf_extract import extract_pdf, pdf_headings
+from parsing.pdf_page_numbers import collect_printed_pages, printed_page_range
 from parsing.spec import load_metadata, to_spec, validate
 
 RAW = ROOT / "data" / "raw" / "documents"
@@ -37,17 +38,21 @@ def parse_document(path, document_id, metadata, image_root=IMAGES):
     path와 image_root는 프로젝트 안에 있어야 한다 (JSON에 프로젝트 기준 상대 경로로 적는다)."""
     path, image_dir = Path(path).resolve(), Path(image_root).resolve() / document_id
     suffix = path.suffix.lower()
+    pdf_numbers = None
     if suffix == ".hwp":
         blocks = extract_hwp_rich(path, image_dir, document_id)
         heading_fn = hwp_headings
     elif suffix == ".pdf":
-        blocks = extract_pdf(path, image_dir, document_id)
+        trace = {}
+        blocks = extract_pdf(path, image_dir, document_id, trace=trace)
+        pdf_numbers, _ = collect_printed_pages(path, trace)
         heading_fn = pdf_headings
     else:
         raise ValueError(f"아직 지원하지 않는 형식: {suffix}")
     finalize(blocks, document_id, heading_fn=heading_fn, image_dir=image_dir)
+    kwargs = {"page_range_fn": printed_page_range(pdf_numbers)} if pdf_numbers is not None else {}
     return to_spec(blocks, document_id, path.relative_to(ROOT).as_posix(), metadata,
-                   image_dir.relative_to(ROOT).as_posix())
+                   image_dir.relative_to(ROOT).as_posix(), **kwargs)
 
 
 def main():
