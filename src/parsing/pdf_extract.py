@@ -15,6 +15,7 @@ import pymupdf
 from .common_rules import attachment_match, title_key, toc_core, toc_headings, toc_shape
 from .olefile_extract import detect_headings
 from .pdf_image_exclusions import load_exclusions, exclusion_reason
+from .pdf_image_masks import combine_pdf_image_mask
 
 
 def pdf_lines(page):
@@ -372,9 +373,24 @@ def extract_pdf(path, image_dir, doc_id, *, trace=None):
                         # 원래 이미지 블록이 문단·표 사이 경계였던 효과는 유지한다.
                         blocks.append({"type": "_excluded_image"})
                         continue
-                    raw = pdf.extract_image(item["xref"])
-                    name = f"{doc_id}_p{no:03d}_{item['xref']}.{raw['ext']}"
-                    (image_dir / name).write_bytes(raw["image"])
+                    xref = item["xref"]
+                    try:
+                        mask_kind, mask_value = pdf.xref_get_key(xref, "SMask")
+                        if mask_kind == "xref":
+                            data = combine_pdf_image_mask(pdf, xref)["png"]
+                            ext = "png"
+                        elif mask_kind == "null" or (mask_kind == "name" and mask_value == "/None"):
+                            raw = pdf.extract_image(xref)
+                            data, ext = raw["image"], raw["ext"]
+                        else:
+                            raise ValueError(f"지원하지 않는 SMask 값: {mask_kind} {mask_value}")
+                    except Exception as error:
+                        raise RuntimeError(
+                            f"PDF 이미지 추출 실패: 문서 {doc_id}, 물리 페이지 {no}, "
+                            f"배치 {item['_placement']}, xref {xref}: {error}"
+                        ) from error
+                    name = f"{doc_id}_p{no:03d}_{xref}.{ext}"
+                    (image_dir / name).write_bytes(data)
                     blocks.append({"type": "image", "name": name, "file": name, "page": no, "page_end": no,
                                    "side_start": side, "side_end": side})
                     continue
