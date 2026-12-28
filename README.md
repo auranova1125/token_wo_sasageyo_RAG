@@ -18,6 +18,7 @@
 | `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | 아래 파싱 실행 참고 |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
 | `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
+| `src/evaluation/` | 질문 세트 실행·검색 및 답변 평가 | [모듈 가이드](src/evaluation/MODULE_GUIDE.md), [평가 노트북](notebooks/evaluation.ipynb) |
 | `src/common/` | 공통 임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
 | `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
 | `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/data_pipeline.ipynb), [RAG](notebooks/rag.ipynb) |

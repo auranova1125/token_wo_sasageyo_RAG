@@ -1,0 +1,5 @@
+# 평가용 질문·정답 근거 파일은 다음 단계에서 작성한다.
+# data/synthetic_examples/questions.json은 질답 예시 목록이므로 별도로 유지한다.
+questions_path: evaluation/datasets/synthetic_questions.json
+rag_config_path: configs/rag.yaml
+output_directory: artifacts/evaluation
