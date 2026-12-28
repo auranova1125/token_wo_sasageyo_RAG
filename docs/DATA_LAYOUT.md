@@ -18,6 +18,7 @@ data/
 ├── images/
 │   └── {document_id}/
 │       └── {image_filename}
+├── questions.json             # 선택: RAG 노트북용 질문 문자열 배열
 ├── vector_store/              # 실제 데이터의 Chroma DB 전체
 └── synthetic_examples/        # 합성 예시 원본은 Git으로 공유
     ├── questions.json         # 예시 질문 문자열 배열
@@ -135,10 +136,10 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 F000은 F001과 기관·예산·제출 기한·제출 방식·검수 조건이 다르므로 여러 문서가 함께 검색될 때 근거를 구분하는지 확인하는 데 사용할 수 있다. 각 HTML은 같은 ID의 JSON을 읽기 쉽게 재구성한 열람용 문서다. HTML은 파이프라인 입력으로 사용하지 않는다.
 
 `data/synthetic_examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
-`notebooks/rag.ipynb`에서 파일을 읽고 0부터 시작하는 `question_index`로 질문을 선택한다.
+`notebooks/rag.ipynb`는 `data/questions.json` 또는 셀의 기본 질문 목록에서 0부터 시작하는 `question_index`로 질문을 선택한다.
 이 파일은 합성 예시 JSON·HTML과 함께 Git으로 공유한다.
 
-`configs/data_pipeline.yaml`의 합성 예시 설정은 다음과 같다.
+합성 예시를 따로 실행할 때는 `configs/data_pipeline.yaml`에서 다음 경로를 사용한다.
 
 ```yaml
 input_path: data/synthetic_examples/parsed
@@ -148,7 +149,7 @@ storage:
   collection_name: rfp_chunks
 ```
 
-실제 데이터로 실행할 때는 다음과 같이 입력과 DB 경로를 함께 지정한다.
+기본 설정은 실제 데이터를 사용한다.
 
 ```yaml
 input_path: data/parsed
@@ -161,7 +162,7 @@ storage:
 위 설정은 경로 항목의 발췌다. 청킹·임베딩 설정은 설정 파일의 값을 사용한다.
 `configs/rag.yaml`의 `context.image_directory`도 예시 실행에서는 `data/synthetic_examples/images`, 실제 실행에서는 `data/images`로 지정한다.
 디렉터리를 지정하면 하위 `.json` 파일을 재귀 탐색해 파일 경로순으로 처리한다. 각 JSON의 파일명은 하위 폴더에서도 `{document_id}.json`이어야 하며, 전체 입력에서 문서 ID가 고유해야 한다. 모든 문서를 검증한 뒤 임베딩하므로 잘못된 파일이나 ID 중복은 API 호출 전에 입력 오류로 알린다.
-기본 예시 디렉터리를 실행하면 F000과 F001을 함께 처리한다. 특정 문서만 재처리하려면 `data/synthetic_examples/parsed/F000.json`처럼 파일 경로를 지정한다. 입력 문서의 청크만 교체하고 나머지 문서의 저장본은 유지한다. JSON·HTML 파일을 만드는 것만으로 DB가 갱신되지는 않는다.
+합성 예시 디렉터리를 입력으로 지정하면 F000과 F001을 함께 처리한다. 특정 문서만 재처리하려면 `data/synthetic_examples/parsed/F000.json`처럼 파일 경로를 지정한다. 입력 문서의 청크만 교체하고 나머지 문서의 저장본은 유지한다. JSON·HTML 파일을 만드는 것만으로 DB가 갱신되지는 않는다.
 노트북도 같은 설정을 사용하며 실행 셀을 실행하면 실제 임베딩 API를 호출하고 지정한 DB를 갱신한다.
 
 합성 예시의 원본·이미지 경로는 규격 확인용 참조일 수 있다. 현재 입력 검증은 참조 파일의 존재 여부를 검사하지 않는다.
