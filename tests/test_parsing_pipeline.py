@@ -1,5 +1,6 @@
 """폴더 탐색·CSV 매칭·실패 격리와 기존 JSON·이미지 보호를 검증한다."""
 
+import builtins
 import csv
 import json
 from dataclasses import replace
@@ -8,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.parsing import pipeline
+from src.parsing import document_input, pipeline
 from src.parsing.config import ParsingConfig, load_config
 from src.parsing.document_input import DUPLICATES, METADATA_FIELDS
 
@@ -119,6 +120,15 @@ def test_selected_ids_limit_scope(config, parser):
     assert (result.succeeded, result.failed) == (1, 0)
     assert parser.call_args.args[1] == "F001"
     assert not (config.output_directory / "F000.json").exists()
+
+
+def test_discovery_reads_one_csv_snapshot(config, monkeypatch):
+    read = Mock(wraps=builtins.open)
+    monkeypatch.setattr(document_input, "open", read, raising=False)
+    tasks, failed, skipped = document_input.discover_documents(config)
+    assert [did for _, did, _ in tasks] == ["F000", "F001"]
+    assert (failed, skipped) == (0, 0)
+    read.assert_called_once_with(config.metadata_path, encoding="utf-8-sig", newline="")
 
 
 def test_catalog_duplicates_are_skipped_without_failure(config, parser, monkeypatch):

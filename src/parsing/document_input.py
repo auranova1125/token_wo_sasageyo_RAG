@@ -58,6 +58,11 @@ def load_metadata(
     """CSV를 읽어 {원본 파일명: (document_id, metadata)}를 반환한다.
 
     목록 행의 ID를 유지하며 중복 문서의 기관명을 합친다. 빈 값과 예산 0은 None이다."""
+    return _metadata_catalog(_read_metadata(csv_path), duplicates)
+
+
+def _read_metadata(csv_path: str | Path) -> dict[str, DocumentMetadata]:
+    """CSV를 한 번 읽어 원래 행 ID별 메타데이터를 반환한다."""
     by_id: dict[str, DocumentMetadata] = {}
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for i, row in enumerate(csv.DictReader(f)):
@@ -70,6 +75,15 @@ def load_metadata(
             )
             meta["budget"] = meta["budget"] or None
             by_id[f"F{i:03d}"] = meta
+    return by_id
+
+
+def _metadata_catalog(
+    records: Mapping[str, DocumentMetadata],
+    duplicates: Mapping[str, str],
+) -> dict[str, tuple[str, DocumentMetadata]]:
+    """읽은 메타데이터에서 중복 기관을 병합한 파일명별 목록을 만든다."""
+    by_id = {did: cast(DocumentMetadata, dict(meta)) for did, meta in records.items()}
     for drop, keep in duplicates.items():
         if drop not in by_id or keep not in by_id:
             continue
@@ -109,9 +123,12 @@ def discover_documents(
     document_ids: Sequence[str] = (),
 ) -> tuple[list[DocumentSource], int, int]:
     """파일명으로 CSV와 원본을 매칭하고 작업 목록·실패 수·중복 건너뜀 수를 반환한다."""
-    catalog = load_metadata(config.metadata_path)
-    original = load_metadata(config.metadata_path, duplicates={})
-    duplicate_names = original.keys() - catalog.keys()
+    records = _read_metadata(config.metadata_path)
+    catalog = _metadata_catalog(records, DUPLICATES)
+    original_names = {
+        unicodedata.normalize("NFC", meta["file_name"]) for meta in records.values()
+    }
+    duplicate_names = original_names - catalog.keys()
     files = defaultdict(list)
     failed, skipped = 0, 0
     for path in sorted(config.input_directory.rglob("*")):

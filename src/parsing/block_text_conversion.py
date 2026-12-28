@@ -2,18 +2,17 @@
 
 import re
 
-from .postprocessing.table_processing import is_layout, to_grid
+from .postprocessing.table_processing import is_layout, table_plain_text, to_grid
 
 IMG_MARK = re.compile(r"\[그림:[^\]]*\]")
 
 
 def block_text(b):
+    """텍스트·표 블록의 일반 글자를 반환한다. 이미지 블록은 빈 문자열이다."""
     if b["type"] == "text":
         return b["text"]
     if b["type"] == "table":
-        return "\n".join(
-            " ".join(t for t in row if t) for row in to_grid(b, repeat=False)
-        )
+        return table_plain_text(b)
     return ""
 
 

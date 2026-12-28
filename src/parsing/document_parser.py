@@ -24,7 +24,7 @@ def parse_document(
     image_reference_root: str | Path | None = None,
     headings: str = "llm",
     diagrams: bool = True,
-    llm_log: dict[str, Any] | None = None,
+    heading_log: dict[str, Any] | None = None,
     diagram_log: list[dict[str, Any]] | None = None,
 ) -> ParsedDocument:
     """문서 한 건을 규격 dict로 반환하고 image_root 아래에 이미지를 추출한다.
@@ -50,7 +50,7 @@ def parse_document(
         path,
         headings=headings,
         image_dir=image_dir,
-        heading_log=llm_log,
+        heading_log=heading_log,
     )
     document = build_document(
         blocks,

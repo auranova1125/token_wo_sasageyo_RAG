@@ -1,4 +1,4 @@
-"""도식 → Mermaid (diagram_mech, llm_diagrams). API는 부르지 않는다 (LLM 답은 가짜)."""
+"""도식의 그래프 연결과 Mermaid 변환. API는 부르지 않는다 (LLM 답은 가짜)."""
 
 import sys
 from pathlib import Path

@@ -83,8 +83,7 @@ def bookmarks(path):
 
 
 def bookmark_text(entries):
-    """LLM 입력의 책갈피: '| level | 제목 | 쪽 |' 마크다운 표.
-    입력: 책갈피 항목 목록 / 출력: str (책갈피 없으면 빈 문자열)"""
+    """책갈피 항목 목록을 모델 입력용 표로 반환한다. 항목이 없으면 빈 문자열이다."""
     bm = entries
     if not bm:
         return ""
@@ -94,7 +93,7 @@ def bookmark_text(entries):
 
 def blocks_table(blocks, with_page=False):
     """LLM 입력의 blocks: 본문 블록을 'block_id | type | (page_start |) content' 마크다운 표로. cover·toc·image는 뺀다.
-    입력: blocks 블록 list, document_id, with_page page_start 열을 넣을지(PDF면 True) / 출력: str"""
+    입력 블록에는 part·block_id가 있어야 한다. with_page가 참이면 쪽 번호 열을 포함한다."""
     head = ["block_id", "type"] + (["page_start"] if with_page else []) + ["content"]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for b in blocks:
@@ -121,7 +120,7 @@ def blocks_table(blocks, with_page=False):
 
 def build_input(blocks, path, bookmark_entries=None):
     """LLM에 보낼 입력 전체 = 목차 + 책갈피(PDF, 있을 때만) + blocks 표.
-    입력: blocks 블록 list, document_id, path 원본 파일 경로 / 출력: str"""
+    블록 ID는 후처리에서 부여한 값을 사용한다. 책갈피 목록을 받으면 파일을 다시 읽지 않는다."""
     is_pdf = Path(path).suffix.lower() == ".pdf"
     parts = [f"## 목차\n{toc_text(blocks) or '(목차 없음)'}"]
     if bookmark_entries is None:

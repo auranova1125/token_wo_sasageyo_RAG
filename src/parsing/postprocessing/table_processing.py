@@ -232,8 +232,6 @@ def normalize_tables(blocks):
 
     블록 목록을 제자리 변경하고 검수에 사용할 표 처리 건수를 반환한다.
     """
-    from ..block_text_conversion import block_text
-
     kinds, dropped, thin = {}, 0, 0
     for i, block in enumerate(blocks):
         if block["type"] != "table":
@@ -246,7 +244,7 @@ def normalize_tables(blocks):
         if block["kind"] == "layout":
             blocks[i] = {
                 "type": "text",
-                "text": block_text(block).strip(),
+                "text": table_plain_text(block).strip(),
                 "from_table": block["id"],
                 **{k: block[k] for k in ("page", "page_end") if k in block},
             }
@@ -255,3 +253,10 @@ def normalize_tables(blocks):
         "dropped_grid_lines": dropped,
         "merged_thin_rows": thin,
     }
+
+
+def table_plain_text(table):
+    """병합셀 글자를 반복하지 않고 표를 행별 일반 텍스트로 반환한다."""
+    return "\n".join(
+        " ".join(text for text in row if text) for row in to_grid(table, repeat=False)
+    )

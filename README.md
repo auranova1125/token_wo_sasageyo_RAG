@@ -65,7 +65,7 @@ uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/pa
 
 CSV에 등록된 파일만 처리하고 미등록 파일은 실패로 기록한다. 문서별 추출·검증 실패는 기록 후 다음 문서로 진행한다. 임시 경로에서 검증한 결과만 반영하며 저장 실패 시 기존 JSON·이미지를 보호한다. 성공한 문서는 기존 결과를 교체한다. 전체 성공은 종료 코드 0, 실패 포함은 1, Ctrl+C는 130이다.
 
-[파싱 노트북](notebooks/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 이미지 검색용 `generated_image_caption`은 별도 작업으로 생성해야 한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
+[파싱 노트북](notebooks/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 코드의 큰 단계는 `document_parser.py`, 후처리 순서는 `postprocessing/pipeline.py`에서 확인할 수 있다. 파일별 책임과 함수 입출력은 [파싱 모듈 가이드](src/parsing/MODULE_GUIDE.md)에 정리되어 있다. 이미지 검색용 `generated_image_caption`은 별도 작업으로 생성해야 한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
 
 ## 데이터 준비 실행
 

@@ -1,4 +1,4 @@
-"""llm_headings: LLM 입력 모양과 답 붙이기 (API는 부르지 않는다)."""
+"""제목 판단의 모델 입력과 응답 적용 (API는 부르지 않는다)."""
 
 import sys
 from pathlib import Path
@@ -39,7 +39,7 @@ def sample_blocks():
     return blocks
 
 
-def test_body_ids_match_spec_numbering():
+def test_assigned_ids_match_output_numbering():
     # to_spec처럼 본문 블록(그림 포함)마다 1부터 번호를 매긴다
     assert {
         i: b["block_id"] for i, b in enumerate(sample_blocks()) if b["part"] == "body"
@@ -69,7 +69,7 @@ def test_blocks_table_uses_team_terms():
     )
 
 
-def test_make_llm_headings_keeps_checked_answers(monkeypatch):
+def test_model_headings_keeps_checked_answers(monkeypatch):
     answers = [
         {"block_id": "F000-b0001", "level": 1, "title": "Ⅰ. 사업 개요"},
         {"block_id": "F000-b0004", "level": 2, "title": "1. 추진 배경"},

@@ -1,10 +1,10 @@
 # parsing 모듈 가이드
 
-HWP·PDF와 목록 CSV에서 문서별 규격 JSON과 이미지를 만든다. 운영 추출기는 HWP의 olefile과 PDF의 PyMuPDF이며, Kordoc은 비교 실험용 자산이다.
+HWP·PDF와 목록 CSV에서 문서별 규격 JSON과 이미지를 만든다. HWP는 olefile, PDF는 PyMuPDF로 추출한다. Kordoc은 비교 실험용이며 운영 파이프라인에 연결하지 않는다.
 
-## 실행
+## 실행과 설정
 
-프로젝트 루트에서 실행한다. 기본 실행은 입력 폴더를 재귀 탐색하고 **LLM 제목 판별과 도식 변환**을 모두 적용한다.
+프로젝트 루트에서 실행한다. 인자가 없으면 입력 폴더를 재귀 탐색하고 모델 제목 판단과 도식 변환을 적용한다.
 
 ```bash
 uv run python -m src.parsing
@@ -13,112 +13,133 @@ uv run python -m src.parsing --all
 uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/parsed
 ```
 
-`--all`은 인자 생략과 동일하며 문서 ID와 함께 사용할 수 없다. CLI는 범위와 경로만 지정한다. 처리 방식을 바꾸는 실험은 설정이나 모듈 함수로 수행한다.
-
-고정 설정 파일은 `configs/parsing.yaml`이다. 모든 경로 값과 CLI 경로는 프로젝트 기준 상대 경로이며, 다른 작업 폴더에서 실행하더라도 프로젝트 루트를 기준으로 해석한다.
+`--all`은 인자 생략과 같으며 문서 ID와 함께 사용할 수 없다. CLI는 실행 범위와 경로를 지정한다. 알고리즘 선택은 고정 설정 파일 `configs/parsing.yaml`에서 관리한다.
 
 | 설정 | 기본값·의미 |
 | --- | --- |
-| `input_directory` | `data/raw/documents` — 원본 폴더와 하위 폴더 |
+| `input_directory` | `data/raw/documents` — 하위 폴더까지 탐색 |
 | `output_directory` | `data/parsed` — 문서별 JSON |
 | `image_directory` | `data/images` — 문서별 추출 이미지 |
 | `metadata_path` | `data/raw/data_list.csv` — ID와 메타데이터의 기준 |
-| `headings` | `llm` — 비교 실험에서는 `rule`도 사용 가능 |
+| `headings` | `llm` — 모델 판단. 비교 실험에는 `rule` 사용 가능 |
 | `diagrams` | `true` — 도식 판별과 Mermaid 변환 |
 
-입력·JSON·이미지 폴더는 서로 겹칠 수 없다. LLM 모델은 현재 `llm.py`의 `MODEL`을 사용한다. `.env`의 `OPENAI_API_KEY`가 필요하며 모델·지시문·입력이 일치하는 캐시는 재사용한다.
+경로 설정과 CLI 경로는 프로젝트 기준 상대 경로다. 입력·JSON·이미지 폴더는 서로 겹칠 수 없다. `config.py`는 파싱 설정만 읽고 검증한다. 모델은 `model_requests.py`의 `MODEL`을 사용하며, 새 API 요청에는 `.env`의 `OPENAI_API_KEY`가 필요하다.
 
-## 책임과 연결
+`notebooks/parsing.ipynb`는 같은 설정과 `run_pipeline()`을 직접 사용하는 독립 실행 진입점이다. 기본 예시는 F024·F050이며 ID 목록을 비우면 전체 범위를 처리한다. 도식 시각 검수는 `notebooks/diagram_check.ipynb`에서 한다.
 
-| 모듈 | 책임 |
-| --- | --- |
-| `__main__.py` | 인자 해석, 설정·로깅 준비, 진행 출력과 종료 코드 |
-| `config.py` | YAML·경로·처리 옵션 검증, `ParsingConfig` 정의 |
-| `pipeline.py` | 입력·파싱·형식 검사·저장 연결과 문서별 실패 기록 |
-| `document_input.py` | CSV 메타데이터 읽기, 원본 탐색·CSV 매칭 |
-| `document_parser.py` | 한 문서의 추출·후처리·규격·도식 변환 연결 |
-| `document_format.py` | 공통 문서 구성과 규격·추출 이미지 오류 수집 |
-| `storage.py` | JSON·이미지 교체와 저장 실패 시 이미지 복원 |
-| `schemas.py` | 파싱 내부 블록·원본 입력·실행 결과 형식 |
-| `../common/schemas.py` | 파싱·데이터 준비·RAG의 공유 문서 형식 |
-| `extractors/olefile_extractor.py` | HWP 읽기 순서와 본문 블록 구성 |
-| `extractors/olefile_records.py` | HWP 레코드·문자·DocInfo 서식 해석 |
-| `extractors/olefile_tables.py` | 중첩 표 구성·번호·꾸미기 표 펼치기 |
-| `extractors/olefile_images.py` | 등록 이미지 데이터 저장 |
-| `extractors/pdf_extractor.py` | PDF 페이지별 본문·표·이미지 구성 |
-| `extractors/pdf_layout.py` | 줄·문단·다단과 반복 머리말·꼬리말 판단 |
-| `extractors/pdf_tables.py` | 표 영역·셀 추출, 페이지 간 표 연결 |
-| `extractors/kordoc_extractor.py` | 비교 실험용 CLI·HWPX 변환. 운영 경로에서는 import하지 않음 |
-| `tables.py` | 격자 정리, 일반 표·일정표·도식 분류 |
-| `sections.py` | 표지·목차·제목 판별과 제목 경로 |
-| `images.py` | 이미지 중복 제거와 참조 갱신 |
-| `rendering.py` | 마크다운과 검수용 도식 표현 |
-| `common_rules.py` | 공통 후처리의 순서 연결 |
-| `llm_headings.py` | LLM 제목 입력 구성과 응답 검증 |
-| `llm_diagrams.py`, `diagram_mech.py` | LLM·규칙을 조합한 도식 연결 |
-| `llm.py` | 구조화 API 호출, 응답 캐시, 토큰 로그 |
-| `equation.py` | HWP 수식 표현 정리 |
+## 실행 흐름
 
-```text
-CLI / notebooks/parsing.ipynb
-  → load_config() → run_pipeline()
-    → discover_documents()
-    → 문서별 parse_document()
-      → extract_with_olefile() / extract_pdf()
-      → finalize() → build_document() → apply_diagrams()
-    → collect_document_errors() → save_document()
-  → ParsingResult
+```mermaid
+flowchart TD
+    A["__main__.main / parsing.ipynb"] --> B["config.load_config"]
+    B --> C["pipeline.run_pipeline"]
+    C --> D["document_input.discover_documents"]
+    D --> E["문서별 document_parser.parse_document"]
+    E --> F["document_format.collect_document_errors"]
+    F --> G["storage.save_document"]
+    G --> H["다음 문서"]
+    H --> E
+    G --> I["처리 완료: ParsingResult"]
 ```
 
-파일을 읽는 추출기와, 추출한 셀·블록의 의미를 판단하는 후처리를 구분한다. 예를 들어 셀 테두리를 읽는 것은 추출기, 테두리·글자로 도식을 분류하는 것은 후처리다.
+문서 한 건의 처리 순서는 `document_parser.py`에서 확인한다.
 
-## 함수 계약
+```text
+extract_olefile() / extract_pdf()
+    → process_blocks()
+    → build_document()
+    → convert_diagrams()       # diagrams: true일 때
+    → ParsedDocument 반환
+```
+
+후처리의 연결 코드는 `postprocessing/pipeline.py`에 모여 있다.
+
+```text
+normalize_tables()
+    → remove_empty_text()
+    → split_cover_toc()
+    → assign_block_ids()
+    → assign_headings()
+    → assign_section_paths()
+    → deduplicate_images()
+```
+
+추출은 원본의 글·셀·서식·좌표를 읽는 단계이고, 후처리는 추출된 정보로 표 종류와 문서 구조를 판단하는 단계다. 검수용 마크다운·통계 출력은 `inspection_output.py`에서 명시적으로 요청할 때 만든다.
+
+## 파일별 책임
+
+| 파일 | 책임 |
+| --- | --- |
+| `__main__.py` | 인자 해석, 설정·로깅 준비, 진행 출력·종료 코드 |
+| `config.py` | 파싱 YAML·경로·옵션 검증과 `ParsingConfig` |
+| `pipeline.py` | 전체 문서의 탐색·파싱·검사·저장 연결, 실패 격리 |
+| `document_input.py` | CSV를 한 번 읽어 ID·기관 병합·파일 매칭 처리 |
+| `document_parser.py` | 문서 한 건의 큰 처리 단계 연결 |
+| `document_format.py` | 후처리 블록을 공유 문서 규격으로 구성하고 오류 수집 |
+| `storage.py` | 임시 결과를 최종 JSON·이미지로 교체, 실패 시 이미지 복원 |
+| `schemas.py` | 내부 블록·원본 입력·실행 결과의 타입 |
+| `block_text_conversion.py` | 본문·표·일정표·도식의 텍스트 표현. JSON과 검수 출력에서 재사용 |
+| `inspection_output.py` | 실험용 마크다운·통계·도식 구조 파일 생성 |
+| `model_requests.py` | 내부 보조 기능인 구조화 모델 요청·캐시·사용량 기록 |
+
+| 하위 패키지 | 파일별 책임 |
+| --- | --- |
+| `extractors/` | `olefile_extractor`: 읽기 순서·중첩 상태, `olefile_streams`: 스트림·압축, `olefile_records`: 바이너리 해석, `olefile_tables`: 중첩 표 구성·펼치기, `olefile_images`: 이미지 저장, `olefile_equations`: 수식 표현·자리 치환 |
+| `extractors/` | `pdf_extractor`: 페이지 블록 구성, `pdf_layout`: 본문 배치·반복 문구, `pdf_tables`: 셀 추출·페이지 간 표 연결, `kordoc_extractor`: 비교 실험 |
+| `postprocessing/` | `pipeline`: 순서 연결, `table_processing`: 격자 정리·분류, `block_processing`: 빈 글 제거·ID, `document_structure`: 표지·목차·섹션 경로, `heading_detection`: 규칙/모델 선택·모델 응답 적용, `heading_rules`: 제목 규칙, `image_deduplication`: 중복 파일·참조 정리 |
+| `diagrams/` | `diagram_conversion`: 도식 판별·변환, `diagram_graph`: 상자·선·화살표 연결, `diagram_rendering`: 모델 입력용 셀 PNG |
+
+공유 문서 형식은 `src.common.schemas`, 로그 이벤트와 실행 관리는 `src.common.logging_utils`를 사용한다. 파싱 전용 설정과 모델 요청 캐시는 파싱 내부에서 관리한다.
+
+## 주요 함수의 입출력
 
 | 함수 | 입력 | 반환·부작용 |
 | --- | --- | --- |
-| `load_config(path, *, project_root, ...)` | YAML과 선택적인 입력·출력 경로 | 검증한 `ParsingConfig`. 데이터·API를 처리하지 않음 |
-| `load_metadata(csv_path, duplicates=...)` | 원본 목록 CSV | `{파일명: (document_id, DocumentMetadata)}` |
-| `discover_documents(config, document_ids=())` | 설정과 선택한 ID | 원본·ID·메타데이터 작업 목록, 탐색 실패 수, 중복 건너뜀 수 |
-| `run_pipeline(config, document_ids=(), *, progress=None)` | 설정과 선택한 ID, 선택적인 진행 출력 함수 | `ParsingResult(output_directory, succeeded, failed, skipped)`. JSON·이미지·로그 기록 |
-| `parse_document(path, document_id, metadata, *, image_root, ...)` | 원본·기존 ID·메타데이터·이미지 저장 루트 | 공유 `ParsedDocument`. 이미지를 추출하고 필요 시 LLM 사용. 최종 JSON 저장은 하지 않음 |
-| `finalize(blocks, ..., heading_fn, image_dir)` | 추출기 내부 블록 목록 | 블록을 제자리 변경하고 `(markdown, summary)` 반환. 중복 이미지 정리 |
-| `build_document(...)` | 후처리된 내부 블록 | 공유 `ParsedDocument` |
-| `collect_document_errors(document, root=None, *, image_directory=None)` | 문서, 선택적인 원본 확인 루트·추출 이미지 폴더 | 위반 문자열 목록. 정상은 빈 목록 |
-| `save_document(document, staged_images, staged_json, config)` | 검증한 문서와 임시 이미지·JSON 경로 | 최종 JSON `Path`. JSON 생성과 이미지·JSON 교체 |
+| `load_config(path, *, project_root, ...)` | YAML·선택적 경로 재정의 | 검증한 `ParsingConfig` |
+| `load_metadata(csv_path, duplicates=...)` | 원본 목록 CSV | `{파일명: (document_id, metadata)}`. 기관명 병합 시 원래 ID 유지 |
+| `discover_documents(config, document_ids=())` | 설정·선택 ID | `(작업 목록, 탐색 실패 수, 중복 건너뜀 수)` |
+| `run_pipeline(config, document_ids=(), *, progress=None)` | 설정·범위·진행 콜백 | `ParsingResult`. JSON·이미지·로그 저장 |
+| `parse_document(path, document_id, metadata, *, image_root, ...)` | 원본·ID·메타데이터·이미지 루트 | `ParsedDocument`. 이미지 추출과 필요 시 API 요청. 최종 JSON은 저장하지 않음 |
+| `extract_olefile(path, image_dir=None, doc_id="doc")` / `extract_pdf(...)` | 원본·이미지 폴더·ID | 읽기 순서의 `list[ExtractedBlock]`. 이미지를 지정 폴더에 저장 |
+| `process_blocks(blocks, document_id, path, *, headings, ...)` | 추출 블록·ID·원본 경로 | 블록을 제자리 변경하고 **같은 목록** 반환. 이미지 중복 파일 정리 |
+| `assign_headings(blocks, document_id, path, *, method, ...)` | part·block_id가 있는 블록 | 제목 속성을 제자리 부여하고 처리 요약 반환 |
+| `build_document(blocks, document_id, source_path, metadata, image_dir)` | 후처리된 블록·최종 참조 경로 | 공유 `ParsedDocument`. 기존 블록 ID 사용, 입력 블록은 변경하지 않음 |
+| `convert_diagrams(document, ...)` | 공통 문서 | 도식 content·attributes를 제자리 변경하고 같은 문서 반환 |
+| `collect_document_errors(document, root=None, *, image_directory=None)` | 문서·선택적 파일 확인 위치 | 위반 문자열 목록. 정상이면 빈 목록 |
+| `save_document(document, staged_images, staged_json, config)` | 검증한 문서·임시 결과·설정 | 최종 JSON `Path`. 이미지·JSON 교체 |
+| `inspect_blocks(blocks, doc_id, out_dir=None, ..., heading_fn=None)` | 실험용 추출 블록·선택적 제목 함수 | 후처리 후 `(markdown, summary)` 반환. out_dir가 있으면 검수 파일 저장 |
 
-`parse_document()`의 `image_root`는 실제 추출 위치이고 `image_reference_root`는 JSON에 남길 최종 이미지 루트다. 파이프라인은 이를 분리해 임시 추출 경로가 결과에 들어가지 않게 한다. 함수에서 발생한 오류는 파이프라인이 문서 단위로 처리한다.
+`parse_document()`의 `image_root`는 실제 추출 위치, `image_reference_root`는 JSON에 남길 최종 이미지 루트다. `heading_log`·`diagram_log`는 노트북의 판단 결과 확인용 선택적 수집 객체이며 파일 로그와 별개다.
 
-공유 문서 형식은 `common/schemas.py`에서 가져온다. `parsing/schemas.py`에는 내부 블록 dict를 나타내는 `ExtractedBlock`, `(Path, document_id, metadata)`인 `DocumentSource`, 진입점에 반환하는 `ParsingResult`를 둔다. 타입 힌트는 계약을 설명하며 값 검사는 별도다. `collect_document_errors()`는 오류 목록을 반환하고, 데이터 파이프라인의 `validate_document()`는 실패 시 예외를 발생시키므로 이름과 계약을 구분한다.
+`process_blocks()`의 `heading_fn`·`summary`는 실험용 확장점이다. 사용자 정의 제목 함수와 처리 통계 수집에 사용한다. 운영 호출은 설정한 제목 판단 방식을 사용하고 검수용 문서를 생성하지 않는다. `inspect_blocks()`는 제목 함수를 생략하면 제목 판단을 추가하지 않는다.
 
-CLI와 노트북은 `PROJECT_ROOT`, `CONFIG_PATH`, `LOG_PATH`로 실행 경로를 명시한다. 설정 로딩 성공·실패는 `load_config()`가 `configuration_loaded`·`configuration_failed`로 기록한다.
+`ExtractedBlock`은 추출기 내부의 dict다. 추출 직후 `type`은 text·table·image이며 표에는 cells·행열·서식이 들어 있다. 후처리는 part·block_id·제목 경로와 표 kind를 부여한다. 이 중간 형태와 최종 JSON의 필드 이름은 동일하지 않을 수 있다. 예를 들어 내부 text 값은 최종 content로 변환된다.
 
-## 입력과 출력
+`DocumentSource`는 `(Path, document_id, metadata)`, `ParsingResult`는 `output_directory`, `succeeded`, `failed`, `skipped`를 가진다. 공유 TypedDict와 타입 힌트는 계약이며 자동 검증은 아니다. 파싱의 오류 수집 함수와 데이터 파이프라인의 `validate_document()`는 각각 자신의 단계에서 검증한다.
 
-- CSV 행의 기존 `F000`~`F099` ID를 유지한다. 파일명은 NFC로 정규화해 매칭한다.
-- `F015 → F053`, `F046 → F021` 중복 문서는 기관명을 합치고 중복 원본은 건너뛴다. ID를 다시 매기지 않는다.
-- 기본 실행은 입력 폴더 안의 등록 파일만 대상으로 한다. 다른 폴더에 있는 CSV 항목까지 누락 실패로 만들지 않는다. 명시적으로 요청한 ID의 원본이 없으면 실패다.
-- CSV 미등록 파일, 같은 이름의 원본이 여러 개라 매칭이 모호한 경우, 범위 밖 ID는 실패로 기록한다.
-- 특정 ID를 지정하면 해당 범위만 처리하며 무관한 파일은 처리·실패 집계 대상에서 제외한다.
-- 결과는 `{output_directory}/{document_id}.json`, 이미지는 `{image_directory}/{document_id}/{filename}`이다.
-- 문서 필드는 `document_id`, `source_path`, `metadata`, `blocks`이다. 메타데이터 11개 키는 모두 존재하며 값이 없으면 `null`이다. `organization`은 문자열 목록 또는 `null`이다.
-- 블록 타입은 `text`, `table`, `schedule`, `diagram`, `image`, `cover`, `toc`이다. 내부 블록의 `text`는 최종 규격에서 `content`로 변환된다.
-- 최종 경로는 프로젝트 기준 상대 경로다. 이미지 `content`는 파일명, `position.image_path`는 최종 상대 경로다.
-- 이미지 검색용 `attributes.generated_image_caption` 생성은 별도 작업이다.
+## 데이터 계약과 저장
 
-## 저장·실패 정책
+- CSV 행 기준 F000~F099를 사용한다. F015→F053, F046→F021 중복은 기관명을 합치고 원본을 건너뛰며 번호를 다시 매기지 않는다.
+- 파일명은 NFC로 정규화한다. 지정한 폴더 안의 등록 파일을 처리하며, CSV 미등록 파일과 같은 이름의 모호한 원본은 실패로 기록한다. 명시적으로 요청한 ID의 원본이 없으면 실패다.
+- JSON은 `{output_directory}/{document_id}.json`, 이미지는 `{image_directory}/{document_id}/{filename}`에 저장한다.
+- 문서 필드는 document_id·source_path·metadata·blocks다. 메타데이터 11개 키를 유지하고 값이 없으면 null, organization은 문자열 목록 또는 null이다.
+- 최종 블록 타입은 text·table·schedule·diagram·image·cover·toc다. cover·toc는 각각 하나로 통합한다.
+- 후처리에서 cover·toc에는 `{document_id}-cover`·`{document_id}-toc`, 본문에는 이미지도 포함해 `{document_id}-b0001`부터 ID를 부여한다. 제목 모델 입력과 최종 문서가 이 ID를 함께 사용한다.
+- image의 content는 파일명, position.image_path는 프로젝트 기준 상대 경로다. 캡션은 별도 작업에서 생성하며 이 모듈이 만들지 않는다.
+- HWP 쪽 번호를 확보하지 못하면 null을 유지한다. PDF 쪽 번호는 파일 기준 1부터 시작한다.
 
-문서마다 임시 폴더에서 추출·변환하고 규격과 이미지 존재를 검사한다. 검증 실패 결과는 정상 JSON·이미지를 덮어쓰지 않는다.
+문서별 임시 폴더에서 추출·검증한 뒤 결과를 교체한다. 문서 실패 시 이전 결과를 유지하고 다음 문서를 처리한다. 이미지 교체 뒤 JSON을 마지막에 교체하며, 저장 중 예외·중단에는 기존 이미지를 복원한다. 프로세스 강제 종료나 시스템 장애까지 여러 파일을 한 번에 원자적으로 갱신하는 구조는 아니다.
 
-검증 후 기존 이미지 폴더를 임시 백업으로 이동하고 새 이미지를 설치한 뒤 JSON 파일을 교체한다. 교체 중 예외나 KeyboardInterrupt가 나면 이미지를 복원한다. 성공하면 이전 이미지 백업을 정리한다. 이는 처리 중 예외에 대한 보호이며 여러 파일을 하나의 트랜잭션으로 만드는 것은 아니므로 시스템 강제 종료까지 원자성을 보장하지 않는다. 복원이 실패한 경우 남은 `.Fxxx.backup-*` 폴더에서 이전 이미지를 확인한다.
+## 모델 요청·로그·검증
 
-문서별 실패는 기록하고 계속한다. CSV·설정·폴더 등 실행 전체를 준비할 수 없는 오류는 실행을 종료한다. 종료 코드는 전체 성공 `0`, 실패 포함·초기화 실패 `1`, Ctrl+C `130`, 잘못된 CLI 인자 `2`다.
+제목 판단과 도식 변환은 내부 요청 함수 하나를 사용한다. 캐시가 일치하면 API 요청과 셀 이미지 생성을 건너뛴다. 캐시 경로는 `data/processed/llm_sections/{task}/{id}.json`이며 제목 task는 `sections`, 도식 task는 `diagrams_image_box2`다. 구체적인 알고리즘과 키 구성은 [ALGORITHMS.md](ALGORITHMS.md)에 설명한다.
 
-로그는 `artifacts/logs/parsing.jsonl`에 누적한다. `run_id`로 실행을 구분하고 `parsing_document_failed`의 `stage`, `document_id`, `source_path`, `reason`으로 실패를 찾는다. 실제 API 요청만 `token_usage`로 집계하며 캐시 사용은 `parsing_llm_cache_hit`이다. 터미널은 진행·요약과 경고·오류를 표시한다.
+로그는 `artifacts/logs/parsing.jsonl`에 누적한다. `run_id`로 실행을 묶고 `parsing_document_failed`의 stage·document_id·source_path·reason으로 실패를 확인한다. 실제 API 요청만 `token_usage`에 집계하며 캐시 사용은 `parsing_llm_cache_hit`로 기록한다. 터미널은 진행·요약과 경고·오류를 표시한다.
 
-## 노트북과 검증
+```bash
+uv run python -m pytest -q
+uv run ruff check src/parsing tests experiments notebooks/parsing.ipynb
+```
 
-`notebooks/parsing.ipynb`은 같은 모듈의 독립 실행 진입점이다. 기본 예시는 F024·F050만 선택하며 빈 ID 목록은 입력 폴더 전체다. `diagram_check.ipynb`은 결과를 검수하는 용도다. 과거 EDA·파서 비교 노트북은 기록용으로 표시하며 당시 지표 재현은 보장하지 않는다.
-
-회귀 검증은 현재 운영 중인 서식 보존 파서 결과를 기준으로 한다. 구조 분리 검증과 기본 실행·실패 정책 검증을 구분한다. 테스트는 모의 LLM·추출 데이터와 임시 경로를 사용한다. 실제 문서 비교 결과는 Git 제외 경로에 보관한다.
-
-주요 판단 규칙과 한계는 [ALGORITHMS.md](ALGORITHMS.md), 공통 데이터 경로는 [DATA_LAYOUT.md](../../docs/DATA_LAYOUT.md)를 참고한다. 로컬 모델 로딩·추론 연동은 후속 작업이며 현재 LLM 호출 경계는 `llm.call_llm()`이다.
+자동 검증은 합성 입력·가짜 모델 응답으로 실행 경로, 실패 보호, 블록 ID, 책갈피 재사용, 캐시와 토큰 집계를 확인한다. 실제 문서 비교는 동일 원본의 규칙 제목 모드·도식 변환 비활성 상태에서 JSON과 이미지 해시를 비교한다. 새 API 응답의 품질은 별도 검수가 필요하다.

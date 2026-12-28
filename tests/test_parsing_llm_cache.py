@@ -3,11 +3,14 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from src.parsing import model_requests
 
 
+@pytest.mark.parametrize("with_image", [False, True])
 def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
-    tmp_path, monkeypatch, caplog
+    tmp_path, monkeypatch, caplog, with_image
 ):
     response = SimpleNamespace(
         model="test-model",
@@ -25,6 +28,7 @@ def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
         lambda: SimpleNamespace(responses=SimpleNamespace(parse=parse)),
     )
     caplog.set_level("INFO", logger="src.parsing")
+    image = Mock(return_value=b"png") if with_image else None
     first = model_requests.request_structured_response(
         "sections",
         "F000",
@@ -33,6 +37,7 @@ def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
         object(),
         model="test-model",
         cache=tmp_path,
+        image=image,
     )
     cache_file = tmp_path / "sections/F000.json"
     original = cache_file.read_bytes()
@@ -44,10 +49,13 @@ def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
         object(),
         model="test-model",
         cache=tmp_path,
+        image=image,
     )
     assert first == second
     assert cache_file.read_bytes() == original
     parse.assert_called_once()
+    if image is not None:
+        image.assert_called_once()
     events = [record.event_payload for record in caplog.records]
     usages = [event for event in events if event["event"] == "token_usage"]
     assert len(usages) == 1

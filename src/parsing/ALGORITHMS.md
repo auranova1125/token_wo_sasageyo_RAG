@@ -4,7 +4,7 @@
 
 ## 1. HWP 레코드와 블록
 
-코드: `extractors/olefile_records.py`, `olefile_extractor.py`, `olefile_tables.py`, `olefile_images.py`
+코드: `extractors/olefile_streams.py`, `olefile_records.py`, `olefile_extractor.py`, `olefile_tables.py`, `olefile_images.py`, `olefile_equations.py`
 
 1. olefile로 HWP를 열어 FileHeader에서 압축 여부를 읽는다. 지원하지 않는 암호화·배포용 문서는 실패로 처리한다.
 2. DocInfo의 `BORDER_FILL`에서 셀 배경색·테두리 정의를, `BIN_DATA`에서 등록 이미지와 저장 데이터를 연결한다. 본문 이미지 번호는 BinData 파일명 숫자가 아니라 **DocInfo 등록 순서**다.
@@ -16,7 +16,9 @@
 
 테두리는 왼·오·위·아래 표시 여부로 보존하며 선 없음과 순백색 선은 보이지 않는 것으로 판단한다. 진한 배경 위 흰 선과 여러 셀에 따로 적용된 영역 테두리는 정확히 반영하지 못한다. HWP의 실제 쪽 번호는 확보되지 않을 수 있어 `null`을 유지한다.
 
-검증: `test_box_unwrap.py`, `test_equation_and_thin_rows.py`, `test_parsing_diagrams.py`.
+스트림 읽기·압축 해제는 `olefile_streams`, 고정 위치 바이트 해석은 `olefile_records`가 담당한다. `olefile_extractor`는 해석한 값을 받아 읽기 순서·표 중첩 상태를 관리한다. 수식 표현과 자리 치환은 `olefile_equations`에 있다.
+
+검증: `test_olefile_streams.py`, `test_box_unwrap.py`, `test_equation_and_thin_rows.py`, `test_parsing_diagrams.py`.
 
 ## 2. PDF 배치·표·페이지 연결
 
@@ -35,7 +37,7 @@ PDF의 `page_start`·`page_end`는 인쇄 쪽 번호가 아닌 파일의 실제 
 
 ## 3. 셀 격자 정리
 
-코드: `tables.py`, 공통 순서: `common_rules.finalize()`
+코드: `postprocessing/table_processing.py`, 공통 순서: `postprocessing/pipeline.process_blocks()`
 
 1. 셀 높이가 있으면 **500 HWP 단위 미만**의 가짜 얇은 행을 찾는다. 해당 행에 독립 셀이 없고 안전하게 합칠 수 있을 때만 제거한다. 높이를 모르는 행, 이어진 얇은 행의 합이 기준 이상인 경우, 셀이 사라질 수 있는 경우는 합치지 않는다.
 2. 셀이 시작되지 않는 격자 행·열을 제거하고 셀 좌표·병합 범위를 다시 계산한다.
@@ -47,7 +49,7 @@ PDF의 `page_start`·`page_end`는 인쇄 쪽 번호가 아닌 파일의 실제 
 
 ## 4. 일반 표·일정표·도식 분류
 
-코드: `tables.classify_table()`, `find_bars()`
+코드: `postprocessing/table_processing.classify_table()`, `find_bars()`; 문자열 표현: `block_text_conversion.py`
 
 순서대로 판단한다.
 
@@ -64,21 +66,23 @@ PDF의 `page_start`·`page_end`는 인쇄 쪽 번호가 아닌 파일의 실제 
 
 ## 5. 표지·목차와 제목 계층
 
-코드: `sections.py`, `llm_headings.py`
+코드: `postprocessing/document_structure.py`, `heading_detection.py`, `heading_rules.py`, `block_processing.py`
 
 - 표지·목차 구분은 공통 규칙으로 수행한다. 목차 표시, 항목과 쪽 번호의 나열, 첫 항목의 본문 재등장 등을 사용하며 과도한 범위를 목차로 잡지 않도록 제한한다.
+- 표지·목차 구분 후 블록 ID를 한 번 부여한다. 본문 이미지도 번호에 포함하며 제목 모델 입력과 최종 JSON이 같은 ID를 사용한다.
 - 기본 제목 판별은 LLM이다. 목차·PDF 책갈피와 본문 블록 표를 전달한다. 본문 텍스트는 앞 80자, 표는 캡션·첫 줄 60자까지만 제공한다.
+- PDF 책갈피는 제목 판단 한 번에 한 번 읽고 입력 구성과 응답 검사에서 재사용한다.
 - LLM은 블록 분할·병합을 하지 않고 제목 블록 ID·계층·제목만 답한다. 존재하는 본문 text 블록인지, 계층이 1 이상인지, 제목 낱말이 인접 블록·목차·책갈피에 근거하는지 검사해 부적절한 답은 버린다.
 - 제목 계층 스택에서 같은 깊이 이하의 기존 경로를 정리하고 새 제목을 붙여 `position.section`으로 변환한다.
 - 비교용 `rule` 모드는 목차 대응과 번호 모양을 사용한다. 별지·붙임의 제목과 PDF에서 반복 등장하는 제목 위치를 보정한다.
 
 LLM 입력은 블록 전체 본문이 아니므로 제목 판단에 필요한 글이 뒤에 있거나 목차·본문 표현이 크게 다르면 누락될 수 있다. 원문에 없는 쪽 번호를 만들지 않는다.
 
-검증: `test_llm_headings.py`, `test_attachment_headings.py`, `test_toc_hit.py`, `test_parsing_cli.py`.
+검증: `test_llm_headings.py`, `test_parsing_postprocessing.py`, `test_attachment_headings.py`, `test_toc_hit.py`, `test_parsing_cli.py`.
 
 ## 6. 도식의 Mermaid 변환
 
-코드: `llm_diagrams.py`, `diagram_mech.py`
+코드: `diagrams/diagram_conversion.py`, `diagram_graph.py`, `diagram_rendering.py`
 
 1. 분류된 도식 후보의 셀 위치·병합·테두리·글자로 검수용 칸 그림을 메모리에서 만든다. 실제 원본 이미지를 렌더링한 것은 아니다.
 2. LLM에 칸 그림과 좌표별 원문 글자를 주어 연결 관계가 있는 도식인지 판별한다. 도식이 아니면 일반 표로 되돌린다.
@@ -91,12 +95,20 @@ LLM 입력은 블록 전체 본문이 아니므로 제목 판단에 필요한 �
 
 ## 7. 이미지·캐시·재현성
 
-코드: `images.py`, `llm.py`, `storage.py`, `pipeline.py`
+코드: `postprocessing/image_deduplication.py`, `model_requests.py`, `storage.py`, `pipeline.py`
 
 - 추출 이미지의 내용 해시가 같으면 읽기 순서의 첫 파일을 남기고 뒤 참조를 갱신한다. 같은 그림이 여러 위치에 등장한 블록 자체는 유지한다.
 - LLM 캐시 키는 기존 방식대로 모델·지시문·입력으로 생성한다. 도식은 그림 바이트 대신 원래 셀 정보와 글자를 사용해 글꼴·렌더링 차이로 캐시가 불필요하게 바뀌지 않게 한다.
-- 캐시 경로와 키 생성 규칙은 유지한다. 새 API 응답의 사용량만 합산하고 캐시 재사용은 별도 이벤트로 기록한다.
+- 캐시는 `data/processed/llm_sections/{task}/{id}.json`에 저장한다. 제목은 `sections`, 도식은 `diagrams_image_box2` task를 사용한다. 캐시가 일치하면 API 요청뿐 아니라 모델 입력용 PNG 생성도 건너뛴다. 새 API 응답의 사용량만 합산하고 캐시 재사용은 별도 이벤트로 기록한다.
 - 파싱 결과 재현은 원본·설정·코드·모델·캐시가 같다는 조건에서 비교한다. 새 LLM 요청의 답이 이전과 같다는 보장은 없다.
 - 정상 결과 저장과 실패 보호는 알고리즘과 분리해 검증한다. JSON과 이미지의 여러 파일을 시스템 장애까지 하나의 원자적 작업으로 갱신하는 구조는 아니다.
 
 검증: `test_parsing_llm_cache.py`, `test_parsing_pipeline.py`, 실제 문서의 블록·메타데이터·추출 이미지 해시 비교.
+
+## 8. 운영 결과와 검수 출력
+
+코드: `document_format.py`, `block_text_conversion.py`, `inspection_output.py`
+
+운영 파싱은 후처리 블록을 JSON 규격으로 바꾸고 도식을 변환한다. 검수용 마크다운·통계·표 구조 파일은 `inspect_blocks()`에서 명시적으로 만든다. 표 본문의 텍스트 변환은 공통 함수를 사용하고, 검수용 표 번호·도식 안내 표시는 검수 출력에서 추가한다.
+
+검증: `test_parsing_postprocessing.py`.

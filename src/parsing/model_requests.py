@@ -15,8 +15,7 @@ _client = None
 
 
 def get_client():
-    """OpenAI 클라이언트를 처음 부를 때 만든다 (키가 없어도 이 모듈은 import된다).
-    출력: openai.OpenAI"""
+    """처음 요청할 때 OpenAI 클라이언트를 만들고 이후 호출에서 재사용한다."""
     global _client
     if _client is None:
         from dotenv import load_dotenv

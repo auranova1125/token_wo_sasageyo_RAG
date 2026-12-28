@@ -38,11 +38,9 @@ def extract_olefile(path, image_dir=None, doc_id="doc"):
         saved = save_images(f, bins, compressed, image_dir, doc_id)
 
         def fill_of(bf_id):
-            return (
-                fills[bf_id - 1]
-                if 0 < bf_id <= len(fills)
-                else {"bg": None, "borders": None}
-            )
+            if 0 < bf_id <= len(fills):
+                return fills[bf_id - 1]
+            return {"bg": None, "borders": None}
 
         blocks, top_tables = [], 0
         equations, waiting = (
