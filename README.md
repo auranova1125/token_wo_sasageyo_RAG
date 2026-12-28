@@ -52,10 +52,10 @@ cp .env.example .env
 실제 원본과 `data_list.csv`를 데이터 경로 규격에 맞춰 배치한 뒤 실행한다.
 
 ```bash
-uv run --locked python src/parsing/parse_document.py --all --diagrams
+uv run --locked python src/parsing/parse_document.py --all --diagrams --llm
 ```
 
-`--all`은 전체 문서를 처리하고, `--diagrams`는 조직도·흐름도를 Mermaid로 변환한다. 도식 판별·변환 과정에서 OpenAI API를 호출하며 저장된 응답은 재사용한다. 절 제목은 기본적으로 규칙으로 판별하며 LLM 기반 판별은 별도의 `--llm` 옵션이다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다.
+팀의 표준 실행 명령은 세 옵션을 함께 사용한다. `--all`은 전체 문서를 처리하고, `--diagrams`는 조직도·흐름도를 Mermaid로 변환하며, `--llm`은 절 제목과 제목 계층을 LLM으로 판별한다. 도식·제목 판별 과정에서 OpenAI API를 호출하며 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다. 옵션은 명시적으로 지정하며, `--llm`을 생략하면 규칙 기반 제목 판별을 사용한다.
 
 목록 100건 중 중복 2건을 합친 98건을 처리한다. JSON은 `data/parsed/{document_id}.json`, 이미지는 `data/images/{document_id}/`에 저장한다. 발주 기관은 한 곳이어도 목록으로 전달하며 중복 문서의 기관명도 함께 보존한다.
 

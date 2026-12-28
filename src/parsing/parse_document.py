@@ -1,11 +1,12 @@
 """RFP 원본 파일(hwp, pdf) 하나를 팀 공통 규격 JSON으로 바꾼다.
 
 실행 (프로젝트 루트에서):
+    uv run --locked python src/parsing/parse_document.py --all --diagrams --llm  # 팀 표준: 전체 + 도식 변환 + LLM 절 제목
     uv run python src/parsing/parse_document.py F034            # document_id로 (여러 개 가능)
     uv run python src/parsing/parse_document.py F034 --llm      # 절 제목을 규칙 대신 LLM이 정함 (OpenAI 호출, 비용 발생)
     uv run python src/parsing/parse_document.py F034 --diagrams # 도식 표를 Mermaid로 (OpenAI 호출, 비용 발생)
-    uv run python src/parsing/parse_document.py --all --diagrams   # data_list.csv의 문서 전부 (98개)
---llm과 --diagrams는 따로 켠다. LLM 답은 data/processed/llm_sections/에 저장해 다시 부르지 않는다.
+세 옵션을 명시적으로 함께 지정한다. --llm을 생략하면 절 제목은 규칙으로 판별한다.
+LLM 답은 data/processed/llm_sections/에 저장하며 모델·지시문·입력이 같으면 재사용한다.
 --diagrams 없이 만들면 diagram 블록 content는 Mermaid가 아니라 줄마다 칸 글자다 (팀 규격은 Mermaid).
 경로는 팀 데이터 경로 규격(docs/DATA_LAYOUT.md)을 따른다. 모두 .gitignore 대상인 data/ 아래다.
     입력: data/raw/documents/{원본파일명}, data/raw/data_list.csv
