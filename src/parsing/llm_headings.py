@@ -12,8 +12,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from parsing.llm import call_llm
-from parsing.sections import block_text
+from .llm import call_llm
+from .sections import block_text
 
 TEXT_CHARS = (
     80  # LLM에게 보내는 text 블록은 앞 80자 (제목을 고르는 데는 앞부분이면 충분)

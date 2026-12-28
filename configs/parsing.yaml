@@ -1,0 +1,8 @@
+input_directory: data/raw/documents
+output_directory: data/parsed
+image_directory: data/images
+metadata_path: data/raw/data_list.csv
+
+# 기본 처리: LLM 절 제목 판별과 도식 Mermaid 변환.
+headings: llm
+diagrams: true

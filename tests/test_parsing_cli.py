@@ -2,9 +2,9 @@
 
 import csv
 import importlib
+import subprocess
 import sys
 from copy import deepcopy
-from functools import partial
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -17,11 +17,12 @@ from src.data_pipeline.document_input import load_documents
 def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     tmp_path, monkeypatch, capsys
 ):
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "src"))
-    cli = importlib.import_module("parsing.parse_document")
-    headings = importlib.import_module("parsing.llm_headings")
-    diagrams = importlib.import_module("parsing.llm_diagrams")
-    spec = importlib.import_module("parsing.spec")
+    cli = importlib.import_module("src.parsing.__main__")
+    parser = importlib.import_module("src.parsing.parse_document")
+    pipeline = importlib.import_module("src.parsing.pipeline")
+    headings = importlib.import_module("src.parsing.llm_headings")
+    diagrams = importlib.import_module("src.parsing.llm_diagrams")
+    spec = importlib.import_module("src.parsing.spec")
 
     raw = tmp_path / "data/raw/documents"
     raw.mkdir(parents=True)
@@ -66,8 +67,8 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     ]
     hwp_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
     pdf_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
-    monkeypatch.setattr(cli, "extract_with_olefile", hwp_extract)
-    monkeypatch.setattr(cli, "extract_pdf", pdf_extract)
+    monkeypatch.setattr(parser, "extract_with_olefile", hwp_extract)
+    monkeypatch.setattr(parser, "extract_pdf", pdf_extract)
     monkeypatch.setattr(headings, "bookmarks", lambda path: [])
     heading_call = Mock(
         side_effect=lambda task, did, *args: {
@@ -95,23 +96,18 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     monkeypatch.setattr(diagrams, "diagram_answer", diagram_answer)
 
     output = tmp_path / "data/parsed"
-    images = tmp_path / "data/images"
-    for name, value in {
-        "ROOT": tmp_path,
-        "RAW": raw,
-        "CSV": csv_path,
-        "OUT": output,
-    }.items():
-        monkeypatch.setattr(cli, name, value)
-    # 함수의 이미지 루트 기본값 대신 임시 경로를 지정하여 실제 데이터 폴더를 건드리지 않는다.
-    parse = Mock(wraps=partial(cli.parse_document, image_root=images))
-    monkeypatch.setattr(cli, "parse_document", parse)
-    monkeypatch.setattr(
-        sys, "argv", ["parse_document.py", "--all", "--diagrams", "--llm"]
+    config_dir = tmp_path / "configs"
+    config_dir.mkdir()
+    (config_dir / "parsing.yaml").write_text(
+        "input_directory: data/raw/documents\noutput_directory: data/parsed\n"
+        "image_directory: data/images\nmetadata_path: data/raw/data_list.csv\n"
+        "headings: llm\ndiagrams: true\n",
+        encoding="utf-8",
     )
-    with pytest.raises(SystemExit) as error:
-        cli.main()
-    assert error.value.code == 0
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    parse = Mock(wraps=parser.parse_document)
+    monkeypatch.setattr(pipeline, "parse_document", parse)
+    assert cli.main([]) == 0
     assert parse.call_count == 2
     for call in parse.call_args_list:
         assert call.kwargs["headings"] == "llm"
@@ -138,4 +134,48 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
         chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
         assert chunks.iloc[-1]["position"]["section"] == "사업 개요 > 검수 절차"
         assert mermaid in chunks.iloc[-1]["content"]
-    assert capsys.readouterr().out.count("규격 위반: 없음") == 2
+    assert "성공 2건 / 실패 0건" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("failed", [0, 1])
+def test_cli_exit_code_and_scope_arguments(monkeypatch, capsys, failed):
+    cli = importlib.import_module("src.parsing.__main__")
+    result_type = importlib.import_module("src.parsing.pipeline").ParsingResult
+    config = object()
+    run = Mock(return_value=result_type(Path("data/parsed"), 1, failed, 0))
+    load = Mock(return_value=config)
+    monkeypatch.setattr(cli, "configure_logging", Mock())
+    monkeypatch.setattr(cli, "load_dotenv", Mock())
+    monkeypatch.setattr(cli, "load_config", load)
+    monkeypatch.setattr(cli, "run_pipeline", run)
+    assert (
+        cli.main(["F000", "--input-dir", "tmp/raw", "--output-dir", "tmp/parsed"])
+        == failed
+    )
+    assert run.call_args.args == (config, ["F000"])
+    assert load.call_args.kwargs["input_directory"] == "tmp/raw"
+    assert load.call_args.kwargs["output_directory"] == "tmp/parsed"
+    assert f"실패 {failed}건" in capsys.readouterr().out
+
+
+def test_all_and_document_ids_are_mutually_exclusive():
+    cli = importlib.import_module("src.parsing.__main__")
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--all", "F000"])
+    assert error.value.code == 2
+
+
+def test_package_import_and_help_work_without_legacy_path_or_kordoc():
+    code = "from src.parsing import pipeline; import sys; assert not any('kordoc' in name for name in sys.modules)"
+    subprocess.run(
+        [sys.executable, "-c", code], check=True, capture_output=True, text=True
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "src.parsing", "--help"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "python -m src.parsing" in result.stdout
+    assert "--input-dir" in result.stdout
+    assert "--llm" not in result.stdout

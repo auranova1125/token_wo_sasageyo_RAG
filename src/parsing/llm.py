@@ -12,6 +12,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from src.common.logging_utils import log_event
+
 ROOT = Path(__file__).resolve().parents[2]
 MODEL = "gpt-6-luna"
 CACHE = ROOT / "data" / "processed" / "llm_sections"
@@ -61,6 +63,14 @@ def call_llm(
     if f.exists() and not force:
         saved = json.loads(f.read_text(encoding="utf-8"))
         if saved.get("key") == key:
+            log_event(
+                __name__,
+                "parsing_llm_cache_hit",
+                task=task,
+                cache_path=f,
+                model=saved["model"],
+                cache_entry=document_id,
+            )
             return saved
     if callable(image):
         image = image()
@@ -73,6 +83,13 @@ def call_llm(
                 + ([{"type": "input_text", "text": text}] if text else []),
             }
         ]
+    log_event(
+        __name__,
+        "parsing_llm_requested",
+        task=task,
+        model=model,
+        cache_entry=document_id,
+    )
     r = client().responses.parse(
         model=model,
         store=False,
@@ -91,6 +108,20 @@ def call_llm(
         },
         "answer": r.output_parsed.model_dump(),
     }
+    log_event(
+        __name__,
+        "token_usage",
+        api="responses",
+        task=task,
+        model=r.model,
+        cache_entry=document_id,
+        usage_source="api",
+        usage={
+            "input_tokens": r.usage.input_tokens,
+            "output_tokens": r.usage.output_tokens,
+            "total_tokens": r.usage.input_tokens + r.usage.output_tokens,
+        },
+    )
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(saved, ensure_ascii=False, indent=1), encoding="utf-8")
     return saved
