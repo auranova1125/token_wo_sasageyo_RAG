@@ -1,36 +1,40 @@
 """문서 한 건의 추출·공통 후처리·규격 변환·도식 변환을 연결한다."""
 
 from pathlib import Path
+from typing import Any
+
+from src.common.schemas import DocumentMetadata, ParsedDocument
 
 from .common_rules import finalize
+from .document_format import build_document
 from .extractors.olefile_extractor import extract_with_olefile
 from .extractors.pdf_extractor import extract_pdf
 from .llm_diagrams import apply_diagrams
 from .llm_headings import make_llm_headings
+from .schemas import ExtractedBlock
 from .sections import detect_headings, pdf_headings, toc_headings
-from .spec import to_spec
 
-ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
-def hwp_headings(blocks):
+def hwp_headings(blocks: list[ExtractedBlock]) -> dict[str, Any]:
     """목차와 번호 규칙으로 HWP 제목 계층을 붙인다."""
     return toc_headings(blocks, detect_headings)
 
 
 def parse_document(
-    path,
-    document_id,
-    metadata,
+    path: str | Path,
+    document_id: str,
+    metadata: DocumentMetadata,
     *,
-    image_root,
-    project_root=ROOT,
-    image_reference_root=None,
-    headings="llm",
-    diagrams=True,
-    llm_log=None,
-    diagram_log=None,
-):
+    image_root: str | Path,
+    project_root: str | Path = PROJECT_ROOT,
+    image_reference_root: str | Path | None = None,
+    headings: str = "llm",
+    diagrams: bool = True,
+    llm_log: dict[str, Any] | None = None,
+    diagram_log: list[dict[str, Any]] | None = None,
+) -> ParsedDocument:
     """문서 한 건을 규격 dict로 반환하고 image_root 아래에 이미지를 추출한다.
 
     image_reference_root는 JSON에 기록할 최종 이미지 루트다. 실패는 호출자에게 전달한다.
@@ -55,7 +59,7 @@ def parse_document(
     elif headings != "rule":
         raise ValueError(f"headings는 'rule' 또는 'llm': {headings}")
     finalize(blocks, document_id, heading_fn=heading_fn, image_dir=image_dir)
-    document = to_spec(
+    document = build_document(
         blocks,
         document_id,
         path.relative_to(project_root).as_posix(),

@@ -6,7 +6,7 @@
 
 `schemas.py`의 `BlockType`, `PositionInfo`, `ParsedBlock`, `DocumentMetadata`, `ParsedDocument`를 세 모듈이 같은 정의로 사용한다. 문서 JSON의 필드·자료형은 유지하며 타입 정의 위치만 공유한다. `TypedDict`는 계약을 표현하고, 실제 값 검증과 실패 정책은 각 처리 모듈이 담당한다.
 
-청크·적재 결과는 `data_pipeline/schemas.py`, 검색·답변 결과는 `rag/schemas.py`, 파싱 실행 결과는 파싱 모듈에서 정의한다.
+청크·적재 결과는 `data_pipeline/schemas.py`, 검색·답변 결과는 `rag/schemas.py`, 파싱 내부 입력·실행 결과는 `parsing/schemas.py`에서 정의한다.
 
 ## 임베딩
 

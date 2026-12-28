@@ -10,7 +10,7 @@ import pytest
 
 from src.parsing import pipeline
 from src.parsing.config import ParsingConfig, load_config
-from src.parsing.spec import DUPLICATES, METADATA_FIELDS
+from src.parsing.document_input import DUPLICATES, METADATA_FIELDS
 
 
 @pytest.fixture
@@ -221,7 +221,8 @@ def test_discovery_failures_are_explicit(config, parser, case):
     parser.assert_not_called()
 
 
-def test_config_defaults_and_overrides(config):
+def test_config_defaults_and_overrides(config, caplog):
+    caplog.set_level("INFO", logger="src.parsing")
     folder = config.project_root / "configs"
     folder.mkdir()
     path = folder / "parsing.yaml"
@@ -242,6 +243,13 @@ def test_config_defaults_and_overrides(config):
     ):
         with pytest.raises(ValueError):
             load_config(path, project_root=config.project_root, output_directory=bad)
+    events = [
+        record.event_payload["event"]
+        for record in caplog.records
+        if hasattr(record, "event_payload")
+    ]
+    assert "configuration_loaded" in events
+    assert "configuration_failed" in events
 
 
 def test_overlapping_paths_rejected_before_parsing(config, parser):

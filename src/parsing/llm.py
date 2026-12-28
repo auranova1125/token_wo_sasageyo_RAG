@@ -7,9 +7,9 @@ from pathlib import Path
 
 from src.common.logging_utils import log_event
 
-ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL = "gpt-6-luna"
-CACHE = ROOT / "data" / "processed" / "llm_sections"
+CACHE = PROJECT_ROOT / "data" / "processed" / "llm_sections"
 
 _client = None
 
@@ -22,7 +22,7 @@ def client():
         from dotenv import load_dotenv
         from openai import OpenAI
 
-        load_dotenv(ROOT / ".env")
+        load_dotenv(PROJECT_ROOT / ".env")
         _client = OpenAI()
     return _client
 

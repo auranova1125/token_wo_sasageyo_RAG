@@ -6,13 +6,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.spec import (
-    METADATA_FIELDS,
-    convert_value,
-    load_metadata,
-    to_spec,
-    validate,
-)
+from parsing.document_format import build_document, collect_document_errors
+from parsing.document_input import METADATA_FIELDS, convert_value, load_metadata
 
 META = {name: None for name, _ in METADATA_FIELDS.values()}
 
@@ -48,7 +43,7 @@ def sample():
         **table("2", None, "body", "schedule"),
         "bars": {"summary": ["분석: M+1 ~ M+2"]},
     }
-    return to_spec(
+    return build_document(
         [
             {"type": "text", "text": "사업명", "part": "cover"},
             table("1", None, "cover"),
@@ -139,14 +134,16 @@ def test_organization_is_list(tmp_path):
     )
     doc = sample()
     doc["metadata"] = {**META, "organization": "기관A, 기관B"}
-    assert validate(doc) == ["metadata.organization 자료형이 list가 아님"]
+    assert collect_document_errors(doc) == [
+        "metadata.organization 자료형이 list가 아님"
+    ]
     doc["metadata"] = {**META, "organization": []}
-    assert len(validate(doc)) == 1
+    assert len(collect_document_errors(doc)) == 1
 
 
 def test_to_spec():
     doc = sample()
-    assert validate(doc) == []
+    assert collect_document_errors(doc) == []
     assert [b["type"] for b in doc["blocks"]] == [
         "cover",
         "toc",
@@ -180,7 +177,7 @@ def test_validate_finds_errors():
     doc["metadata"] = {**META, "budget": "1억"}
     doc["blocks"][2]["type"] = "title"
     doc["blocks"][3]["block_id"] = doc["blocks"][2]["block_id"]
-    assert len(validate(doc)) == 3
+    assert len(collect_document_errors(doc)) == 3
 
 
 def test_validate_paths(tmp_path):
@@ -188,17 +185,19 @@ def test_validate_paths(tmp_path):
     doc["document_id"] = "F0001"
     doc["source_path"] = "data\\raw\\documents\\x.hwp"
     doc["blocks"][4]["content"] = ""
-    assert len(validate(doc)) == 3
+    assert len(collect_document_errors(doc)) == 3
     # root를 주면 원본·그림 파일이 실제로 있는지 본다
     (tmp_path / "data/raw/documents").mkdir(parents=True)
     (tmp_path / "data/raw/documents/x.hwp").write_bytes(b"")
-    assert validate(sample(), tmp_path) == ["F000-b0003 그림 파일이 없음"]
+    assert collect_document_errors(sample(), tmp_path) == [
+        "F000-b0003 그림 파일이 없음"
+    ]
     (tmp_path / "data/images/F000").mkdir(parents=True)
     (tmp_path / "data/images/F000/a.png").write_bytes(b"")
-    assert validate(sample(), tmp_path) == []
+    assert collect_document_errors(sample(), tmp_path) == []
 
 
 def test_validate_image_content_is_filename():
     doc = sample()
     doc["blocks"][4]["content"] = "data/images/F000/a.png"
-    assert len(validate(doc)) == 1
+    assert len(collect_document_errors(doc)) == 1

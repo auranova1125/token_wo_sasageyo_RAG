@@ -15,7 +15,7 @@
 
 | 위치 | 역할 | 상세 문서 |
 | --- | --- | --- |
-| `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
+| `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE_GUIDE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
 | `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
 | `src/common/` | 공유 문서 형식·임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |

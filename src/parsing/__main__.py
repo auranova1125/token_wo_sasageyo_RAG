@@ -11,10 +11,12 @@ from src.common.logging_utils import configure_logging, log_event
 from .config import load_config
 from .pipeline import run_pipeline
 
-ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_PATH = PROJECT_ROOT / "configs/parsing.yaml"
+LOG_PATH = PROJECT_ROOT / "artifacts/logs/parsing.jsonl"
 
 
-def main(argv=None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """파싱 CLI를 실행하고 전체 성공은 0, 실패·중단은 1 또는 130을 반환한다."""
     parser = argparse.ArgumentParser(
         prog="python -m src.parsing",
@@ -31,12 +33,12 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.all and args.document_id:
         parser.error("--all과 문서 ID는 함께 지정할 수 없습니다.")
-    configure_logging(ROOT / "artifacts/logs/parsing.jsonl", logger_name="src.parsing")
+    configure_logging(LOG_PATH, logger_name="src.parsing")
     try:
-        load_dotenv(ROOT / ".env")
+        load_dotenv(PROJECT_ROOT / ".env")
         config = load_config(
-            ROOT / "configs/parsing.yaml",
-            project_root=ROOT,
+            CONFIG_PATH,
+            project_root=PROJECT_ROOT,
             input_directory=args.input_dir,
             output_directory=args.output_dir,
         )

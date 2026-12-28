@@ -1,84 +1,24 @@
-"""파싱한 블록을 팀 공통 입출력 규격(JSON 한 개 = 원본 문서 한 건)으로 바꾸고 검사한다."""
+"""추출 블록을 공통 문서 형식으로 구성하고 위반 항목을 수집한다."""
 
-import csv
 import re
-import unicodedata
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, get_args
 
+from src.common.schemas import BlockType, DocumentMetadata, ParsedDocument, PositionInfo
+
+from .document_input import METADATA_FIELDS
 from .rendering import table_markdown
+from .schemas import ExtractedBlock
 from .sections import parse_toc
 from .tables import to_grid
 
-BLOCK_TYPES = {"text", "table", "schedule", "diagram", "image", "cover", "toc"}
-POSITION_KEYS = {"section", "page_start", "page_end", "image_path"}
-# CSV 컬럼 → (규격 필드 이름, 자료형)
-METADATA_FIELDS = {
-    "공고 번호": ("notice_id", str),
-    "공고 차수": ("notice_round", int),
-    "사업명": ("project_name", str),
-    "사업 금액": ("budget", int),
-    "발주 기관": (
-        "organization",
-        list,
-    ),  # 기관 이름 리스트. 중복 문서는 이름이 둘 (load_metadata)
-    "공개 일자": ("published_date", str),
-    "입찰 참여 시작일": ("bid_start_date", str),
-    "입찰 참여 마감일": ("bid_end_date", str),
-    "사업 요약": ("summary", str),
-    "파일형식": ("file_format", str),
-    "파일명": ("file_name", str),
-}
+BLOCK_TYPES = set(get_args(BlockType))
 
 
-# ─── 메타데이터 ───────────────────────────────────────────────────────────
-def convert_value(value, typ):
-    """CSV 글자를 규격 자료형으로 바꾼다. 빈칸은 None(JSON null), "130000000.0" 같은 정수는 int."""
-    value = (value or "").strip()
-    if not value:
-        return None
-    if typ is str:
-        return value
-    if typ is list:
-        return [value]
-    number = float(value)
-    if not number.is_integer():
-        raise ValueError(f"정수가 아닌 값: {value}")
-    return int(number)
+POSITION_KEYS = set(PositionInfo.__annotations__)
 
 
-# 같은 파일(sha256 동일)이 발주 기관 이름만 달리해 두 번 실린 행. 빠지는 행 → 남기는 행.
-# 공고 번호가 있는 행을 남기고, 빠지는 행의 발주 기관 이름은 남기는 행의 organization 리스트에 덧붙인다.
-# 빠지는 번호(F015, F046)는 비워 둔다: 나머지 F 번호를 다시 매기지 않는다.
-DUPLICATES = {"F015": "F053", "F046": "F021"}
-
-
-def load_metadata(csv_path, duplicates=DUPLICATES):
-    """CSV를 읽어 {원본 파일명: (document_id, metadata)}를 반환한다.
-
-    목록 행의 ID를 유지하며 중복 문서의 기관명을 합친다. 빈 값과 예산 0은 None이다."""
-    by_id = {}
-    with open(csv_path, encoding="utf-8-sig", newline="") as f:
-        for i, row in enumerate(csv.DictReader(f)):
-            meta = {
-                name: convert_value(row[col], typ)
-                for col, (name, typ) in METADATA_FIELDS.items()
-            }
-            meta["budget"] = meta["budget"] or None
-            by_id[f"F{i:03d}"] = meta
-    for drop, keep in duplicates.items():
-        if drop not in by_id or keep not in by_id:
-            continue
-        names = (by_id[keep]["organization"] or []) + (
-            by_id.pop(drop)["organization"] or []
-        )
-        by_id[keep]["organization"] = list(dict.fromkeys(names)) or None
-    return {
-        unicodedata.normalize("NFC", m["file_name"]): (did, m)
-        for did, m in by_id.items()
-    }
-
-
-# ─── 블록 → 규격 ──────────────────────────────────────────────────────────
 def page_range(blocks):
     """블록들의 쪽 범위. 여러 쪽에 걸친 블록은 page_end도 갖고 있다."""
     pages = [
@@ -156,7 +96,13 @@ def merged_block(block_id, kind, group, attributes):
     }
 
 
-def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
+def build_document(
+    blocks: list[ExtractedBlock],
+    document_id: str,
+    source_path: str,
+    metadata: DocumentMetadata,
+    image_dir: str | None = None,
+) -> ParsedDocument:
     """공통 정리(common_rules.finalize)를 마친 블록 목록을 규격 문서로 바꾼다.
     image_dir: 그림 폴더의 프로젝트 기준 상대 경로 (예: data/images/F034). 그림 블록의 content에는 파일명만,
                position.image_path에는 "{image_dir}/{파일명}"을 쓴다."""
@@ -217,8 +163,12 @@ def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
     }
 
 
-# ─── 검사 ────────────────────────────────────────────────────────────────
-def validate(doc, root=None):
+def collect_document_errors(
+    doc: Mapping[str, Any],
+    root: str | Path | None = None,
+    *,
+    image_directory: Path | None = None,
+) -> list[str]:
     """규격 위반 목록을 돌려준다 (없으면 빈 목록). root를 주면 원본·그림 파일이 실제로 있는지도 본다."""
     errors = []
     if set(doc) != {"document_id", "source_path", "metadata", "blocks"}:
@@ -289,4 +239,11 @@ def validate(doc, root=None):
     front = [k for k in ("cover", "toc") if k in kinds]
     if kinds[: len(front)] != front or any(kinds.count(k) > 1 for k in front):
         errors.append("cover·toc가 맨 앞에 한 번씩이 아님")
+    if image_directory is not None:
+        for block in blocks:
+            if (
+                block["type"] == "image"
+                and not (image_directory / block["content"]).is_file()
+            ):
+                errors.append(f"{block['block_id']} 추출 이미지 파일이 없습니다.")
     return errors

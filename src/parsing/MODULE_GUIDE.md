@@ -1,4 +1,4 @@
-# 파싱 모듈
+# parsing 모듈 가이드
 
 HWP·PDF와 목록 CSV에서 문서별 규격 JSON과 이미지를 만든다. 운영 추출기는 HWP의 olefile과 PDF의 PyMuPDF이며, Kordoc은 비교 실험용 자산이다.
 
@@ -34,8 +34,13 @@ uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/pa
 | --- | --- |
 | `__main__.py` | 인자 해석, 설정·로깅 준비, 진행 출력과 종료 코드 |
 | `config.py` | YAML·경로·처리 옵션 검증, `ParsingConfig` 정의 |
-| `pipeline.py` | 원본 탐색·CSV 매칭, 문서별 실행·검증·저장·실패 기록 |
-| `parse_document.py` | 한 문서의 추출·후처리·규격·도식 변환 연결 |
+| `pipeline.py` | 입력·파싱·형식 검사·저장 연결과 문서별 실패 기록 |
+| `document_input.py` | CSV 메타데이터 읽기, 원본 탐색·CSV 매칭 |
+| `document_parser.py` | 한 문서의 추출·후처리·규격·도식 변환 연결 |
+| `document_format.py` | 공통 문서 구성과 규격·추출 이미지 오류 수집 |
+| `storage.py` | JSON·이미지 교체와 저장 실패 시 이미지 복원 |
+| `schemas.py` | 파싱 내부 블록·원본 입력·실행 결과 형식 |
+| `../common/schemas.py` | 파싱·데이터 준비·RAG의 공유 문서 형식 |
 | `extractors/olefile_extractor.py` | HWP 읽기 순서와 본문 블록 구성 |
 | `extractors/olefile_records.py` | HWP 레코드·문자·DocInfo 서식 해석 |
 | `extractors/olefile_tables.py` | 중첩 표 구성·번호·꾸미기 표 펼치기 |
@@ -52,17 +57,16 @@ uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/pa
 | `llm_headings.py` | LLM 제목 입력 구성과 응답 검증 |
 | `llm_diagrams.py`, `diagram_mech.py` | LLM·규칙을 조합한 도식 연결 |
 | `llm.py` | 구조화 API 호출, 응답 캐시, 토큰 로그 |
-| `spec.py` | CSV 메타데이터, 최종 규격 변환·검증 |
 | `equation.py` | HWP 수식 표현 정리 |
 
 ```text
 CLI / notebooks/parsing.ipynb
   → load_config() → run_pipeline()
-    → 원본 탐색·CSV 매칭
+    → discover_documents()
     → 문서별 parse_document()
       → extract_with_olefile() / extract_pdf()
-      → finalize() → to_spec() → apply_diagrams()
-    → 규격·추출 이미지 검증 → 정상 결과 반영
+      → finalize() → build_document() → apply_diagrams()
+    → collect_document_errors() → save_document()
   → ParsingResult
 ```
 
@@ -73,13 +77,20 @@ CLI / notebooks/parsing.ipynb
 | 함수 | 입력 | 반환·부작용 |
 | --- | --- | --- |
 | `load_config(path, *, project_root, ...)` | YAML과 선택적인 입력·출력 경로 | 검증한 `ParsingConfig`. 데이터·API를 처리하지 않음 |
+| `load_metadata(csv_path, duplicates=...)` | 원본 목록 CSV | `{파일명: (document_id, DocumentMetadata)}` |
+| `discover_documents(config, document_ids=())` | 설정과 선택한 ID | 원본·ID·메타데이터 작업 목록, 탐색 실패 수, 중복 건너뜀 수 |
 | `run_pipeline(config, document_ids=(), *, progress=None)` | 설정과 선택한 ID, 선택적인 진행 출력 함수 | `ParsingResult(output_directory, succeeded, failed, skipped)`. JSON·이미지·로그 기록 |
-| `parse_document(path, document_id, metadata, *, image_root, ...)` | 원본·기존 ID·메타데이터·이미지 저장 루트 | 규격 dict. 이미지를 추출하고 필요 시 LLM 사용. 최종 JSON 저장은 하지 않음 |
+| `parse_document(path, document_id, metadata, *, image_root, ...)` | 원본·기존 ID·메타데이터·이미지 저장 루트 | 공유 `ParsedDocument`. 이미지를 추출하고 필요 시 LLM 사용. 최종 JSON 저장은 하지 않음 |
 | `finalize(blocks, ..., heading_fn, image_dir)` | 추출기 내부 블록 목록 | 블록을 제자리 변경하고 `(markdown, summary)` 반환. 중복 이미지 정리 |
-| `to_spec(...)` | 후처리된 내부 블록 | 최종 규격 dict |
-| `validate(document, root=None)` | 최종 규격 dict, 선택적인 파일 확인 루트 | 위반 문자열 목록. 정상은 빈 목록 |
+| `build_document(...)` | 후처리된 내부 블록 | 공유 `ParsedDocument` |
+| `collect_document_errors(document, root=None, *, image_directory=None)` | 문서, 선택적인 원본 확인 루트·추출 이미지 폴더 | 위반 문자열 목록. 정상은 빈 목록 |
+| `save_document(document, staged_images, staged_json, config)` | 검증한 문서와 임시 이미지·JSON 경로 | 최종 JSON `Path`. JSON 생성과 이미지·JSON 교체 |
 
 `parse_document()`의 `image_root`는 실제 추출 위치이고 `image_reference_root`는 JSON에 남길 최종 이미지 루트다. 파이프라인은 이를 분리해 임시 추출 경로가 결과에 들어가지 않게 한다. 함수에서 발생한 오류는 파이프라인이 문서 단위로 처리한다.
+
+공유 문서 형식은 `common/schemas.py`에서 가져온다. `parsing/schemas.py`에는 내부 블록 dict를 나타내는 `ExtractedBlock`, `(Path, document_id, metadata)`인 `DocumentSource`, 진입점에 반환하는 `ParsingResult`를 둔다. 타입 힌트는 계약을 설명하며 값 검사는 별도다. `collect_document_errors()`는 오류 목록을 반환하고, 데이터 파이프라인의 `validate_document()`는 실패 시 예외를 발생시키므로 이름과 계약을 구분한다.
+
+CLI와 노트북은 `PROJECT_ROOT`, `CONFIG_PATH`, `LOG_PATH`로 실행 경로를 명시한다. 설정 로딩 성공·실패는 `load_config()`가 `configuration_loaded`·`configuration_failed`로 기록한다.
 
 ## 입력과 출력
 

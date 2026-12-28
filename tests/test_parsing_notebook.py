@@ -11,6 +11,7 @@ import pandas as pd
 from src.common import logging_utils
 from src.data_pipeline import document_input
 from src.parsing import config, pipeline
+from src.parsing.schemas import ParsingResult
 
 
 def test_notebook_cells_use_shared_modules_without_cli_or_real_api(
@@ -30,7 +31,7 @@ def test_notebook_cells_use_shared_modules_without_cli_or_real_api(
         tmp_path / "images",
         tmp_path / "list.csv",
     )
-    run = Mock(return_value=pipeline.ParsingResult(settings.output_directory, 2, 0, 0))
+    run = Mock(return_value=ParsingResult(settings.output_directory, 2, 0, 0))
     load = Mock(return_value=settings)
     show = Mock()
     documents = Mock(
@@ -77,7 +78,7 @@ def test_notebook_cells_use_shared_modules_without_cli_or_real_api(
     namespace = {}
     for index, source in enumerate(cells):
         exec(compile(source, f"parsing.ipynb:cell{index}", "exec"), namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 의존성으로 검증한다.
-    assert namespace["ROOT"] == root
+    assert namespace["PROJECT_ROOT"] == root
     run.assert_called_once_with(settings, ["F024", "F050"], progress=print)
     documents.assert_called_once_with(settings.output_directory / "F024.json")
     assert namespace["blocks"].iloc[0]["content_length"] == len("합성 본문")

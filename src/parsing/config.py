@@ -1,9 +1,12 @@
 """파싱 설정을 읽고 프로젝트 기준 경로와 처리 옵션을 검증한다."""
 
+import logging
 from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 
 import yaml
+
+from src.common.logging_utils import log_event
 
 
 @dataclass(frozen=True)
@@ -17,7 +20,7 @@ class ParsingConfig:
     diagrams: bool = True
 
 
-def _project_path(value, root: Path) -> Path:
+def _project_path(value: str, root: Path) -> Path:
     """설정·인자의 프로젝트 상대 경로를 해석한다."""
     if not isinstance(value, str) or not value.strip():
         raise ValueError("경로는 비어 있지 않은 프로젝트 상대 경로여야 합니다.")
@@ -63,7 +66,40 @@ def validate_config(config: ParsingConfig) -> ParsingConfig:
 
 
 def load_config(
-    path, *, project_root, input_directory=None, output_directory=None
+    path: str | Path,
+    *,
+    project_root: str | Path,
+    input_directory: str | None = None,
+    output_directory: str | None = None,
+) -> ParsingConfig:
+    """설정을 읽어 검증하고 성공·실패를 공통 로그로 기록한다."""
+    try:
+        config = _load_config(
+            path,
+            project_root=project_root,
+            input_directory=input_directory,
+            output_directory=output_directory,
+        )
+    except Exception as error:
+        log_event(
+            __name__,
+            "configuration_failed",
+            level=logging.ERROR,
+            config_path=Path(path),
+            reason=f"{type(error).__name__}: {error}",
+            exc_info=True,
+        )
+        raise
+    log_event(__name__, "configuration_loaded", config_path=Path(path))
+    return config
+
+
+def _load_config(
+    path: str | Path,
+    *,
+    project_root: str | Path,
+    input_directory: str | None = None,
+    output_directory: str | None = None,
 ) -> ParsingConfig:
     """configs 바로 아래 YAML을 읽고 선택적인 CLI 경로를 적용한다."""
     root = Path(project_root).resolve()

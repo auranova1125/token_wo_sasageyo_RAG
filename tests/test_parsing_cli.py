@@ -18,17 +18,17 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     tmp_path, monkeypatch, capsys
 ):
     cli = importlib.import_module("src.parsing.__main__")
-    parser = importlib.import_module("src.parsing.parse_document")
+    parser = importlib.import_module("src.parsing.document_parser")
     pipeline = importlib.import_module("src.parsing.pipeline")
     headings = importlib.import_module("src.parsing.llm_headings")
     diagrams = importlib.import_module("src.parsing.llm_diagrams")
-    spec = importlib.import_module("src.parsing.spec")
+    document_input = importlib.import_module("src.parsing.document_input")
 
     raw = tmp_path / "data/raw/documents"
     raw.mkdir(parents=True)
     csv_path = tmp_path / "data/raw/data_list.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=spec.METADATA_FIELDS)
+        writer = csv.DictWriter(file, fieldnames=document_input.METADATA_FIELDS)
         writer.writeheader()
         for filename in ("sample.hwp", "sample.pdf"):
             (raw / filename).touch()
@@ -104,7 +104,9 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
         "headings: llm\ndiagrams: true\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    monkeypatch.setattr(cli, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(cli, "CONFIG_PATH", config_dir / "parsing.yaml")
+    monkeypatch.setattr(cli, "LOG_PATH", tmp_path / "artifacts/logs/parsing.jsonl")
     parse = Mock(wraps=parser.parse_document)
     monkeypatch.setattr(pipeline, "parse_document", parse)
     assert cli.main([]) == 0
@@ -140,7 +142,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
 @pytest.mark.parametrize("failed", [0, 1])
 def test_cli_exit_code_and_scope_arguments(monkeypatch, capsys, failed):
     cli = importlib.import_module("src.parsing.__main__")
-    result_type = importlib.import_module("src.parsing.pipeline").ParsingResult
+    result_type = importlib.import_module("src.parsing.schemas").ParsingResult
     config = object()
     run = Mock(return_value=result_type(Path("data/parsed"), 1, failed, 0))
     load = Mock(return_value=config)
