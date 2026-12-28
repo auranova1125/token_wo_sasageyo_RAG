@@ -65,7 +65,7 @@ def create_experiment(
     """고유 실험 폴더를 만들고 실제 질문·원본·설정·프롬프트 사본을 저장한다."""
     from src.rag.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 
-    identifier = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:8]
+    identifier = datetime.now(UTC).strftime("%y%m%d_%H%M") + "_" + uuid4().hex[:8]
     directory = config.output_directory / identifier
     directory.mkdir(parents=True, exist_ok=False)
     question_records = questions.to_dict(orient="records")
@@ -146,7 +146,7 @@ def load_runs(directory: str | Path) -> pd.DataFrame:
 
 def create_evaluation(directory: str | Path, kind: str) -> Path:
     """재채점 때도 이전 결과를 보존하는 고유 평가 디렉터리를 만든다."""
-    identifier = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "_" + uuid4().hex[:8]
+    identifier = uuid4().hex[:8]
     target = Path(directory) / "evaluations" / f"{kind}_{identifier}"
     target.mkdir(parents=True, exist_ok=False)
     return target
