@@ -4,7 +4,7 @@ from typing import Any, Literal, NotRequired, TypedDict
 import pandas as pd
 from langchain_core.messages.content import ImageContentBlock, TextContentBlock
 
-from src.data_pipeline.schemas import BlockType, DocumentMetadata, PositionInfo
+from src.common.schemas import BlockType, DocumentMetadata, PositionInfo
 
 
 class RetrievedChunk(TypedDict):

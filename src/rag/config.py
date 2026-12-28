@@ -6,7 +6,7 @@ from typing import Any
 import yaml
 
 from src.common.logging_utils import log_event
-from src.data_pipeline.schemas import DocumentMetadata
+from src.common.schemas import DocumentMetadata
 
 
 @dataclass(frozen=True)

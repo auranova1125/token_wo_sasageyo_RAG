@@ -11,8 +11,8 @@ from chromadb.api.models.Collection import Collection
 from chromadb.config import Settings
 from openai import APIConnectionError
 
+from src.common.schemas import DocumentMetadata
 from src.data_pipeline.config import StorageConfig
-from src.data_pipeline.schemas import DocumentMetadata
 from src.data_pipeline.storage import read_chunks, save_chunks
 from src.rag import retrieval
 from src.rag.config import RetrievalConfig

@@ -7,8 +7,9 @@ import pandas as pd
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src.common.logging_utils import log_event
+from src.common.schemas import ParsedDocument
 
-from .schemas import Chunk, ParsedDocument
+from .schemas import Chunk
 
 
 def chunk_document(

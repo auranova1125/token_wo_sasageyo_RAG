@@ -11,9 +11,10 @@ from chromadb.config import Settings
 from chromadb.errors import ChromaError
 
 from src.common.logging_utils import log_event
+from src.common.schemas import DocumentMetadata
 
 from .config import StorageConfig
-from .schemas import DocumentMetadata, StoredChunk
+from .schemas import StoredChunk
 
 _STORED_COLUMNS = [*StoredChunk.__annotations__, *DocumentMetadata.__annotations__]
 

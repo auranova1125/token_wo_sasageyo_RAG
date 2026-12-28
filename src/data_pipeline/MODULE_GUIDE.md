@@ -11,7 +11,8 @@
 | --- | --- | --- |
 | `__main__.py` | `main(argv=None)`, `prepare_data()`, `print_chunk(chunk)` | `run` 적재와 `show-chunk` 조회를 구분하는 CLI. 조회 결과는 원문 줄바꿈을 유지해 표시 |
 | `config.py` | `load_config(path, *, project_root)` | YAML을 읽고 경로·설정을 검증해 `PipelineConfig` 반환 |
-| `schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `Chunk`, `StoredChunk`, `PipelineResult` | 입력 문서, 처리·조회 행, 반환 결과의 형식 정의 |
+| `../common/schemas.py` | `ParsedDocument`, `ParsedBlock`, `PositionInfo`, `DocumentMetadata`, `BlockType` | 파싱·데이터 준비·RAG의 공유 문서 형식 |
+| `schemas.py` | `Chunk`, `StoredChunk`, `PipelineResult` | 처리·조회 행, 반환 결과의 형식 정의 |
 | `document_input.py` | `load_documents(path)`, `validate_document(data)`, `validate_image_filename(filename)` | 파일·디렉터리에서 `list[ParsedDocument]` 로딩, 문서 규격·ID 중복·이미지 파일명 검증 |
 | `chunking.py` | `chunk_document(document, *, chunk_size, chunk_overlap)` | 문서의 블록을 청크 DataFrame으로 변환 |
 | `embedding.py` | `build_embedding_text(chunk)`, `embed_chunks(chunks, config)` | 임베딩 입력 구성과 배치 처리. 공통 임베딩 함수를 호출해 청크 DataFrame에 입력 문자열·벡터 추가 |

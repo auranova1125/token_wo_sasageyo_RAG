@@ -10,7 +10,7 @@ import pytest
 from langchain_core.messages import HumanMessage, convert_to_openai_messages
 from PIL import Image
 
-from src.data_pipeline.schemas import DocumentMetadata
+from src.common.schemas import DocumentMetadata
 from src.rag.config import ContextConfig
 from src.rag.context import build_context
 
