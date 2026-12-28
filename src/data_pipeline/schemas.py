@@ -33,7 +33,7 @@ class DocumentMetadata(TypedDict):
     notice_round: int | None
     project_name: str | None
     budget: int | None
-    organization: str | None
+    organization: list[str] | None
     published_date: str | None
     bid_start_date: str | None
     bid_end_date: str | None

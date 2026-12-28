@@ -5,7 +5,7 @@
     "notice_id": "SAMPLE-001",
     "notice_round": 0,
     "project_name": "가상 정보시스템 구축 사업",
-    "organization": "가상기관",
+    "organization": ["가상기관"],
     "budget": 100000000,
     "published_date": "2026-12-17",
     "bid_start_date": "2026-12-18 09:00:00",

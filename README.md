@@ -15,6 +15,7 @@
 
 | 위치 | 역할 | 상세 문서 |
 | --- | --- | --- |
+| `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | 아래 파싱 실행 참고 |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
 | `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
 | `src/common/` | 공통 임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
@@ -45,6 +46,20 @@ cp .env.example .env
 | 노트북의 예시 질문 | 위 데이터와 `data/synthetic_examples/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
 원본 HWP·PDF도 직접 열람하려면 공유받아 배치한다. 실제 문서로 전환할 때는 두 YAML의 DB 경로·컬렉션·모델·거리 기준을 맞추고 이미지 루트도 함께 변경한다.
+
+## 파싱 실행
+
+실제 원본과 `data_list.csv`를 데이터 경로 규격에 맞춰 배치한 뒤 실행한다.
+
+```bash
+uv run --locked python src/parsing/parse_document.py --all --diagrams --llm
+```
+
+팀의 표준 실행 명령은 세 옵션을 함께 사용한다. `--all`은 전체 문서를 처리하고, `--diagrams`는 조직도·흐름도를 Mermaid로 변환하며, `--llm`은 절 제목과 제목 계층을 LLM으로 판별한다. 도식·제목 판별 과정에서 OpenAI API를 호출하며 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다. 옵션은 명시적으로 지정하며, `--llm`을 생략하면 규칙 기반 제목 판별을 사용한다.
+
+목록 100건 중 중복 2건을 합친 98건을 처리한다. JSON은 `data/parsed/{document_id}.json`, 이미지는 `data/images/{document_id}/`에 저장한다. 발주 기관은 한 곳이어도 목록으로 전달하며 중복 문서의 기관명도 함께 보존한다.
+
+이미지 검색용 `generated_image_caption`은 별도 작업으로 생성해야 한다. 이미지 캡션이 없는 문서는 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다. 현재 파싱 실행은 기존 결과를 덮어쓰므로 원본 결과를 보존하려면 먼저 백업한다. 파싱 실행 진입점과 문서별 실패 처리 정리는 후속 작업으로 진행한다.
 
 ## 데이터 준비 실행
 

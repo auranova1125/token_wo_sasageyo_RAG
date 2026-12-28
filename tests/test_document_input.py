@@ -16,6 +16,19 @@ def document():
     return json.loads(SAMPLE.read_text(encoding="utf-8"))
 
 
+@pytest.mark.parametrize("organizations", [["기관A"], ["기관A", "기관B"], None])
+def test_organization_accepts_names_as_list_or_null(document, organizations):
+    document["metadata"]["organization"] = organizations
+    assert validate_document(document)["metadata"]["organization"] == organizations
+
+
+@pytest.mark.parametrize("organizations", ["기관A", [], [""], ["  "], [123]])
+def test_organization_rejects_invalid_names_or_container(document, organizations):
+    document["metadata"]["organization"] = organizations
+    with pytest.raises(ValueError, match="organization"):
+        validate_document(document)
+
+
 @pytest.mark.parametrize("document_id", ["F000", "F001", "F099"])
 def test_document_ids_use_agreed_range_without_assuming_catalog_mapping(
     document, document_id

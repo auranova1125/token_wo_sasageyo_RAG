@@ -74,7 +74,7 @@ def test_empty_frame_keeps_columns_without_logs(caplog):
 @pytest.fixture
 def stored_chunks():
     metadata = {field: None for field in DocumentMetadata.__annotations__}
-    metadata.update(organization="가상기관", budget=100)
+    metadata.update(organization=["가상기관"], budget=100)
     return pd.DataFrame(
         {
             "document_id": ["doc-a", "doc-a", "doc-b"],
@@ -111,6 +111,36 @@ def get_collection(config):
     return client.get_collection(config.collection_name, embedding_function=None)
 
 
+def test_multiple_organizations_are_filterable_array_members(
+    stored_chunks, storage_config
+):
+    stored_chunks.at[0, "metadata"]["organization"] = ["기관A", "기관B"]
+    storage.save_chunks(stored_chunks, storage_config)
+    collection = get_collection(storage_config)
+    result = collection.get(where={"organization": {"$contains": "기관B"}})
+    assert result["ids"] == ["a-text"]
+    restored = storage.read_chunks(storage_config, chunk_ids=["a-text"])
+    assert restored.iloc[0]["metadata"]["organization"] == ["기관A", "기관B"]
+
+
+@pytest.mark.parametrize(
+    ("old_value", "expected"),
+    [("기관A", ["기관A"]), ("기관A, 기관B", ["기관A, 기관B"]), ("", None)],
+)
+def test_legacy_organization_is_normalized_only_when_reading(old_value, expected):
+    saved = {
+        "metadata": json.dumps({"organization": old_value}),
+        "position": "{}",
+        "attributes": "{}",
+        "organization": old_value,
+    }
+    before = dict(saved)
+    restored = storage.decode_chunk_metadata(saved)
+    assert restored["metadata"]["organization"] == expected
+    assert restored["organization"] == expected
+    assert saved == before
+
+
 def test_save_and_reload_keeps_content_caption_vectors_and_metadata(
     stored_chunks, storage_config
 ):
@@ -132,7 +162,7 @@ def test_save_and_reload_keeps_content_caption_vectors_and_metadata(
     assert metadata["block_id"] == "image-001"
     assert metadata["sequence_in_block"] == 0
     assert metadata["parsed_document_file"] == "doc-a.json"
-    assert metadata["organization"] == "가상기관"
+    assert metadata["organization"] == ["가상기관"]
     assert metadata["budget"] == 100
     assert metadata["parsed_document_sha256"] == "a" * 64
     assert metadata["chunk_size"] == 1500

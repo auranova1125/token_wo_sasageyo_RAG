@@ -22,6 +22,7 @@ def decode_chunk_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
     """Chroma의 중첩 JSON 세 필드를 딕셔너리로 복원한 복사본을 반환한다.
 
     필드 누락·잘못된 JSON·객체가 아닌 값은 예외로 알린다. 조회·검색 호출자가 실패 정책을 정한다.
+    이전 DB의 기관명 문자열은 목록으로 복원하되 DB 자체를 변경하거나 쉼표로 분리하지 않는다.
     """
     chunk = dict(metadata)
     for field in ("metadata", "position", "attributes"):
@@ -29,6 +30,15 @@ def decode_chunk_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(value, dict):
             raise TypeError(f"저장된 {field}는 JSON 객체여야 합니다.")
         chunk[field] = value
+    organization = chunk["metadata"].get("organization")
+    if isinstance(organization, str):
+        if organization.strip():
+            organizations = [organization]
+        else:
+            organizations = None
+        chunk["metadata"]["organization"] = organizations
+        if "organization" in chunk:
+            chunk["organization"] = organizations
     return chunk
 
 
@@ -54,7 +64,9 @@ def select_storage_chunks(chunks: pd.DataFrame) -> pd.DataFrame:
     return chunks.loc[complete].copy()
 
 
-def _chroma_metadata(chunk: pd.Series) -> dict[str, str | int | float | bool | None]:
+def _chroma_metadata(
+    chunk: pd.Series,
+) -> dict[str, str | int | float | bool | list[str] | None]:
     """중첩 필드는 JSON 문자열로 보존하고 문서 메타데이터는 필터 필드로도 전달한다."""
     metadata = {
         "document_id": chunk["document_id"],

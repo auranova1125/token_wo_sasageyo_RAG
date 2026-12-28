@@ -113,7 +113,7 @@ storage:
 | `notice_round` | 정수 |
 | `project_name` | 문자열 |
 | `budget` | 정수 |
-| `organization` | 문자열 |
+| `organization` | 기관명 문자열의 목록 |
 | `published_date` | 날짜 또는 날짜·시각 문자열 |
 | `bid_start_date` | 날짜 또는 날짜·시각 문자열 |
 | `bid_end_date` | 날짜 또는 날짜·시각 문자열 |
@@ -122,6 +122,8 @@ storage:
 | `file_name` | 문자열 |
 
 입력 검증은 타입을 자동 변환하지 않는다. 추가 메타데이터와 블록의 서식 정보는 보존한다.
+기관이 하나여도 `organization`은 `["기관A"]`로 전달한다. 공동 기관은 `["기관A", "기관B"]`이며,
+값이 없으면 `null`을 사용한다. 빈 목록·빈 기관명·문자열 하나로 전달한 값은 허용하지 않는다.
 문서 ID·원본 경로·블록 ID는 비어 있을 수 없고, 블록은 하나 이상이며 블록 ID는 문서 내에서 고유해야 한다.
 날짜는 `YYYY-MM-DD`, 날짜·시각은 `YYYY-MM-DD HH:MM:SS` 또는 ISO 8601의 `T` 구분 형식으로 전달하며 실제 값도 검사한다.
 날짜 필드의 반환 타입은 문자열이다.
@@ -202,6 +204,7 @@ API 응답마다 `token_usage`에 모델·배치 입력 개수(`input_count`)·�
 
 중첩된 `metadata`, `position`, `attributes`는 JSON 문자열로 저장한다.
 문서 메타데이터의 11개 필드는 필터용 개별 필드로도 저장하며, `null`이면 필터 값을 제거하고 원래 값은 JSON에 보존한다.
+`organization`은 Chroma의 문자열 배열로 저장하므로 `$contains`로 기관 하나를 조회할 수 있다.
 Chroma에는 생성된 벡터를 직접 전달하므로 저장 과정에서 임베딩 API를 호출하지 않는다.
 
 `read_chunks(config, *, document_ids=None, chunk_ids=None, limit=20)`는 지정한 ID의 저장 레코드를 DataFrame으로 반환한다. 문서 ID 또는 청크 ID 조건이 하나 이상 필요하며 둘 다 지정하면 교집합을 조회한다. 명시한 목록이 비어 있으면 빈 결과를 반환한다.
@@ -210,6 +213,8 @@ Chroma에는 생성된 벡터를 직접 전달하므로 저장 과정에서 임�
 지정한 ID 목록이 비어 있거나 일치하는 레코드가 없어도 같은 컬럼의 빈 DataFrame을 반환한다.
 DB 누락·중첩 JSON 형식 오류는 예외로 전달하고 새 DB를 생성하지 않는다.
 이 복원 규칙은 RAG 검색 결과와 공유하되, RAG는 형식이 잘못된 행을 로그 후 제외하는 실패 정책을 갖는다.
+이전 DB의 기관명 문자열은 조회·검색 시 원소 하나의 목록으로 복원한다. 쉼표가 있어도 임의로 나누지 않는다.
+이 처리는 DB를 갱신하지 않으므로 기관별 배열 필터가 필요한 기존 데이터는 새 규격으로 재적재해야 한다.
 
 ```python
 stored = read_chunks(config.storage, chunk_ids=[chunk_id])

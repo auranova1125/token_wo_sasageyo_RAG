@@ -43,7 +43,7 @@ def chunks(image_path):
     metadata = {field: None for field in DocumentMetadata.__annotations__}
     metadata.update(
         project_name="가상 사업",
-        organization="가상기관",
+        organization=["가상기관", "공동 발주기관"],
         budget=0,
         notice_id="SAMPLE-001",
         notice_round=0,
@@ -143,6 +143,7 @@ def test_metadata_is_once_per_document_and_distinct_from_block_evidence(
         selected = json.loads(block["text"].split("\n", 2)[2])
         assert selected["budget"] == 0
         assert selected["notice_round"] == 0
+        assert selected["organization"] == ["가상기관", "공동 발주기관"]
         assert "published_date" not in selected
         assert "summary" not in selected
         assert "file_format" not in selected

@@ -144,6 +144,14 @@ def validate_document(data: object) -> ParsedDocument:
     if Path(source_path).is_absolute() or PureWindowsPath(source_path).is_absolute():
         raise ValueError("source_path는 원본 파일의 상대 경로여야 합니다.")
 
+    organizations = document["metadata"]["organization"]
+    if organizations is not None and (
+        not organizations or any(not name.strip() for name in organizations)
+    ):
+        raise ValueError(
+            "metadata.organization은 비어 있지 않은 기관명 목록 또는 null이어야 합니다."
+        )
+
     _validate_metadata_dates(document)
 
     if not document["blocks"]:
