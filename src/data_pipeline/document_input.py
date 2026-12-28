@@ -45,7 +45,7 @@ def validate_image_filename(filename: str) -> None:
 
 
 def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
-    """이미지 오류는 기록하고 원본 블록을 유지한다."""
+    """이미지 오류는 기록하고 원본 블록을 유지한다. 빈 문자열 캡션은 의도한 제외라 오류가 아니다."""
     reasons = []
     try:
         validate_image_filename(block["content"])
@@ -53,7 +53,7 @@ def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
         reasons.append("invalid_image_filename")
 
     caption = block.get("attributes", {}).get("generated_image_caption")
-    if not isinstance(caption, str) or not caption.strip():
+    if caption != "" and (not isinstance(caption, str) or not caption.strip()):
         reasons.append("invalid_generated_image_caption")
 
     for reason in reasons:

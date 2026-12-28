@@ -7,7 +7,7 @@
 
 캡션 값의 뜻:
   글자가 있음 → 검색에 쓸 캡션
-  빈 문자열   → 점·빈 여백·로고라서 일부러 비운 그림 (data_pipeline은 빈 캡션을 오류로 본다)
+  빈 문자열   → 점·빈 여백·로고라서 일부러 비운 그림 (data_pipeline은 이 그림을 건너뛴다)
   항목이 없음 → LLM에 보낼 수 없는 형식(wmf)
 
 조각난 그림은 합친 뒤에 부른다. 답은 data/processed/llm_sections/image_captions/{block_id}.json에 저장하고,
