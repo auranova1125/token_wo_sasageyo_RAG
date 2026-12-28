@@ -8,6 +8,7 @@ from parsing import llm_diagrams
 from parsing.common_rules import classify_table
 from parsing.diagram_mech import mech_graph, mech_mermaid, mech_ok
 from parsing.llm_diagrams import apply_diagrams, cells_texts
+from parsing.olefile_extract import visible_borders
 
 ALL, NONE = [True] * 4, [False] * 4
 
@@ -104,3 +105,9 @@ def test_form_with_flow_arrows_is_not_diagram():
     assert kind([label(0, "접수 번호"), label(1, "처리기간")] + flow) == "data"
     assert kind([label(0, "접수 번호")] + flow) == "diagram"      # 한 칸만 있으면 양식으로 보지 않는다
     assert kind(flow) == "diagram"
+
+
+def test_white_border_is_invisible():
+    line = lambda kind, rgb: bytes([kind, 1]) + bytes.fromhex(rgb) + b"\x00"      # 종류 + 굵기 + 색 4바이트
+    fill = b"\x00\x00" + line(1, "000000") + line(1, "ffffff") + line(0, "000000") + line(1, "fefefe")
+    assert visible_borders(fill) == [True, False, False, True]                  # 검은 선 / 흰 선 / 선 없음 / 거의 흰 선

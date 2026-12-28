@@ -9,7 +9,7 @@
 - 그림: {"type": "image", "name": str, "file": str | None}
 - 표:   {"type": "table", "id": "12" | "12-1", "parent": None | "12", "rows": int, "cols": int,
          "caption": str, "cells": [칸, ...]}
-  칸:   {"row", "col", "rowspan", "colspan", "text", "bg": "#RRGGBB" | None, "borders": [왼, 오, 위, 아래] (보이면 True),
+  칸:   {"row", "col", "rowspan", "colspan", "text", "bg": "#RRGGBB" | None, "borders": [왼, 오, 위, 아래] (보이면 True, olefile은 흰 선도 False),
          "height": 칸 높이 (olefile만, merge_thin_rows가 쓰고 지움)}
 처리 뒤에는 블록마다 "part"(cover/toc/body)와 "heading_path"가 붙고, 표에는 "kind"가 붙는다.
 """
