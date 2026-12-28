@@ -2,7 +2,7 @@
 
 파싱된 RFP JSON을 검증하고, 검색용 청크와 임베딩을 생성해 Chroma에 저장한다.
 입력은 JSON 파일 또는 문서별 JSON을 담은 디렉터리이며, 처리 결과는 청크 DataFrame과 DB 저장 경로다.
-파서가 추출·변환한 콘텐츠와 메타데이터, 별도로 생성된 이미지 캡션을 입력으로 사용한다.
+파서가 추출·변환한 콘텐츠와 메타데이터, 파싱 중 생성된 이미지 캡션을 입력으로 사용한다.
 데이터 폴더와 파일 참조 규칙은 [데이터 경로 규격](../../docs/DATA_LAYOUT.md)을 따른다.
 
 ## 모듈과 함수
@@ -62,7 +62,7 @@ uv run --locked python -m src.data_pipeline show-chunk <청크ID>
 입력 경로와 DB 저장 경로가 상대 경로이면 프로젝트 루트를 기준으로 해석한다.
 
 ```yaml
-input_path: data/synthetic_examples/parsed
+input_path: data/parsed
 
 chunking:
   chunk_size: 1500
@@ -73,7 +73,7 @@ embedding:
   batch_size: 32
 
 storage:
-  persist_directory: data/synthetic_examples/vector_store
+  persist_directory: data/vector_store
   collection_name: rfp_chunks
   distance_metric: cosine
 ```
@@ -84,7 +84,7 @@ storage:
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 합성 예시 JSON은 Git으로 공유하며, 실제 데이터와 생성된 DB는 추적에서 제외한다. DB는 적재 실행으로 생성하거나 별도로 준비한다.
-위 설정은 합성 예시용이다. 실제 데이터는 `data/parsed`를 입력으로 사용하고 DB는 `data/vector_store/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
+기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
 
@@ -132,7 +132,8 @@ storage:
 페이지 번호는 제공된 경우 1 이상이어야 한다. `page_end`에는 `page_start`가 필요하며 시작 페이지 이상이어야 한다.
 확인되지 않은 페이지는 `null` 또는 생략으로 표현한다. 참조된 원본·이미지 파일의 존재 여부는 검사하지 않는다.
 
-이미지는 유효한 파일명인 `content`와 비어 있지 않은 `attributes["generated_image_caption"]` 문자열이 필요하다.
+이미지는 유효한 파일명인 `content`와 `attributes["generated_image_caption"]` 문자열이 필요하다.
+캡션이 빈 문자열(`""`)이면 점·빈 여백·로고처럼 의도적으로 제외한 이미지로 보고 청크를 만들지 않는다. 캡션 누락·`null`·공백뿐인 문자열은 오류다.
 파일명 규격과 캡션 오류는 입력 단계에서 기록하고 원본 블록을 유지한다.
 임베딩 단계에서도 같은 파일명 검증 함수를 사용하며 잘못된 행의 API 요청은 건너뛴다.
 이 단계에서는 이미지 루트와 경로를 조합하거나 실제 이미지 파일을 읽지 않는다.
@@ -150,7 +151,7 @@ storage:
 | `toc` | 청크 생성 제외 | 없음 |
 
 서로 다른 블록의 콘텐츠를 합치지 않는다. 텍스트에는 `chunk_size`와 중첩 목표인 `chunk_overlap`을 적용한다.
-공백뿐인 텍스트는 로그를 남기고 제외한다. 표·일정표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
+공백뿐인 텍스트와 캡션이 빈 문자열인 이미지는 로그를 남기고 제외한다. 표·일정표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
 일정표와 도식은 파싱 단계에서 서식의 의미를 `content`에 표현하므로 원시 셀·색·테두리를 필수로 전달하지 않는다.
 제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
 표지·목차는 원본 파싱 JSON에 보존된다.

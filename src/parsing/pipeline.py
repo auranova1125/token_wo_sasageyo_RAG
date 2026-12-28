@@ -43,6 +43,7 @@ def run_pipeline(
                         image_reference_root=config.image_directory,
                         headings=config.headings,
                         diagrams=config.diagrams,
+                        captions=config.captions,
                     )
                     stage = "validation"
                     if document["document_id"] != did:

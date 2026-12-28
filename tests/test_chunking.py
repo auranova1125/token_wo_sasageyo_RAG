@@ -132,3 +132,23 @@ def test_document_fingerprint_ignores_object_key_order_but_tracks_source_changes
     assert (
         updated["parsed_document_sha256"].ne(original["parsed_document_sha256"]).all()
     )
+
+
+@pytest.mark.parametrize(
+    ("attributes", "kept"),
+    [
+        ({"generated_image_caption": ""}, False),
+        ({"generated_image_caption": " "}, True),
+        ({"generated_image_caption": None}, True),
+        ({}, True),
+        ({"generated_image_caption": "시스템 구성도"}, True),
+    ],
+)
+def test_only_intentionally_empty_image_caption_is_skipped(attributes, kept):
+    document = load_documents(SAMPLE)[0]
+    image = next(block for block in document["blocks"] if block["type"] == "image")
+    image["attributes"] = attributes
+    chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
+    # 누락·null·공백은 청크로 남아 임베딩 단계에서 오류가 된다.
+    assert ("image" in chunks["type"].tolist()) is kept
+    assert len(chunks) == 4 + kept

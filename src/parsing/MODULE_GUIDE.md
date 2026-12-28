@@ -4,7 +4,7 @@ HWP·PDF와 목록 CSV에서 문서별 규격 JSON과 이미지를 만든다. HW
 
 ## 실행과 설정
 
-프로젝트 루트에서 실행한다. `--all`을 지정하면 입력 폴더를 재귀 탐색하고 모델 제목 판단과 도식 변환을 적용한다.
+프로젝트 루트에서 실행한다. `--all`을 지정하면 입력 폴더를 재귀 탐색하고 모델 제목 판단·도식 변환·이미지 캡션 생성을 적용한다.
 
 ```bash
 uv run python -m src.parsing --all
@@ -22,6 +22,7 @@ uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir d
 | `metadata_path` | `data/raw/data_list.csv` — ID와 메타데이터의 기준 |
 | `headings` | `llm` — 모델 판단. 비교 실험에는 `rule` 사용 가능 |
 | `diagrams` | `true` — 도식 판별과 Mermaid 변환 |
+| `captions` | `true` — 본문 이미지 블록의 검색용 캡션 생성. 추출 검수 시에는 `false`로 끌 수 있다. |
 
 경로 설정과 CLI 경로는 프로젝트 기준 상대 경로다. 입력·JSON·이미지 폴더는 서로 겹칠 수 없다. `config.py`는 파싱 설정만 읽고 검증한다. 모델은 `model_requests.py`의 `MODEL`을 사용하며, 새 API 요청에는 `.env`의 `OPENAI_API_KEY`가 필요하다.
 
@@ -49,6 +50,7 @@ extract_olefile() / extract_pdf()
     → process_blocks()
     → build_document()
     → convert_diagrams()       # diagrams: true일 때
+    → apply_captions()          # captions: true일 때
     → ParsedDocument 반환
 ```
 
@@ -58,10 +60,10 @@ extract_olefile() / extract_pdf()
 normalize_tables()
     → remove_empty_text()
     → split_cover_toc()
+    → prepare_images()         # 중복 제거, PNG 변환, 파일명 확정
     → assign_block_ids()
     → assign_headings()
     → assign_section_paths()
-    → deduplicate_images()
 ```
 
 추출은 원본의 글·셀·서식·좌표를 읽는 단계이고, 후처리는 추출된 정보로 표 종류와 문서 구조를 판단하는 단계다. 검수용 마크다운·통계 출력은 `inspection_output.py`에서 명시적으로 요청할 때 만든다.
@@ -81,12 +83,14 @@ normalize_tables()
 | `block_text_conversion.py` | 본문·표·일정표·도식의 텍스트 표현. JSON과 검수 출력에서 재사용 |
 | `inspection_output.py` | 실험용 마크다운·통계·도식 구조 파일 생성 |
 | `model_requests.py` | 내부 보조 기능인 구조화 모델 요청·캐시·사용량 기록 |
+| `images_to_png.py` | 임시 폴더의 BMP와 본문 WMF를 PNG로 변환 |
+| `image_captions.py` | 임시 이미지에서 검색용 캡션을 생성해 문서에 반영 |
 
 | 하위 패키지 | 파일별 책임 |
 | --- | --- |
 | `extractors/` | `olefile_extractor`: 읽기 순서·중첩 상태, `olefile_streams`: 스트림·압축, `olefile_records`: 바이너리 해석, `olefile_tables`: 중첩 표 구성·펼치기, `olefile_images`: 이미지 저장, `olefile_equations`: 수식 표현·자리 치환 |
 | `extractors/` | `pdf_extractor`: 페이지 블록 구성, `pdf_layout`: 본문 배치·반복 문구, `pdf_tables`: 셀 추출·페이지 간 표 연결, `kordoc_extractor`: 비교 실험 |
-| `postprocessing/` | `pipeline`: 순서 연결, `table_processing`: 격자 정리·분류, `block_processing`: 빈 글 제거·ID, `document_structure`: 표지·목차·섹션 경로, `heading_detection`: 규칙/모델 선택·모델 응답 적용, `heading_rules`: 제목 규칙, `image_deduplication`: 중복 파일·참조 정리 |
+| `postprocessing/` | `pipeline`: 순서 연결, `table_processing`: 격자 정리·분류, `block_processing`: 빈 글 제거·ID, `document_structure`: 표지·목차·섹션 경로, `heading_detection`: 규칙/모델 선택·모델 응답 적용, `heading_rules`: 제목 규칙, `image_processing`: 중복 제거·형식 변환·참조 확정 |
 | `diagrams/` | `diagram_conversion`: 도식 판별·변환, `diagram_graph`: 상자·선·화살표 연결, `diagram_rendering`: 모델 입력용 셀 PNG |
 
 공유 문서 형식은 `src.common.schemas`, 로그 이벤트와 실행 관리는 `src.common.logging_utils`를 사용한다. 파싱 전용 설정과 모델 요청 캐시는 파싱 내부에서 관리한다.
@@ -125,14 +129,17 @@ normalize_tables()
 - 문서 필드는 document_id·source_path·metadata·blocks다. 메타데이터 11개 키를 유지하고 값이 없으면 null, organization은 문자열 목록 또는 null이다.
 - 최종 블록 타입은 text·table·schedule·diagram·image·cover·toc다. cover·toc는 각각 하나로 통합한다.
 - 후처리에서 cover·toc에는 `{document_id}-cover`·`{document_id}-toc`, 본문에는 이미지도 포함해 `{document_id}-b0001`부터 ID를 부여한다. 제목 모델 입력과 최종 문서가 이 ID를 함께 사용한다.
-- image의 content는 파일명, position.image_path는 프로젝트 기준 상대 경로다. 캡션은 별도 작업에서 생성하며 이 모듈이 만들지 않는다.
+- image의 content는 파일명, position.image_path는 프로젝트 기준 상대 경로다. 두 필드 모두 변환 후 파일명을 사용한다.
+- BMP는 Pillow로 PNG로 바꾼다. 본문 이미지 블록에 쓰이는 WMF는 Windows PowerShell의 System.Drawing으로 PNG를 만든다. 표지·목차·표의 그림 표시로만 쓰이는 WMF는 원본을 유지한다. 빈 파일은 경고를 기록하며 본문 이미지가 비어 있으면 문서 처리를 중단한다.
+- Mac에서는 본문 WMF가 있는 문서만 실패로 기록한다. 현재 원본 기준 F083·F099는 Windows에서 `uv run python -m src.parsing F083 F099`로 처리한 뒤 JSON과 해당 이미지 폴더를 함께 공유한다.
+- `attributes["generated_image_caption"]`은 검색용 설명이다. 점·여백·로고로 판단한 경우에만 빈 문자열을 저장하고 청킹에서 제외한다. 캡션 실패는 문서 실패로 기록한다. 캡션을 끈 검수용 결과는 적재 전에 다시 파싱한다.
 - HWP 쪽 번호를 확보하지 못하면 null을 유지한다. PDF 쪽 번호는 파일 기준 1부터 시작한다.
 
 문서별 임시 폴더에서 추출·검증한 뒤 결과를 교체한다. 문서 실패 시 이전 결과를 유지하고 다음 문서를 처리한다. 이미지 교체 뒤 JSON을 마지막에 교체하며, 저장 중 예외·중단에는 기존 이미지를 복원한다. 프로세스 강제 종료나 시스템 장애까지 여러 파일을 한 번에 원자적으로 갱신하는 구조는 아니다.
 
 ## 모델 요청·로그·검증
 
-제목 판단과 도식 변환은 내부 요청 함수 하나를 사용한다. 캐시가 일치하면 API 요청과 셀 이미지 생성을 건너뛴다. 캐시 경로는 `data/processed/llm_sections/{task}/{id}.json`이며 제목 task는 `sections`, 도식 task는 `diagrams_image_box2`다. 구체적인 알고리즘과 키 구성은 [ALGORITHMS.md](ALGORITHMS.md)에 설명한다.
+제목 판단·도식 변환·캡션 생성은 공통 요청 함수를 사용한다. 캐시가 일치하면 API 요청과 셀 이미지 생성을 건너뛴다. 캐시 경로는 `data/processed/llm_sections/{task}/{id}.json`이며 제목 task는 `sections`, 도식 task는 `diagrams_image_box2`, 캡션 task는 `image_captions`다. 구체적인 알고리즘과 키 구성은 [ALGORITHMS.md](ALGORITHMS.md)에 설명한다.
 
 로그는 `artifacts/logs/parsing.jsonl`에 누적한다. `run_id`로 실행을 묶고 `parsing_document_failed`의 stage·document_id·source_path·reason으로 실패를 확인한다. 실제 API 요청만 `token_usage`에 집계하며 캐시 사용은 `parsing_llm_cache_hit`로 기록한다. 터미널은 진행·요약과 경고·오류를 표시한다.
 
@@ -141,4 +148,4 @@ uv run python -m pytest -q
 uv run ruff check src/parsing tests experiments notebooks/parsing.ipynb
 ```
 
-자동 검증은 합성 입력·가짜 모델 응답으로 실행 경로, 실패 보호, 블록 ID, 책갈피 재사용, 캐시와 토큰 집계를 확인한다. 실제 문서 비교는 동일 원본의 규칙 제목 모드·도식 변환 비활성 상태에서 JSON과 이미지 해시를 비교한다. 새 API 응답의 품질은 별도 검수가 필요하다.
+자동 검증은 합성 입력·가짜 모델 응답으로 실행 경로, 실패 보호, 블록 ID, 책갈피 재사용, 캐시와 토큰 집계를 확인한다. 실제 문서 비교는 동일 원본의 규칙 제목 모드·도식 변환·캡션 비활성 상태에서 JSON과 이미지 해시를 비교한다. 새 API 응답의 품질은 별도 검수가 필요하다.

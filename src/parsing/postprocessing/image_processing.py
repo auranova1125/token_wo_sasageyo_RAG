@@ -1,17 +1,19 @@
 """중복 이미지 파일을 정리하고 블록의 이미지 참조를 갱신한다."""
 
+import hashlib
 from pathlib import Path
 
+from src.common.logging_utils import log_event
+
 from ..block_text_conversion import IMG_MARK
+from ..images_to_png import convert_images
 
 
-def deduplicate_images(blocks, image_dir):
-    """중복 이미지 파일을 삭제하고 블록의 참조를 제자리에서 갱신한다.
+def prepare_images(blocks, image_dir, document_id):
+    """중복 제거와 PNG 변환 후 추출 블록의 이미지 참조를 확정한다.
 
     읽기 순서의 첫 파일을 남기며 처리 건수와 파일명 대응을 반환한다."""
-    import hashlib
-
-    if image_dir is None:
+    if image_dir is None or not Path(image_dir).is_dir():
         return {"duplicate_images": 0, "duplicate_image_map": {}}
     image_dir = Path(image_dir)
 
@@ -45,7 +47,24 @@ def deduplicate_images(blocks, image_dir):
             remap[name] = first[h]
         else:
             first[h] = name
-    if not remap:
+    body_images = {
+        remap.get(b["file"], b["file"])
+        for b in blocks
+        if b["type"] == "image" and b["part"] == "body" and b.get("file")
+    }
+    converted = convert_images(image_dir, body_images, document_id, duplicates=remap)
+    for name, original in remap.items():
+        (image_dir / name).unlink()
+        log_event(
+            __name__,
+            "parsing_image_duplicate",
+            document_id=document_id,
+            source_file=name,
+            filename=converted.get(original, original),
+        )
+    filenames = {old: converted.get(name, name) for old, name in remap.items()}
+    filenames.update(converted)
+    if not filenames:
         return {"duplicate_images": 0, "duplicate_image_map": {}}
 
     def fix(t):
@@ -53,24 +72,23 @@ def deduplicate_images(blocks, image_dir):
             return t
         return IMG_MARK.sub(
             lambda m: (
-                f"[그림: {remap.get(mark_name(m.group(0)), mark_name(m.group(0)))}]"
+                f"[그림: {filenames.get(mark_name(m.group(0)), mark_name(m.group(0)))}]"
             ),
             t,
         )
 
     for b in blocks:
-        if b["type"] == "image" and b.get("file") in remap:
+        if b["type"] == "image" and b.get("file") in filenames:
             old = b["file"]
-            b["file"] = remap[old]
+            b["file"] = filenames[old]
             if b.get("name") == old:
-                b["name"] = remap[old]
-            b["duplicate_of"] = old  # 원래 가리키던 파일 (지워짐)
+                b["name"] = filenames[old]
+            if old in remap:
+                b["duplicate_of"] = old
         elif b["type"] == "text":
             b["text"] = fix(b["text"])
         elif b["type"] == "table":
             for c in b.get("cells", []):
                 c["text"] = fix(c.get("text"))
             b["caption"] = fix(b.get("caption"))
-    for name in remap:
-        (image_dir / name).unlink()
     return {"duplicate_images": len(remap), "duplicate_image_map": remap}

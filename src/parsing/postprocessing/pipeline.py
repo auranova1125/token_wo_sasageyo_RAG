@@ -8,7 +8,7 @@ from ..schemas import ExtractedBlock
 from .block_processing import assign_block_ids, remove_empty_text
 from .document_structure import assign_section_paths, split_cover_toc
 from .heading_detection import assign_headings
-from .image_deduplication import deduplicate_images
+from .image_processing import prepare_images
 from .table_processing import normalize_tables
 
 
@@ -30,6 +30,7 @@ def process_blocks(
     table_summary = normalize_tables(blocks)
     remove_empty_text(blocks)
     structure_summary = split_cover_toc(blocks)
+    image_summary = prepare_images(blocks, image_dir, document_id)
     assign_block_ids(blocks, document_id)
     heading_summary = assign_headings(
         blocks,
@@ -40,7 +41,6 @@ def process_blocks(
         heading_fn=heading_fn,
     )
     assign_section_paths(blocks)
-    image_summary = deduplicate_images(blocks, image_dir)
     if summary is not None:
         summary.update(
             table_summary | structure_summary | heading_summary | image_summary

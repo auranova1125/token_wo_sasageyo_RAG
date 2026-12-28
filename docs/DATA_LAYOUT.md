@@ -18,6 +18,7 @@ data/
 ├── images/
 │   └── {document_id}/
 │       └── {image_filename}
+├── questions.json             # 선택: RAG 노트북용 질문 문자열 배열
 ├── vector_store/              # 실제 데이터의 Chroma DB 전체
 └── synthetic_examples/        # 합성 예시 원본은 Git으로 공유
     ├── questions.json         # 예시 질문 문자열 배열
@@ -86,7 +87,7 @@ document_id: F001
 | 문서의 `source_path` | `data/raw/documents/{원본파일명}` |
 | 이미지 블록의 `content` | `image-001.png`처럼 디렉터리·드라이브가 없는 파일명 |
 | RAG의 `context.image_directory` | 실제 데이터는 `data/images`, 합성 예시는 `data/synthetic_examples/images` |
-| 블록의 `position.image_path` | 선택 필드로 유지. 이미지 로딩과 `content` 일치 검증에 사용하지 않음 |
+| 블록의 `position.image_path` | 파서는 최종 상대 경로를 기록하고 파일명 일치를 검증한다. 데이터 준비·RAG에서는 선택 필드다. |
 
 이미지는 문서별 폴더에 저장하고, 서로 다른 이미지의 파일명은 그 폴더 안에서 고유하게 지정한다.
 파일명과 확장자는 파서가 실제로 저장한 파일과 일치해야 한다.
@@ -114,7 +115,7 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 
 위 JSON은 경로 필드의 발췌 예시다. 전체 입력에는 `metadata`의 필수 필드도 필요하다.
 입력 형식은 [data_pipeline 모듈 가이드](../src/data_pipeline/MODULE_GUIDE.md)를 따른다.
-이미지 캡션 생성은 별도 작업이며 파이프라인에는 생성된 캡션을 전달한다.
+파싱 시 변환된 파일명을 기록하고 본문 이미지에 검색용 캡션을 생성한다. 빈 문자열은 의도적인 검색 제외를 뜻한다.
 
 파싱 JSON의 `source_path`는 원본 파일을 가리키며, 검색 결과의 `parsed_document_file`은 `{document_id}.json`이다.
 실제 데이터의 검색 결과에서는 `data/parsed/` 아래에서 해당 JSON을 찾는다.
@@ -135,10 +136,10 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 F000은 F001과 기관·예산·제출 기한·제출 방식·검수 조건이 다르므로 여러 문서가 함께 검색될 때 근거를 구분하는지 확인하는 데 사용할 수 있다. 각 HTML은 같은 ID의 JSON을 읽기 쉽게 재구성한 열람용 문서다. HTML은 파이프라인 입력으로 사용하지 않는다.
 
 `data/synthetic_examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
-`notebooks/rag.ipynb`에서 파일을 읽고 0부터 시작하는 `question_index`로 질문을 선택한다.
+`notebooks/rag.ipynb`는 `data/questions.json` 또는 셀의 기본 질문 목록에서 0부터 시작하는 `question_index`로 질문을 선택한다.
 이 파일은 합성 예시 JSON·HTML과 함께 Git으로 공유한다.
 
-`configs/data_pipeline.yaml`의 합성 예시 설정은 다음과 같다.
+합성 예시를 따로 실행할 때는 `configs/data_pipeline.yaml`에서 다음 경로를 사용한다.
 
 ```yaml
 input_path: data/synthetic_examples/parsed
@@ -148,7 +149,7 @@ storage:
   collection_name: rfp_chunks
 ```
 
-실제 데이터로 실행할 때는 다음과 같이 입력과 DB 경로를 함께 지정한다.
+기본 설정은 실제 데이터를 사용한다.
 
 ```yaml
 input_path: data/parsed
@@ -161,7 +162,7 @@ storage:
 위 설정은 경로 항목의 발췌다. 청킹·임베딩 설정은 설정 파일의 값을 사용한다.
 `configs/rag.yaml`의 `context.image_directory`도 예시 실행에서는 `data/synthetic_examples/images`, 실제 실행에서는 `data/images`로 지정한다.
 디렉터리를 지정하면 하위 `.json` 파일을 재귀 탐색해 파일 경로순으로 처리한다. 각 JSON의 파일명은 하위 폴더에서도 `{document_id}.json`이어야 하며, 전체 입력에서 문서 ID가 고유해야 한다. 모든 문서를 검증한 뒤 임베딩하므로 잘못된 파일이나 ID 중복은 API 호출 전에 입력 오류로 알린다.
-기본 예시 디렉터리를 실행하면 F000과 F001을 함께 처리한다. 특정 문서만 재처리하려면 `data/synthetic_examples/parsed/F000.json`처럼 파일 경로를 지정한다. 입력 문서의 청크만 교체하고 나머지 문서의 저장본은 유지한다. JSON·HTML 파일을 만드는 것만으로 DB가 갱신되지는 않는다.
+합성 예시 디렉터리를 입력으로 지정하면 F000과 F001을 함께 처리한다. 특정 문서만 재처리하려면 `data/synthetic_examples/parsed/F000.json`처럼 파일 경로를 지정한다. 입력 문서의 청크만 교체하고 나머지 문서의 저장본은 유지한다. JSON·HTML 파일을 만드는 것만으로 DB가 갱신되지는 않는다.
 노트북도 같은 설정을 사용하며 실행 셀을 실행하면 실제 임베딩 API를 호출하고 지정한 DB를 갱신한다.
 
 합성 예시의 원본·이미지 경로는 규격 확인용 참조일 수 있다. 현재 입력 검증은 참조 파일의 존재 여부를 검사하지 않는다.

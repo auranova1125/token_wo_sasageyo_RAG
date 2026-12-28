@@ -37,15 +37,15 @@ cp .env.example .env
 
 `.env`에 `OPENAI_API_KEY`를 설정한다. 적재·질답 CLI와 노트북이 자동으로 읽으며 이미 설정된 환경변수는 유지한다. 저장된 청크 조회에는 API 키가 필요하지 않다.
 
-현재 설정은 `data/synthetic_examples/`의 합성 예시를 사용한다. 이 폴더의 JSON·HTML·질문 목록과 제공된 이미지는 Git으로 공유한다. 벡터 DB는 적재 명령으로 생성하거나 별도로 공유받는다. 실제 원본·파싱 데이터는 계속 Git에서 제외한다. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
+기본 설정은 실제 원본과 파싱 결과를 사용한다. 합성 예시 자료는 `data/synthetic_examples/`에 보관한다. 벡터 DB는 적재 명령으로 생성하거나 별도로 공유받는다. 실제 원본·파싱 데이터는 계속 Git에서 제외한다. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
 
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
-| 데이터 준비 | `data/synthetic_examples/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
-| RAG | 해당 파싱 JSON으로 만든 `data/synthetic_examples/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
-| 노트북의 예시 질문 | 위 데이터와 `data/synthetic_examples/questions.json`의 문자열 배열 | 노트북의 `question_index` |
+| 데이터 준비 | `data/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
+| RAG | 해당 파싱 JSON으로 만든 `data/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
+| 노트북의 예시 질문 | 기본 질문 또는 `data/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
-원본 HWP·PDF도 직접 열람하려면 공유받아 배치한다. 실제 문서로 전환할 때는 두 YAML의 DB 경로·컬렉션·모델·거리 기준을 맞추고 이미지 루트도 함께 변경한다.
+실제 데이터로 처음 적재할 때는 빈 DB 경로를 사용한다. 기존 컬렉션에 남아 있는 다른 문서의 청크도 검색 대상이 된다.
 
 ## 파싱 실행
 
@@ -59,13 +59,13 @@ uv run python -m src.parsing F024 F050
 uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir data/parsed
 ```
 
-`--all`은 기본 원본 폴더를 재귀 탐색하고 LLM 제목 판별·도식 Mermaid 변환을 적용한다. 설정은 `configs/parsing.yaml`에서 관리하며 CLI는 범위와 경로만 지정한다. 문서 ID 또는 `--all` 중 하나를 반드시 지정해야 한다. 도식·제목 판별 과정에서 OpenAI API를 호출하고 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다.
+`--all`은 기본 원본 폴더를 재귀 탐색하고 LLM 제목 판별·도식 Mermaid 변환을 적용한다. 설정은 `configs/parsing.yaml`에서 관리하며 CLI는 범위와 경로만 지정한다. 문서 ID 또는 `--all` 중 하나를 반드시 지정해야 한다. 도식·제목 판별과 이미지 캡션 생성 과정에서 OpenAI API를 호출하고 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다.
 
 목록 100건 중 중복 2건을 합친 98건을 처리한다. JSON은 `data/parsed/{document_id}.json`, 이미지는 `data/images/{document_id}/`에 저장한다. 발주 기관은 한 곳이어도 목록으로 전달하며 중복 문서의 기관명도 함께 보존한다.
 
 CSV에 등록된 파일만 처리하고 미등록 파일은 실패로 기록한다. 문서별 추출·검증 실패는 기록 후 다음 문서로 진행한다. 임시 경로에서 검증한 결과만 반영하며 저장 실패 시 기존 JSON·이미지를 보호한다. 성공한 문서는 기존 결과를 교체한다. 전체 성공은 종료 코드 0, 실패 포함은 1, Ctrl+C는 130이다.
 
-[파싱 노트북](notebooks/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 코드의 큰 단계는 `document_parser.py`, 후처리 순서는 `postprocessing/pipeline.py`에서 확인할 수 있다. 파일별 책임과 함수 입출력은 [파싱 모듈 가이드](src/parsing/MODULE_GUIDE.md)에 정리되어 있다. 이미지 검색용 `generated_image_caption`은 별도 작업으로 생성해야 한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
+[파싱 노트북](notebooks/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 코드의 큰 단계는 `document_parser.py`, 후처리 순서는 `postprocessing/pipeline.py`에서 확인할 수 있다. 파일별 책임과 함수 입출력은 [파싱 모듈 가이드](src/parsing/MODULE_GUIDE.md)에 정리되어 있다. 파싱 중 BMP와 본문 WMF를 PNG로 변환하고 이미지 블록에 검색용 `generated_image_caption`을 생성한다. 본문 WMF가 있는 F083·F099는 Windows에서 파싱한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
 
 ## 데이터 준비 실행
 
@@ -73,7 +73,7 @@ CSV에 등록된 파일만 처리하고 미등록 파일은 실패로 기록한�
 uv run --locked python -m src.data_pipeline run
 ```
 
-`input_path`에 디렉터리를 지정하면 하위 JSON을 재귀적으로 찾아 처리하고 Chroma를 갱신한다. 기본값은 `data/synthetic_examples/parsed`이며 실제 데이터는 `data/parsed`로 지정한다. 특정 문서만 처리하려면 JSON 파일 경로를 지정할 수도 있다.
+`input_path`에 디렉터리를 지정하면 하위 JSON을 재귀적으로 찾아 처리하고 Chroma를 갱신한다. 기본 입력은 `data/parsed`다. 특정 문서만 처리하려면 JSON 파일 경로를 지정할 수도 있다.
 
 같은 문서를 다시 실행하면 그 문서의 청크를 교체하며, 일부 임베딩 실패 시 해당 문서의 교체를 보류한다. 입력에 없는 문서의 저장본은 유지한다. 모든 입력을 먼저 검증하며 파일·규격 오류나 문서 ID 중복이 있으면 임베딩 전에 중단한다. 실제 임베딩 API를 호출하므로 데이터가 바뀌었거나 DB가 필요할 때 실행한다.
 

@@ -1,9 +1,10 @@
-"""제목 판단과 도식 변환에서 사용하는 구조화 모델 요청·캐시·사용량 기록."""
+"""제목 판단·도식 변환·이미지 캡션 생성에 사용하는 구조화 모델 요청·캐시·사용량 기록."""
 
 import base64
 import hashlib
 import json
 from pathlib import Path
+from threading import Lock
 
 from src.common.logging_utils import log_event
 
@@ -12,17 +13,19 @@ MODEL = "gpt-6-luna"
 CACHE = PROJECT_ROOT / "data" / "processed" / "llm_sections"
 
 _client = None
+_client_lock = Lock()
 
 
 def get_client():
     """처음 요청할 때 OpenAI 클라이언트를 만들고 이후 호출에서 재사용한다."""
     global _client
-    if _client is None:
-        from dotenv import load_dotenv
-        from openai import OpenAI
+    with _client_lock:
+        if _client is None:
+            from dotenv import load_dotenv
+            from openai import OpenAI
 
-        load_dotenv(PROJECT_ROOT / ".env")
-        _client = OpenAI()
+            load_dotenv(PROJECT_ROOT / ".env")
+            _client = OpenAI()
     return _client
 
 

@@ -8,8 +8,10 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from PIL import Image
 
-from src.parsing import document_input, pipeline
+from src.common.logging_utils import log_event
+from src.parsing import document_input, document_parser, image_captions, pipeline
 from src.parsing.config import ParsingConfig, load_config
 from src.parsing.document_input import DUPLICATES, METADATA_FIELDS
 
@@ -266,3 +268,92 @@ def test_overlapping_paths_rejected_before_parsing(config, parser):
     with pytest.raises(ValueError, match="겹칠"):
         pipeline.run_pipeline(replace(config, output_directory=config.input_directory))
     parser.assert_not_called()
+
+
+@pytest.mark.parametrize("failure", [None, "caption", "wmf"])
+def test_image_conversion_and_caption_share_document_commit(
+    config, monkeypatch, caplog, failure
+):
+    config = replace(
+        config,
+        headings="rule",
+        diagrams=False,
+        image_directory=config.project_root / "custom/images",
+    )
+    seed_old_result(config)
+
+    def extract(path, folder, did):
+        folder.mkdir(parents=True)
+        name = "a.wmf" if failure == "wmf" and did == "F000" else "a.bmp"
+        if name.endswith(".wmf"):
+            (folder / name).write_bytes(b"wmf")
+        else:
+            Image.new("RGB", (3, 2), "red").save(folder / name)
+        if did == "F000" and name == "a.bmp":
+            (folder / "b.bmp").write_bytes((folder / name).read_bytes())
+            return [
+                {"type": "text", "text": "문서의 a.bmp 설명 [그림: a.bmp]"},
+                {"type": "image", "name": "b.bmp", "file": "b.bmp"},
+            ]
+        return [
+            {"type": "text", "text": f"문서의 a.bmp 설명 [그림: {name}]"},
+            {"type": "image", "name": name, "file": name},
+        ]
+
+    def request(task, block_id, *args, image, **kwargs):
+        assert image().startswith(b"\x89PNG")
+        if failure == "caption" and block_id.startswith("F000"):
+            raise RuntimeError("캡션 실패")
+        log_event(
+            "src.parsing.model_requests",
+            "token_usage",
+            usage={"input_tokens": 2, "output_tokens": 1, "total_tokens": 3},
+        )
+        return {
+            "answer": {
+                "generated_image_caption": "구성도"
+                if block_id.startswith("F000")
+                else ""
+            }
+        }
+
+    monkeypatch.setattr(document_parser, "extract_olefile", extract)
+    monkeypatch.setattr(document_parser, "extract_pdf", extract)
+    monkeypatch.setattr(image_captions, "request_structured_response", request)
+    if failure == "wmf":
+        monkeypatch.setattr(
+            "src.parsing.images_to_png.draw_wmf",
+            Mock(side_effect=RuntimeError("Windows 필요")),
+        )
+    caplog.set_level("INFO", logger="src.parsing")
+    result = pipeline.run_pipeline(config)
+    assert result.failed == int(failure is not None)
+    if failure:
+        assert_old_result(config)
+    else:
+        doc = json.loads(
+            (config.output_directory / "F000.json").read_text(encoding="utf-8")
+        )
+        text, image = doc["blocks"]
+        assert text["content"] == "문서의 a.bmp 설명 [그림: a.png]"
+        assert image["content"] == "a.png"
+        assert image["position"]["image_path"] == "custom/images/F000/a.png"
+        assert image["attributes"]["generated_image_caption"] == "구성도"
+        assert (config.image_directory / "F000/a.png").is_file()
+        assert sorted(f.name for f in (config.image_directory / "F000").iterdir()) == [
+            "a.png"
+        ]
+    other = json.loads(
+        (config.output_directory / "F001.json").read_text(encoding="utf-8")
+    )
+    assert other["blocks"][-1]["attributes"]["generated_image_caption"] == ""
+    records = [r for r in caplog.records if hasattr(r, "event_payload")]
+    completed = next(
+        r for r in records if r.event_payload["event"] == "parsing_run_completed"
+    )
+    assert completed.event_payload["total_tokens"] == 3 * result.succeeded
+    assert all(
+        r.run_id == completed.run_id
+        for r in records
+        if r.event_payload["event"] == "parsing_image_caption_completed"
+    )
