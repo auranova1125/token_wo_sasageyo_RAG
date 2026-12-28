@@ -279,3 +279,107 @@ def render_diagram_png(page, candidate, dpi=130):
     if crop.is_empty:
         raise ValueError("다이어그램 이미지 영역이 비어 있습니다.")
     return page.get_pixmap(clip=crop, dpi=dpi, alpha=False).tobytes("png")
+
+
+def replace_diagram_blocks(blocks, candidate, page, side, bbox=None, threshold=0.98, dpi=130):
+    """위치가 기록된 중간 블록에서 한 diagram 후보를 대체한 복사본을 반환한다.
+
+    페이지·면별 _locations의 모든 bbox가 98% 이상 포함된 블록만 대체한다.
+    일부 겹침·다른 페이지/면의 블록은 유지하며, 파일을 읽거나 쓰지 않는다.
+    반환 데이터는 실험용 중간 블록이지 최종 파이프라인 JSON이 아니다.
+    """
+    import re
+
+    if not 0 < threshold <= 1:
+        raise ValueError("포함 비율 기준은 0보다 크고 1 이하여야 합니다.")
+    if candidate.get("자동 분류") != "diagram":
+        raise ValueError("diagram으로 분류된 후보가 필요합니다.")
+    candidate_id = candidate.get("후보 ID", "")
+    if not re.fullmatch(r"F0[0-9]{2}-p[0-9]+-v[0-9]+", candidate_id):
+        raise ValueError("후보 ID 형식이 올바르지 않습니다.")
+    page_no = candidate.get("PDF 쪽")
+    if page_no != page.number + 1:
+        raise ValueError("후보와 전달한 PDF 페이지가 다릅니다.")
+    if side not in ("전체", "왼쪽", "오른쪽"):
+        raise ValueError("읽기 면은 전체·왼쪽·오른쪽 중 하나여야 합니다.")
+    requested = pymupdf.Rect(candidate["PNG bbox"] if bbox is None else bbox)
+    area = requested & pymupdf.Rect(candidate["읽기 영역"]) & page.rect
+    if area.is_empty or area != requested:
+        raise ValueError("다이어그램 bbox가 비어 있거나 읽기 영역을 벗어났습니다.")
+
+    comparisons = []
+    for order, block in enumerate(blocks, 1):
+        locations = block.get("_locations")
+        if not isinstance(locations, list) or not locations:
+            raise ValueError(f"블록 {order}의 페이지·면별 위치가 없어 안전하게 비교할 수 없습니다.")
+        details = []
+        for loc in locations:
+            if not isinstance(loc, dict) or loc.get("side") not in ("전체", "왼쪽", "오른쪽") or not isinstance(loc.get("page"), int) or loc.get("bbox") is None:
+                raise ValueError(f"블록 {order}의 위치 정보가 올바르지 않습니다.")
+            box = pymupdf.Rect(loc["bbox"])
+            if box.is_empty or box.get_area() <= 0:
+                raise ValueError(f"블록 {order}에 비어 있는 bbox가 있습니다.")
+            same = loc["page"] == page_no and loc["side"] == side
+            intersection = box & area if same else pymupdf.Rect()
+            ratio = intersection.get_area() / box.get_area() if same and not intersection.is_empty else 0.0
+            details.append({**loc, "동일 페이지·면": same, "포함 비율": ratio})
+        if not any(d["동일 페이지·면"] for d in details):
+            continue
+        ratios = [d["포함 비율"] for d in details]
+        if all(d["동일 페이지·면"] for d in details) and all(r >= threshold for r in ratios):
+            decision = "중복 처리 검토 후보"
+        elif any(r > 0 for r in ratios):
+            decision = "유지·검토"
+        else:
+            decision = "유지"
+        comparisons.append({"블록 순서": order, "유형": block["type"], "위치 목록": details, "판정": decision})
+
+    remove = {r["블록 순서"] for r in comparisons if r["판정"] == "중복 처리 검토 후보"}
+    if not remove:
+        raise ValueError("중복 후보가 없어 다이어그램의 삽입 위치를 정할 수 없습니다.")
+    contained_images = [r for r in comparisons if r["유형"] == "image" and r["판정"] == "중복 처리 검토 후보"]
+    partial_images = [r for r in comparisons if r["유형"] == "image" and r["판정"] == "유지·검토"
+                      and any(x["동일 페이지·면"] and x["포함 비율"] > 0 for x in r["위치 목록"])]
+    if partial_images and not contained_images:
+        raise ValueError("이미지 객체가 일부만 겹쳐 블록 유형을 확정할 수 없습니다.")
+    block_type = "image" if contained_images else "diagram"
+    used_names = {b.get("file") for b in blocks if b.get("type") == "image" and b.get("file")}
+    stem = candidate_id + "-preview"
+    filename = stem + ".png"
+    number = 1
+    while filename in used_names:
+        filename = f"{stem}-{number}.png"
+        number += 1
+
+    if block_type == "diagram":
+        content_parts = []
+        for order in sorted(remove):
+            original = blocks[order - 1]
+            if original["type"] == "table":
+                content_parts.append(table_markdown(original))
+            elif original["type"] == "text" and original.get("text"):
+                content_parts.append(original["text"])
+        content = "\n\n".join(content_parts)
+    else:
+        content = filename
+    new_block = {"type": block_type, "content": content, "page": page_no, "page_end": page_no,
+                 "side_start": side, "side_end": side,
+                 "_locations": [{"page": page_no, "side": side, "bbox": tuple(area), "source": "diagram_preview"}],
+                 "_preview_kind": "diagram", "_preview_candidate": candidate_id}
+    if block_type == "image":
+        new_block.update({"name": filename, "file": filename})
+    png = render_diagram_png(page, {**candidate, "PNG bbox": tuple(area)}, dpi=dpi)
+    result = []
+    for order, block in enumerate(blocks, 1):
+        if order == min(remove):
+            result.append(deepcopy(new_block))
+        if order not in remove:
+            result.append(deepcopy(block))
+    removed = [{"블록 순서": i, "블록": deepcopy(blocks[i - 1])} for i in sorted(remove)]
+    retained_files = {b.get("file") for b in result if b.get("type") == "image" and b.get("file")}
+    shared_files = sorted({item["블록"].get("file") for item in removed
+                           if item["블록"].get("file") and item["블록"]["file"] in retained_files})
+    return {"blocks": result, "new_block": new_block, "removed": removed,
+            "comparisons": comparisons, "review": [r for r in comparisons if r["판정"] == "유지·검토"],
+            "png": png, "bbox": tuple(area), "preview_filename": filename,
+            "shared_files": shared_files}
