@@ -2,16 +2,21 @@
 from pathlib import Path
 from copy import deepcopy
 import pymupdf
-from .pdf_extract import extract_pdf
+from .extractors.pdf_extractor import extract_pdf
 from .pdf_diagram_experiment import analyze_page, replace_diagram_blocks
 from .pdf_table_cell_images import build_block_cell_image_plan, apply_cell_image_plans
 from .pdf_page_numbers import collect_printed_pages
+from .pdf_table_join import join_pdf_tables
 
 
 def prepare_pdf_blocks(path, image_dir, document_id):
     """PDF 블록·페이지 정보·검토 항목을 반환한다. 기존 이미지 파일은 지우지 않는다."""
     trace = {}
-    blocks = extract_pdf(path, image_dir, document_id, trace=trace, capture_cell_sources=True)
+    blocks = extract_pdf(path, image_dir, document_id, trace=trace, capture_cell_sources=True,
+                         defer_table_join=True)
+    for order, block in enumerate(blocks, 1):
+        if block.get('type') == 'table':
+            block['_source_table_orders'] = [order]
     printed, page_review = collect_printed_pages(path, trace)
     candidates, review, plans = [], [], []
     with pymupdf.open(path) as pdf:
@@ -74,4 +79,5 @@ def prepare_pdf_blocks(path, image_dir, document_id):
                 review.extend({'candidate':candidate['후보 ID'],'detail':x} for x in result['review'])
             except (ValueError,RuntimeError) as exc:
                 review.append({'candidate':candidate['후보 ID'],'reason':str(exc)})
+    blocks = join_pdf_tables(blocks, trace)
     return {'blocks':blocks,'trace':trace,'printed_pages':printed,'page_review':page_review,'crops':crops,'review':review}

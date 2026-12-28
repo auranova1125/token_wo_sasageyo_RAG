@@ -4,7 +4,7 @@ import unicodedata
 import warnings
 from collections import Counter
 import pymupdf
-from .pdf_extract import pdf_lines
+from .extractors.pdf_layout import pdf_lines
 
 def number_candidates(page, reading_area, original_lines, margin_ratio=0.12):
     """원본 줄을 보존한 채 인쇄 쪽번호 후보를 찾는다. OCR과 번호 추정은 하지 않는다."""

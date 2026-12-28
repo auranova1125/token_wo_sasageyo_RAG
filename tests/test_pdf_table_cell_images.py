@@ -7,8 +7,8 @@ import pymupdf
 import pytest
 from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from parsing.pdf_extract import extract_pdf
-from parsing.pdf_table_cell_images import build_block_cell_image_plan, apply_cell_image_plans
+from src.parsing.extractors.pdf_extractor import extract_pdf
+from src.parsing.pdf_table_cell_images import build_block_cell_image_plan, apply_cell_image_plans
 
 
 def png():
@@ -45,7 +45,7 @@ def test_cross_cell_clipping_and_other_placement_is_preserved(tmp_path):
 
 
 def test_excluded_image_never_creates_cell_crop(tmp_path,monkeypatch):
-    from parsing import pdf_extract
+    from src.parsing.extractors import pdf_extractor as pdf_extract
     doc=pymupdf.open();page=doc.new_page(width=300,height=400);draw_grid(page,50,100)
     page.insert_image(pymupdf.Rect(60,125,90,145),stream=png())
     source=tmp_path/'source.pdf';doc.save(source);doc.close();trace={}
@@ -97,7 +97,7 @@ def test_non_table_and_changed_table_are_rejected(tmp_path):
 
 
 def test_table_not_joined_through_unrelated_or_ambiguous_images():
-    from parsing.pdf_extract import _previous_table_through_cell_images
+    from src.parsing.extractors.pdf_extractor import _previous_table_through_cell_images
     table={'type':'table','cells':[{'_sources':[{'page':1,'side':'전체','bbox':(50,100,150,150)}]}]}
     image={'type':'image','file':'F000_p001_16.png','page':1,'side_start':'전체'}
     outside={'xref':16,'bbox':(180,200,200,220)}
@@ -105,3 +105,31 @@ def test_table_not_joined_through_unrelated_or_ambiguous_images():
     assert _previous_table_through_cell_images([table,image],[[outside]]) is image
     assert _previous_table_through_cell_images([table,image],[[inside]]) is table
     assert _previous_table_through_cell_images([table,image],[[inside,outside]]) is image
+
+
+@pytest.mark.parametrize('image_page',[1,2])
+def test_deferred_join_occurs_after_cell_image_connection(tmp_path,image_page):
+    from src.parsing.pdf_table_join import join_pdf_tables
+    doc=pymupdf.open()
+    for n,top in [(1,700),(2,110)]:
+        page=doc.new_page()
+        for row,values in enumerate([['No','Name'],[str(n),'Value']]):
+            for col,text in enumerate(values):
+                b=pymupdf.Rect(50+200*col,top+30*row,250+200*col,top+30*(row+1))
+                page.draw_rect(b);page.insert_text((b.x0+5,b.y0+20),text)
+        if n==image_page:page.insert_image(pymupdf.Rect(275,top+35,295,top+55),stream=png())
+    source=tmp_path/'source.pdf';doc.save(source);doc.close();trace={}
+    blocks=extract_pdf(source,tmp_path/'images','F000',trace=trace,capture_cell_sources=True,defer_table_join=True)
+    for order,block in enumerate(blocks,1):
+        if block['type']=='table':block['_source_table_orders']=[order]
+    tables=[(i,b) for i,b in enumerate(blocks,1) if b['type']=='table']
+    assert len(tables)==2
+    order,table=next((i,b) for i,b in tables if b['page']==image_page)
+    with pymupdf.open(source) as pdf:
+        plan=build_block_cell_image_plan(pdf,'F000',order,table,trace,table_kind='data')
+    linked=apply_cell_image_plans(blocks,[(order,plan)],trace)['blocks']
+    joined=join_pdf_tables(linked,trace)
+    final=[b for b in joined if b['type']=='table']
+    assert len(final)==1 and (final[0]['page'],final[0]['page_end'])==(1,2)
+    assert any('[그림:' in c['text'] for c in final[0]['cells'])
+    assert {s['page'] for c in final[0]['cells'] for s in c['_sources']}=={1,2}

@@ -3,6 +3,7 @@
 고유 hwp(94개)의 표 복잡도를 계산해 상위 3 · 중간 3 · 하위 2 · 특이 케이스 2(일정 막대, 긴 표)를 고른다.
 복잡도 = 합친 셀 수 · 합친 셀 비율 · 표 안의 표 수 · 최대 표 크기의 순위 평균 (1등이 가장 복잡).
 원본 파일이 같은 중복 문서는 공고 번호가 있는 쪽만 남긴다.
+현재 서식 보존 추출기를 사용하므로 과거 단순 추출기의 지표와 직접 같지는 않다.
 
 실행 (프로젝트 루트에서):
     uv run python experiments/select_benchmark_docs.py
@@ -28,8 +29,10 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]                # 프로젝트 루트
 sys.path.insert(0, str(ROOT / "src"))
-from parsing.olefile_extract import (TAG_CTRL_HEADER, Table, blocks_to_text, extract_hwp,  # noqa: E402
-                     is_layout_table, read_records)
+from parsing.block_text_conversion import blocks_to_text
+from parsing.extractors.olefile_extractor import extract_olefile
+from parsing.extractors.olefile_records import TAG_CTRL_HEADER, read_records
+from parsing.postprocessing.table_processing import is_layout, to_grid
 
 DATA = ROOT / "data"
 OUT = DATA / "processed" / "benchmark"
@@ -40,7 +43,7 @@ MONTH_LIKE = re.compile(r"^(\d{1,2}\s*월|M\s*\+\s*\d+|\d{1,2})$")
 
 
 def count_nested(path):
-    """표 안에 들어 있는 표 개수를 센다 (extract_hwp는 안쪽 표를 바깥 칸 글자로 합치므로 따로 셈)."""
+    """HWP 레코드 깊이를 기준으로 중첩 표 개수를 센다."""
     f = olefile.OleFileIO(str(path))
     props = struct.unpack_from("<I", f.openstream("FileHeader").read(), 36)[0]
     nested = 0
@@ -61,23 +64,21 @@ def count_nested(path):
 
 
 def table_stats(block):
-    t = Table(0)
-    t.rows, t.cols, t.cells = block["rows"], block["cols"], block["cells"]
-    grid = t.to_grid(fill_merged=False)
+    grid = to_grid(block, repeat=False)
     flat = [v for row in grid for v in row]
     empty_ratio = sum(1 for v in flat if not v.strip()) / max(len(flat), 1)
     merged = sum(1 for c in block["cells"] if c["rowspan"] > 1 or c["colspan"] > 1)
-    texts = " ".join(" ".join(p for p in c["text"] if p) for c in block["cells"]) + " " + block.get("caption", "")
+    texts = " ".join(c["text"] for c in block["cells"]) + " " + block.get("caption", "")
     month_cells = sum(1 for v in flat if MONTH_LIKE.match(v.strip()))
-    is_bar = bool(SCHEDULE_WORDS.search(texts)) and t.cols >= 8 and empty_ratio >= 0.3 and month_cells >= 4
-    return {"merged": merged, "cells": len(block["cells"]), "size": t.rows * t.cols,
-            "rows": t.rows, "is_bar": is_bar}
+    is_bar = bool(SCHEDULE_WORDS.search(texts)) and block["cols"] >= 8 and empty_ratio >= 0.3 and month_cells >= 4
+    return {"merged": merged, "cells": len(block["cells"]), "size": block["rows"] * block["cols"],
+            "rows": block["rows"], "is_bar": is_bar}
 
 
 # ─── 고유 hwp 목록 (원본 파일이 같은 중복은 공고 번호가 있는 쪽만 남김) ───
-meta = pd.read_csv(DATA / "data_list.csv", encoding="utf-8-sig")
+meta = pd.read_csv(DATA / "raw" / "data_list.csv", encoding="utf-8-sig")
 meta["파일명"] = meta["파일명"].map(lambda s: unicodedata.normalize("NFC", s))
-raw = {unicodedata.normalize("NFC", p.name): p for p in (DATA / "raw").iterdir() if p.is_file()}
+raw = {unicodedata.normalize("NFC", p.name): p for p in (DATA / "raw" / "documents").iterdir() if p.is_file()}
 meta["경로"] = meta["파일명"].map(raw)
 meta = meta[meta["파일형식"] == "hwp"].copy()
 meta["해시"] = meta["경로"].map(lambda p: hashlib.md5(p.read_bytes()).hexdigest())
@@ -91,11 +92,11 @@ rows = []
 for idx, r in meta.iterrows():
     start = time.time()
     try:
-        blocks = extract_hwp(r["경로"])
-    except Exception as e:                                  # 읽기 실패도 기록 (데이터 품질 정보)
+        blocks = extract_olefile(r["경로"])
+    except Exception as e:  # noqa: BLE001 - 비교 실험은 문서별 읽기 실패를 지표로 남기고 계속한다.
         rows.append({"행": idx, "파일명": r["파일명"], "오류": str(e)})
         continue
-    tables = [b for b in blocks if b["type"] == "table" and not is_layout_table(b)]
+    tables = [b for b in blocks if b["type"] == "table" and not is_layout(b["rows"], b["cols"], [c["text"] for c in b["cells"]])]
     st = [table_stats(b) for b in tables]
     merged = sum(s["merged"] for s in st)
     cells = sum(s["cells"] for s in st)

@@ -8,8 +8,7 @@ from typing import cast
 from pydantic import TypeAdapter
 
 from src.common.logging_utils import log_event
-
-from .schemas import ParsedBlock, ParsedDocument
+from src.common.schemas import ParsedBlock, ParsedDocument
 
 _DOCUMENT_ADAPTER = TypeAdapter(ParsedDocument)
 
@@ -46,7 +45,7 @@ def validate_image_filename(filename: str) -> None:
 
 
 def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
-    """이미지 오류는 기록하고 원본 블록을 유지한다."""
+    """이미지 오류는 기록하고 원본 블록을 유지한다. 빈 문자열 캡션은 의도한 제외라 오류가 아니다."""
     reasons = []
     try:
         validate_image_filename(block["content"])
@@ -54,7 +53,7 @@ def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
         reasons.append("invalid_image_filename")
 
     caption = block.get("attributes", {}).get("generated_image_caption")
-    if not isinstance(caption, str) or not caption.strip():
+    if caption != "" and (not isinstance(caption, str) or not caption.strip()):
         reasons.append("invalid_generated_image_caption")
 
     for reason in reasons:
@@ -69,31 +68,64 @@ def _validate_image_block(document_id: str, block: ParsedBlock) -> None:
 
 
 def load_documents(path: str | Path) -> list[ParsedDocument]:
-    """파일명과 문서 규격을 확인하고 JSON 문서 한 건을 목록으로 반환한다."""
-    document_path = Path(path)
-    with document_path.open(encoding="utf-8-sig") as file:
-        data = json.load(file)
+    """JSON 파일 또는 디렉터리 하위의 JSON을 검증해 ParsedDocument 목록으로 반환한다.
 
-    document = validate_document(data)
-    expected_filename = f"{document['document_id']}.json"
-    if document_path.name != expected_filename:
-        raise ValueError(
-            "파싱 JSON 파일명은 {document_id}.json 형식이어야 합니다. "
-            f"기대 파일명: {expected_filename}, 전달된 파일명: {document_path.name}"
+    디렉터리는 재귀 탐색 후 경로순으로 읽으며 파일명은 document_id.json이어야 한다.
+    빈 디렉터리·중복 문서 ID·파일·규격 오류는 예외로 알리고 다음 단계로 넘기지 않는다.
+    """
+    input_path = Path(path)
+    if input_path.is_dir():
+        paths = sorted(file for file in input_path.rglob("*.json") if file.is_file())
+        if not paths:
+            raise ValueError(f"입력 디렉터리에 JSON 파일이 없습니다: {input_path}")
+    else:
+        paths = [input_path]
+
+    documents: list[ParsedDocument] = []
+    document_ids: set[str] = set()
+    for document_path in paths:
+        try:
+            with document_path.open(encoding="utf-8-sig") as file:
+                data = json.load(file)
+            document = validate_document(data)
+            expected_filename = f"{document['document_id']}.json"
+            if document_path.name != expected_filename:
+                raise ValueError(
+                    "파싱 JSON 파일명은 {document_id}.json 형식이어야 합니다. "
+                    f"기대 파일명: {expected_filename}, 전달된 파일명: {document_path.name}"
+                )
+            if document["document_id"] in document_ids:
+                raise ValueError(
+                    f"중복된 document_id: {document['document_id']}. 파일: {document_path}"
+                )
+        except (OSError, TypeError, ValueError) as error:
+            log_event(
+                __name__,
+                "document_load_failed",
+                level=logging.ERROR,
+                input_path=document_path,
+                reason=f"{type(error).__name__}: {error}",
+            )
+            raise
+
+        document_ids.add(document["document_id"])
+        documents.append(document)
+        log_event(
+            __name__,
+            "document_loaded",
+            context=document,
+            input_path=document_path,
+            block_count=len(document["blocks"]),
         )
-
-    log_event(
-        __name__,
-        "document_loaded",
-        context=document,
-        input_path=document_path,
-        block_count=len(document["blocks"]),
-    )
-    return [document]
+    return documents
 
 
 def validate_document(data: object) -> ParsedDocument:
-    """문서 규격을 검사한다. 이미지 참조 오류는 기록하고 원본을 반환한다."""
+    """schemas.py의 필수 필드·타입과 ID·날짜·블록 위치 규칙을 검사한다.
+
+    자동 형 변환 없이 원본 ParsedDocument를 반환한다. 규격 오류는 예외로 알리되
+    이미지 파일명·캡션 오류는 로그를 남기고 다음 단계의 행별 실패 처리로 넘긴다.
+    """
     # schemas.py의 필수 필드·타입을 검사한다.
     # strict=True: 문자열 숫자 등을 자동 변환하지 않는다.
     _DOCUMENT_ADAPTER.validate_python(data, strict=True)
@@ -110,6 +142,14 @@ def validate_document(data: object) -> ParsedDocument:
     source_path = document["source_path"]
     if Path(source_path).is_absolute() or PureWindowsPath(source_path).is_absolute():
         raise ValueError("source_path는 원본 파일의 상대 경로여야 합니다.")
+
+    organizations = document["metadata"]["organization"]
+    if organizations is not None and (
+        not organizations or any(not name.strip() for name in organizations)
+    ):
+        raise ValueError(
+            "metadata.organization은 비어 있지 않은 기관명 목록 또는 null이어야 합니다."
+        )
 
     _validate_metadata_dates(document)
 

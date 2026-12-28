@@ -3,10 +3,12 @@ import logging
 from copy import deepcopy
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
+from openai import OpenAI
 
 from src.rag import generation
 from src.rag.config import GenerationConfig
@@ -54,7 +56,8 @@ def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, c
     constructor = Mock()
     monkeypatch.setattr(generation, "ChatOpenAI", constructor)
     with caplog.at_level(logging.INFO, logger="src.rag.generation"):
-        model = generation.create_model(CONFIG)
+        client = Mock()
+        model = generation.create_model(CONFIG, client=client)
     assert model is constructor.return_value
     constructor.assert_called_once_with(
         model="gpt-6-luna",
@@ -62,9 +65,12 @@ def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, c
         store=False,
         timeout=60.0,
         max_retries=2,
+        client=client.chat.completions,
+        root_client=client,
+        api_key=client.api_key,
     )
     constructor.return_value.invoke.assert_not_called()
-    event = json.loads(caplog.records[-1].getMessage())
+    event = caplog.records[-1].event_payload
     assert event["event"] == "generation_ready"
     assert event["prompt_version"] == PROMPT_VERSION
 
@@ -74,10 +80,9 @@ def test_initialization_failure_is_logged(monkeypatch, caplog):
         generation, "ChatOpenAI", Mock(side_effect=ValueError("모델 설정 오류"))
     )
     with pytest.raises(ValueError, match="설정 오류"):
-        generation.create_model(CONFIG)
+        generation.create_model(CONFIG, client=Mock())
     assert (
-        json.loads(caplog.records[-1].getMessage())["event"]
-        == "generation_initialization_failed"
+        caplog.records[-1].event_payload["event"] == "generation_initialization_failed"
     )
 
 
@@ -98,11 +103,11 @@ def test_generate_answer_owns_evidence_branch_and_logs(context, caplog, has_sour
     else:
         assert answer == generation.NO_EVIDENCE_ANSWER
         respond.assert_not_called()
-    events = [json.loads(record.getMessage()) for record in caplog.records]
-    assert [event["event"] for event in events] == [
-        "generation_started",
-        "generation_completed",
-    ]
+    events = [record.event_payload for record in caplog.records]
+    expected = ["generation_started", "generation_completed"]
+    if has_sources:
+        expected.insert(1, "token_usage")
+    assert [event["event"] for event in events] == expected
     assert events[-1]["model_used"] is has_sources
     assert all(record.name == "src.rag.generation" for record in caplog.records)
 
@@ -142,3 +147,124 @@ def test_chatopenai_serializes_original_image_for_responses_api(context):
     )
     assert image["image_url"] == "data:image/png;base64,AA=="
     assert "PRIVATE_SOURCE_ONLY" not in json.dumps(payload, ensure_ascii=False)
+
+
+def test_generation_reuses_caller_client_for_responses_without_opening_another(context):
+    with OpenAI(api_key="test-key") as client:
+        model = generation.create_model(CONFIG, client=client)
+        assert model.root_client is client
+        payload = model._get_request_payload(
+            generation.build_messages("이미지 설명은?", context)
+        )
+        assert payload["model"] == CONFIG.model
+        assert payload["store"] is False
+        assert "temperature" not in payload
+        assert not client.is_closed()
+    assert client.is_closed()
+
+
+@pytest.mark.parametrize("empty_answer", [False, True])
+def test_response_usage_is_preserved_before_parsing_or_validation(
+    context, caplog, empty_answer
+):
+    usage = {
+        "input_tokens": 200,
+        "output_tokens": 80,
+        "total_tokens": 280,
+        "input_token_details": {"cache_read": 160},
+        "output_token_details": {"reasoning": 60},
+    }
+    message = AIMessage(
+        content="" if empty_answer else "답변입니다. [C1]",
+        response_metadata={"model_name": CONFIG.model},
+        usage_metadata=usage,
+    )
+    model = RunnableLambda(lambda _: message)
+    model.model_name = CONFIG.model
+    with caplog.at_level(logging.INFO, logger="src.rag.generation"):
+        if empty_answer:
+            with pytest.raises(ValueError, match="답변이 비어"):
+                generation.generate_answer("질문", context, model=model)
+        else:
+            assert (
+                generation.generate_answer("질문", context, model=model)
+                == message.content
+            )
+    event = next(
+        r.event_payload
+        for r in caplog.records
+        if r.event_payload["event"] == "token_usage"
+    )
+    assert event["api"] == "responses"
+    assert event["model"] == CONFIG.model
+    assert event["usage_source"] == "api"
+    assert event["usage"] == usage
+
+
+def test_missing_response_usage_is_not_reported_as_zero(context, caplog):
+    model = RunnableLambda(lambda _: AIMessage(content="답변입니다."))
+    model.model_name = CONFIG.model
+    with caplog.at_level(logging.INFO, logger="src.rag.generation"):
+        generation.generate_answer("질문", context, model=model)
+    event = next(
+        r.event_payload
+        for r in caplog.records
+        if r.event_payload["event"] == "token_usage"
+    )
+    assert event["usage_source"] == "unavailable"
+    assert event["usage"] is None
+
+
+def test_responses_sdk_usage_reaches_log_through_chatopenai(context, caplog):
+    response = {
+        "id": "resp_test",
+        "object": "response",
+        "created_at": 1,
+        "status": "completed",
+        "model": CONFIG.model,
+        "error": None,
+        "incomplete_details": None,
+        "output": [
+            {
+                "id": "msg_test",
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [
+                    {
+                        "type": "output_text",
+                        "text": "답변입니다. [C1]",
+                        "annotations": [],
+                    }
+                ],
+            }
+        ],
+        "usage": {
+            "input_tokens": 200,
+            "output_tokens": 80,
+            "total_tokens": 280,
+            "input_tokens_details": {"cached_tokens": 160, "cache_write_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 60},
+        },
+    }
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+    with OpenAI(
+        api_key="test-key", http_client=httpx.Client(transport=transport)
+    ) as client:
+        model = generation.create_model(CONFIG, client=client)
+        with caplog.at_level(logging.INFO, logger="src.rag.generation"):
+            assert (
+                generation.generate_answer("질문", context, model=model)
+                == "답변입니다. [C1]"
+            )
+    event = next(
+        r.event_payload
+        for r in caplog.records
+        if r.event_payload["event"] == "token_usage"
+    )
+    assert event["model"] == CONFIG.model
+    assert event["usage"]["input_tokens"] == 200
+    assert event["usage"]["output_tokens"] == 80
+    assert event["usage"]["total_tokens"] == 280
+    assert event["usage"]["input_token_details"]["cache_read"] == 160
+    assert event["usage"]["output_token_details"]["reasoning"] == 60

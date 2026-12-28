@@ -8,7 +8,9 @@ from src.data_pipeline.chunking import chunk_document
 from src.data_pipeline.document_input import load_documents
 from src.data_pipeline.schemas import Chunk
 
-SAMPLE = Path(__file__).resolve().parents[1] / "data/examples/parsed/F001.json"
+SAMPLE = (
+    Path(__file__).resolve().parents[1] / "data/synthetic_examples/parsed/F001.json"
+)
 
 
 def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
@@ -18,6 +20,7 @@ def test_sample_chunks_keep_order_position_formatting_and_reproducible_ids():
     assert isinstance(chunks, pd.DataFrame)
     assert chunks["type"].tolist() == ["text", "table", "schedule", "diagram", "image"]
     assert chunks["chunk_id"].nunique() == 5
+    assert chunks["chunk_id"].str.fullmatch(r"[0-9a-f]{16}").all()
     pd.testing.assert_frame_equal(
         chunks, chunk_document(document, chunk_size=1500, chunk_overlap=150)
     )
@@ -129,3 +132,23 @@ def test_document_fingerprint_ignores_object_key_order_but_tracks_source_changes
     assert (
         updated["parsed_document_sha256"].ne(original["parsed_document_sha256"]).all()
     )
+
+
+@pytest.mark.parametrize(
+    ("attributes", "kept"),
+    [
+        ({"generated_image_caption": ""}, False),
+        ({"generated_image_caption": " "}, True),
+        ({"generated_image_caption": None}, True),
+        ({}, True),
+        ({"generated_image_caption": "시스템 구성도"}, True),
+    ],
+)
+def test_only_intentionally_empty_image_caption_is_skipped(attributes, kept):
+    document = load_documents(SAMPLE)[0]
+    image = next(block for block in document["blocks"] if block["type"] == "image")
+    image["attributes"] = attributes
+    chunks = chunk_document(document, chunk_size=1500, chunk_overlap=150)
+    # 누락·null·공백은 청크로 남아 임베딩 단계에서 오류가 된다.
+    assert ("image" in chunks["type"].tolist()) is kept
+    assert len(chunks) == 4 + kept

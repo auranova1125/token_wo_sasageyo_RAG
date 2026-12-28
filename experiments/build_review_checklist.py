@@ -28,7 +28,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from parsing.common_rules import IMG_MARK, block_text, cell_text  # noqa: E402
+from parsing.block_text_conversion import IMG_MARK, block_text
+from parsing.postprocessing.table_processing import cell_text
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 EXTRACT = BENCH / "extract"
@@ -175,7 +176,7 @@ def find_pages(hwp, path, phrases, limit=180):
 
 def main():
     docs = pd.read_csv(BENCH / "doc_selection.csv", encoding="utf-8-sig")
-    raw = {unicodedata.normalize("NFC", p.name): p for p in (ROOT / "data" / "raw").iterdir() if p.is_file()}
+    raw = {unicodedata.normalize("NFC", p.name): p for p in (ROOT / "data" / "raw" / "documents").iterdir() if p.is_file()}
     rows = []
     hwp = open_hancom()
     try:
@@ -198,7 +199,7 @@ def collect(docs, raw, hwp):
             c["page"] = pages.get(norm(c["phrase"]))
             if (c["page"] is None or not c["unique"]) and c.get("kordoc_page"):
                 c["page"] = c["kordoc_page"]
-                c["what"] += f" ※ 찾을 구절이 원본에 없거나 여러 번 나와, 쪽은 kordoc 추정값(앞뒤 몇 쪽 차이 날 수 있음)"
+                c["what"] += " ※ 찾을 구절이 원본에 없거나 여러 번 나와, 쪽은 kordoc 추정값(앞뒤 몇 쪽 차이 날 수 있음)"
             c["olefile_line"] = md_line("olefile", did, c["phrase"])
             c["kordoc_line"] = md_line("kordoc", did, c["phrase"])
             if c["kind"] == "5 본문 시작":

@@ -1,5 +1,6 @@
 import json
 import os
+from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
@@ -110,7 +111,7 @@ def test_failed_batch_keeps_rows_and_allows_next_document(chunks, api, caplog):
     assert result["chunk_id"].tolist() == chunks["chunk_id"].tolist()
     assert result["embedding"].isna().tolist() == [True, True, False]
     assert result["embedding_text"].notna().all()
-    errors = [json.loads(record.getMessage()) for record in caplog.records]
+    errors = [record.event_payload for record in caplog.records]
     assert {error["chunk_id"] for error in errors} == {"a-text", "a-image"}
     assert select_storage_chunks(result)["document_id"].tolist() == ["doc-b"]
 
@@ -149,8 +150,7 @@ def test_invalid_image_filename_does_not_get_embedded(chunks, api, caplog, filen
     assert result.loc[1, "embedding"] is None
     assert result.loc[[0, 2], "embedding"].notna().all()
     assert any(
-        json.loads(record.getMessage()).get("chunk_id") == "a-image"
-        for record in caplog.records
+        record.event_payload.get("chunk_id") == "a-image" for record in caplog.records
     )
     assert select_storage_chunks(result)["document_id"].tolist() == ["doc-b"]
 
@@ -237,6 +237,37 @@ def test_common_embedding_restores_input_order_and_rejects_dimension_mismatch():
         embed_texts(["문서", "질문"], client=client, model=CONFIG.model)
 
 
+@pytest.mark.parametrize("has_usage", [True, False])
+def test_embedding_logs_response_usage_in_the_calling_package(caplog, has_usage):
+    client = Mock()
+    client.embeddings.create.return_value = SimpleNamespace(
+        data=[SimpleNamespace(index=0, embedding=[0.1, 0.2])],
+        usage=SimpleNamespace(prompt_tokens=7, total_tokens=7) if has_usage else None,
+    )
+    with caplog.at_level("INFO", logger="src.data_pipeline.embedding"):
+        result = embed_texts(
+            ["질문"],
+            client=client,
+            model=CONFIG.model,
+            log_module="src.data_pipeline.embedding",
+        )
+    assert result == [[0.1, 0.2]]
+    event = caplog.records[-1].event_payload
+    assert event["event"] == "token_usage"
+    assert event["api"] == "embeddings"
+    assert event["input_count"] == 1
+    if has_usage:
+        assert event["usage_source"] == "api"
+        assert event["usage"] == {
+            "input_tokens": 7,
+            "output_tokens": 0,
+            "total_tokens": 7,
+        }
+    else:
+        assert event["usage_source"] == "unavailable"
+        assert event["usage"] is None
+
+
 def test_failed_rerun_does_not_reuse_previous_vectors(chunks, api):
     previous = embedding.embed_chunks(chunks, CONFIG)
     client = api.return_value.__enter__.return_value
@@ -256,8 +287,9 @@ def pipeline_config(tmp_path, monkeypatch):
     config = data_main.load_config(
         data_main.CONFIG_PATH, project_root=data_main.PROJECT_ROOT
     )
-    input_path = tmp_path / config.input_path.name
-    input_path.write_bytes(config.input_path.read_bytes())
+    sample_path = data_main.PROJECT_ROOT / "data/synthetic_examples/parsed/F001.json"
+    input_path = tmp_path / sample_path.name
+    input_path.write_bytes(sample_path.read_bytes())
     config = replace(
         config,
         input_path=input_path,
@@ -314,6 +346,58 @@ def test_pipeline_rerun_replaces_changed_chunks(api, pipeline_config):
     obsolete = set(previous.chunks["chunk_id"]) - set(result.chunks["chunk_id"])
     assert obsolete
     assert not collection.get(ids=list(obsolete))["ids"]
+
+
+def test_directory_pipeline_adds_all_documents_and_keeps_other_stored_documents(
+    api, pipeline_config, tmp_path
+):
+    from src.data_pipeline.pipeline import run_pipeline
+
+    document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
+    document["document_id"] = "F099"
+    previous_file = tmp_path / "F099.json"
+    previous_file.write_text(json.dumps(document), encoding="utf-8")
+    previous = run_pipeline(replace(pipeline_config, input_path=previous_file))
+
+    folder = tmp_path / "parsed"
+    nested = folder / "nested"
+    nested.mkdir(parents=True)
+    for document_id, parent in (("F000", folder), ("F001", nested)):
+        document["document_id"] = document_id
+        (parent / f"{document_id}.json").write_text(
+            json.dumps(document), encoding="utf-8"
+        )
+
+    config = replace(pipeline_config, input_path=folder)
+    result = run_pipeline(config)
+    assert set(result.chunks["document_id"]) == {"F000", "F001"}
+    assert result.chunks["embedding"].notna().all()
+    collection = chromadb.PersistentClient(
+        path=str(result.index_path), settings=Settings(anonymized_telemetry=False)
+    ).get_collection(config.storage.collection_name, embedding_function=None)
+    assert set(collection.get()["ids"]) == set(previous.chunks["chunk_id"]) | set(
+        result.chunks["chunk_id"]
+    )
+    rerun = run_pipeline(config)
+    assert rerun.chunks["chunk_id"].tolist() == result.chunks["chunk_id"].tolist()
+    assert collection.count() == len(previous.chunks) + len(result.chunks)
+
+
+def test_directory_validation_failure_happens_before_embedding_or_storage(
+    api, pipeline_config, tmp_path
+):
+    from src.data_pipeline.pipeline import run_pipeline
+
+    folder = tmp_path / "parsed"
+    folder.mkdir()
+    document = json.loads(pipeline_config.input_path.read_text(encoding="utf-8"))
+    document["document_id"] = "F000"
+    (folder / "F000.json").write_text(json.dumps(document), encoding="utf-8")
+    (folder / "F001.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError):
+        run_pipeline(replace(pipeline_config, input_path=folder))
+    api.assert_not_called()
+    assert not pipeline_config.storage.persist_directory.exists()
 
 
 def test_pipeline_failed_embedding_keeps_existing_index(api, pipeline_config):
@@ -410,6 +494,14 @@ def test_notebook_displays_current_logs_chunks_and_persisted_results(
     assert "previous_run" not in namespace["run_logs"]["event"].tolist()
     assert namespace["run_logs"]["event"].iloc[-1] == "pipeline_completed"
     assert len(namespace["chunk_view"]) == 5
+    assert (
+        namespace["chunk_view"]["content_length"].tolist()
+        == namespace["chunks"]["content"].str.len().tolist()
+    )
+    assert (
+        namespace["chunk_view"]["embedding_text_length"].tolist()
+        == namespace["chunks"]["embedding_text"].str.len().tolist()
+    )
     assert namespace["result"].index_path == pipeline_config.storage.persist_directory
     assert set(namespace["stored_chunks"]["chunk_id"]) == set(
         namespace["chunks"]["chunk_id"]
@@ -481,7 +573,7 @@ def test_data_pipeline_entrypoint_loads_dotenv_and_preserves_environment(
         return context
 
     api.side_effect = client_with_environment
-    data_main.main()
+    data_main.main(["run"])
     assert seen_keys == [existing_key or "dotenv-test-key"]
     assert pipeline_config.storage.persist_directory.is_dir()
 
@@ -501,7 +593,9 @@ def test_root_entrypoint_handles_questions_without_running_data_pipeline(
     monkeypatch.setattr(main, "PROJECT_ROOT", tmp_path)
     monkeypatch.setattr(main, "configure_logging", Mock())
     monkeypatch.setattr(main, "load_config", Mock(return_value=object()))
-    monkeypatch.setattr(main, "build_rag_chain", Mock(return_value=object()))
+    monkeypatch.setattr(
+        main, "open_rag_chain", Mock(side_effect=lambda config: nullcontext(object()))
+    )
     answer = Mock(return_value=RagResult("테스트 RAG 답변", []))
     monkeypatch.setattr(main, "run_rag", answer)
     inputs = iter(["   ", "제출 기한은?", "사업 예산은?", ending])
@@ -512,7 +606,9 @@ def test_root_entrypoint_handles_questions_without_running_data_pipeline(
             return value
         raise value
 
-    monkeypatch.setattr("builtins.input", read_question)
+    monkeypatch.setattr(
+        main, "PromptSession", Mock(return_value=Mock(prompt=read_question))
+    )
     main.main()
     output = capsys.readouterr().out
     assert output.count("테스트 RAG 답변") == 2
