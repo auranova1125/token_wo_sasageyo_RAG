@@ -86,7 +86,7 @@ document_id: F001
 | 문서의 `source_path` | `data/raw/documents/{원본파일명}` |
 | 이미지 블록의 `content` | `image-001.png`처럼 디렉터리·드라이브가 없는 파일명 |
 | RAG의 `context.image_directory` | 실제 데이터는 `data/images`, 합성 예시는 `data/synthetic_examples/images` |
-| 블록의 `position.image_path` | 선택 필드로 유지. 이미지 로딩과 `content` 일치 검증에 사용하지 않음 |
+| 블록의 `position.image_path` | 파서는 최종 상대 경로를 기록하고 파일명 일치를 검증한다. 데이터 준비·RAG에서는 선택 필드다. |
 
 이미지는 문서별 폴더에 저장하고, 서로 다른 이미지의 파일명은 그 폴더 안에서 고유하게 지정한다.
 파일명과 확장자는 파서가 실제로 저장한 파일과 일치해야 한다.
@@ -114,7 +114,7 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 
 위 JSON은 경로 필드의 발췌 예시다. 전체 입력에는 `metadata`의 필수 필드도 필요하다.
 입력 형식은 [data_pipeline 모듈 가이드](../src/data_pipeline/MODULE_GUIDE.md)를 따른다.
-이미지 캡션 생성은 별도 작업이며 파이프라인에는 생성된 캡션을 전달한다.
+파싱 시 변환된 파일명을 기록하고 본문 이미지에 검색용 캡션을 생성한다. 빈 문자열은 의도적인 검색 제외를 뜻한다.
 
 파싱 JSON의 `source_path`는 원본 파일을 가리키며, 검색 결과의 `parsed_document_file`은 `{document_id}.json`이다.
 실제 데이터의 검색 결과에서는 `data/parsed/` 아래에서 해당 JSON을 찾는다.

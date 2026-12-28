@@ -39,6 +39,8 @@ failures = events.loc[events["event"] == "parsing_document_failed"]
 
 `parsing_summary`에서 성공·실패·중복 건너뜀 수를 확인하고, 실패 행의 `document_id`, `source_path`, `stage`, `reason`을 본다. 단계는 `discovery`, `parsing`, `validation`, `saving`이다. 문서별 실패 뒤에도 전체 순회가 끝나면 `parsing_run_completed`가 있으므로 문서 실패 수를 함께 확인한다. API를 새로 호출한 경우만 `token_usage`로 기록하고 캐시 재사용은 `parsing_llm_cache_hit`로 구분한다.
 
+이미지 변환 결과는 `parsing_image_converted`와 `parsing_image_conversion_failed`, 중복 제거는 `parsing_image_duplicate`, 빈 파일은 `parsing_image_empty`로 확인한다. 캡션 생성은 `parsing_image_caption_completed`의 `result`로 검색용 설명(`caption`)과 의도적인 제외(`empty`)를 구분한다. 실패한 블록은 `parsing_image_caption_failed`에서 찾는다. 병렬 요청의 토큰도 같은 실행 ID로 합산한다.
+
 ## 먼저 최근 이벤트 확인
 
 프로젝트 루트에서 다음 명령으로 최근 행이나 추가되는 이벤트를 볼 수 있다. 원본 파일은 변경하지 않는다.
