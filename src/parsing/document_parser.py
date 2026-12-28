@@ -5,10 +5,10 @@ from typing import Any
 
 from src.common.schemas import DocumentMetadata, ParsedDocument
 
+from .diagrams.diagram_conversion import convert_diagrams
 from .document_format import build_document
-from .extractors.olefile_extractor import extract_with_olefile
+from .extractors.olefile_extractor import extract_olefile
 from .extractors.pdf_extractor import extract_pdf
-from .llm_diagrams import apply_diagrams
 from .postprocessing.pipeline import process_blocks
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -39,7 +39,7 @@ def parse_document(
     )
     reference_dir = Path(reference_root).resolve() / document_id
     if path.suffix.lower() == ".hwp":
-        blocks = extract_with_olefile(path, image_dir, document_id)
+        blocks = extract_olefile(path, image_dir, document_id)
     elif path.suffix.lower() == ".pdf":
         blocks = extract_pdf(path, image_dir, document_id)
     else:
@@ -60,5 +60,5 @@ def parse_document(
         reference_dir.relative_to(project_root).as_posix(),
     )
     if diagrams:
-        document = apply_diagrams(document, log=diagram_log)
+        document = convert_diagrams(document, log=diagram_log)
     return document

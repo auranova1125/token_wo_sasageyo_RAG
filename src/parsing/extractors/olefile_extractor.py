@@ -1,13 +1,11 @@
 """olefile로 HWP 본문·서식·수식·그림을 추출한다."""
 
 import re
-import struct
-import zlib
 from pathlib import Path
 
 import olefile
 
-from ..equation import equation_text
+from .olefile_equations import equation_text, fill_equations
 from .olefile_images import save_images
 from .olefile_records import (
     SKIP_CTRLS,
@@ -17,41 +15,26 @@ from .olefile_records import (
     TAG_PARA_TEXT,
     TAG_PICTURE,
     TAG_TABLE,
+    cell_properties,
+    control_id,
     decode_text,
     equation_script,
+    picture_id,
     read_docinfo,
     read_records,
+    table_size,
 )
+from .olefile_streams import read_body_sections, read_compression, read_stream
 from .olefile_tables import RichTable, number_top_table
 
 
-def fill_equations(blocks, equations):
-    """글에 남겨 둔 수식 자리(\\x01번호\\x02)를 읽을 수 있는 식으로 바꾼다."""
-
-    def fill(text):
-        return re.sub(
-            r"\x01(\d+)\x02", lambda m: equations.get(int(m.group(1)), ""), text
-        )
-
-    for b in blocks:
-        if b["type"] == "text":
-            b["text"] = fill(b["text"])
-        elif b["type"] == "table":
-            b["caption"] = fill(b["caption"])
-            for c in b["cells"]:
-                c["text"] = fill(c["text"])
-
-
-def extract_with_olefile(path, image_dir=None, doc_id="doc"):
+def extract_olefile(path, image_dir=None, doc_id="doc"):
     """HWP를 서식·중첩 표·수식을 보존한 블록 목록으로 반환한다.
 
     image_dir가 있으면 본문에 쓰인 이미지를 저장한다. 파일 읽기 실패는 전달한다."""
     with olefile.OleFileIO(str(path)) as f:
-        props = struct.unpack_from("<I", f.openstream("FileHeader").read(), 36)[0]
-        if props & 0b110:
-            raise ValueError("암호화 또는 배포용 문서")
-        compressed = props & 1
-        fills, bins = read_docinfo(f, compressed)
+        compressed = read_compression(f)
+        fills, bins = read_docinfo(read_stream(f, "DocInfo", compressed))
         saved = save_images(f, bins, compressed, image_dir, doc_id)
 
         def fill_of(bf_id):
@@ -80,13 +63,7 @@ def extract_with_olefile(path, image_dir=None, doc_id="doc"):
             return re.sub("\x01", number, decode_text(payload, "\x01"))
 
         used = set()  # 본문(표 안 포함)에서 실제로 쓴 그림 번호
-        sections = sorted(
-            (d for d in f.listdir() if d[0] == "BodyText"), key=lambda d: int(d[1][7:])
-        )
-        for sec in sections:
-            data = f.openstream(sec).read()
-            if compressed:
-                data = zlib.decompress(data, -15)
+        for data in read_body_sections(f, compressed):
             stack = []
             for tag, level, payload in read_records(data):
                 while stack and level <= stack[-1].level:
@@ -110,7 +87,7 @@ def extract_with_olefile(path, image_dir=None, doc_id="doc"):
                     continue  # 머리말·꼬리말 안쪽은 버림
 
                 if tag == TAG_CTRL_HEADER:
-                    ctrl = payload[:4][::-1].decode("latin-1")
+                    ctrl = control_id(payload)
                     if ctrl == "tbl ":
                         stack.append(RichTable(level))
                     elif ctrl in SKIP_CTRLS:
@@ -122,8 +99,7 @@ def extract_with_olefile(path, image_dir=None, doc_id="doc"):
                         equations[waiting[level - 1].pop(0)] = equation_text(
                             equation_script(payload)
                         )
-                elif tag == TAG_PICTURE and len(payload) >= 73:
-                    bid = struct.unpack_from("<H", payload, 71)[0]
+                elif tag == TAG_PICTURE and (bid := picture_id(payload)) is not None:
                     used.add(bid)
                     name = saved.get(bid) or bins.get(bid, {}).get("name", f"그림{bid}")
                     if isinstance(top, RichTable):
@@ -134,28 +110,17 @@ def extract_with_olefile(path, image_dir=None, doc_id="doc"):
                         )
                 elif isinstance(top, RichTable):
                     if tag == TAG_TABLE and level == top.level + 1:
-                        top.rows, top.cols = struct.unpack_from("<HH", payload, 4)
+                        top.rows, top.cols = table_size(payload)
                         top.in_caption = False
                     elif tag == TAG_LIST_HEADER and level == top.level + 1:
                         if top.rows == 0:
                             top.in_caption = True
                             continue
-                        col, row, colspan, rowspan, _, height = struct.unpack_from(
-                            "<HHHHII", payload, 8
-                        )
-                        bf = (
-                            struct.unpack_from("<H", payload, 32)[0]
-                            if len(payload) >= 34
-                            else 0
-                        )
-                        fill = fill_of(bf)
+                        cell = cell_properties(payload)
+                        fill = fill_of(cell.pop("fill_id"))
                         top.cells.append(
                             {
-                                "row": row,
-                                "col": col,
-                                "rowspan": rowspan,
-                                "colspan": colspan,
-                                "height": height,
+                                **cell,
                                 "bg": fill["bg"],
                                 "borders": fill["borders"],
                                 "parts": [],

@@ -1,7 +1,6 @@
 """olefile 추출에 필요한 HWP 레코드·문자·서식 정보를 해석한다."""
 
 import struct
-import zlib
 
 TAG_PARA_TEXT = 67
 
@@ -98,11 +97,8 @@ def visible_borders(p):
     ]
 
 
-def read_docinfo(f, compressed):
-    """DocInfo에서 셀 서식 정의 목록과 이미지 등록 번호별 정보를 반환한다."""
-    data = f.openstream("DocInfo").read()
-    if compressed:
-        data = zlib.decompress(data, -15)
+def read_docinfo(data):
+    """압축 해제된 DocInfo 바이트에서 셀 서식과 이미지 등록 정보를 반환한다."""
     fills, bins, n_bin = [], {}, 0
     for tag, _, p in read_records(data):
         if tag == TAG_BORDER_FILL:
@@ -132,3 +128,39 @@ def equation_script(payload):
     """수식 기록에서 식을 꺼낸다: 속성 4바이트 + 글자 수 2바이트 + 식(UTF-16)."""
     n = struct.unpack_from("<H", payload, 4)[0]
     return payload[6 : 6 + 2 * n].decode("utf-16le", "ignore")
+
+
+def file_properties(payload):
+    """FileHeader 바이트에서 압축·암호화·배포 여부를 담은 속성 비트를 반환한다."""
+    return struct.unpack_from("<I", payload, 36)[0]
+
+
+def control_id(payload):
+    """컨트롤 기록의 역순 4바이트 식별자를 문자열로 반환한다."""
+    return payload[:4][::-1].decode("latin-1")
+
+
+def picture_id(payload):
+    """그림 기록의 DocInfo 등록 번호를 반환한다. 짧은 기록은 None이다."""
+    if len(payload) < 73:
+        return None
+    return struct.unpack_from("<H", payload, 71)[0]
+
+
+def table_size(payload):
+    """표 기록에서 (행 수, 열 수)를 반환한다."""
+    return struct.unpack_from("<HH", payload, 4)
+
+
+def cell_properties(payload):
+    """셀 기록에서 위치·병합 범위·높이·서식 번호를 반환한다."""
+    col, row, colspan, rowspan, _, height = struct.unpack_from("<HHHHII", payload, 8)
+    fill_id = struct.unpack_from("<H", payload, 32)[0] if len(payload) >= 34 else 0
+    return {
+        "row": row,
+        "col": col,
+        "rowspan": rowspan,
+        "colspan": colspan,
+        "height": height,
+        "fill_id": fill_id,
+    }

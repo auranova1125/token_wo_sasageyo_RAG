@@ -21,7 +21,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     parser = importlib.import_module("src.parsing.document_parser")
     pipeline = importlib.import_module("src.parsing.pipeline")
     headings = importlib.import_module("src.parsing.postprocessing.heading_detection")
-    diagrams = importlib.import_module("src.parsing.llm_diagrams")
+    diagrams = importlib.import_module("src.parsing.diagrams.diagram_conversion")
     document_input = importlib.import_module("src.parsing.document_input")
 
     raw = tmp_path / "data/raw/documents"
@@ -67,7 +67,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     ]
     hwp_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
     pdf_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
-    monkeypatch.setattr(parser, "extract_with_olefile", hwp_extract)
+    monkeypatch.setattr(parser, "extract_olefile", hwp_extract)
     monkeypatch.setattr(parser, "extract_pdf", pdf_extract)
     monkeypatch.setattr(headings, "bookmarks", lambda path: [])
     heading_call = Mock(
@@ -93,7 +93,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
             "usage": {},
         }
     )
-    monkeypatch.setattr(diagrams, "diagram_answer", diagram_answer)
+    monkeypatch.setattr(diagrams, "resolve_diagram", diagram_answer)
 
     output = tmp_path / "data/parsed"
     config_dir = tmp_path / "configs"

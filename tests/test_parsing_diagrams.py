@@ -5,10 +5,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from parsing import llm_diagrams
-from parsing.diagram_mech import mech_graph, mech_mermaid, mech_ok
+from parsing.diagrams import diagram_conversion
+from parsing.diagrams.diagram_conversion import cells_texts, convert_diagrams
+from parsing.diagrams.diagram_graph import build_graph, graph_to_mermaid, validate_graph
 from parsing.extractors.olefile_records import visible_borders
-from parsing.llm_diagrams import apply_diagrams, cells_texts
 from parsing.postprocessing.table_processing import classify_table
 
 ALL, NONE = [True] * 4, [False] * 4
@@ -47,14 +47,14 @@ def org_chart():
 
 def test_mech_org_chart():
     cells = org_chart()
-    g = mech_graph(cells)
+    g = build_graph(cells)
     assert sorted(g["edges"]) == [
         ("B1", "J1", "---"),
         ("B2", "J1", "---"),
         ("B3", "J1", "---"),
     ]
-    assert mech_ok(cells, g)[0]
-    m = mech_mermaid(g)
+    assert validate_graph(cells, g)[0]
+    m = graph_to_mermaid(g)
     assert m.startswith("flowchart TD") and 'B1["기관 A"]' in m and 'J1((" "))' in m
 
 
@@ -66,19 +66,19 @@ def test_mech_arrow_cells():
         cell(0, 3, "◀"),
         cell(0, 4, "보완", ALL),
     ]
-    g = mech_graph(cells)
+    g = build_graph(cells)
     assert g["edges"] == [("B1", "B2", "-->"), ("B3", "B2", "-->")]
-    assert mech_ok(cells, g)[0]
+    assert validate_graph(cells, g)[0]
 
 
 def test_mech_not_ok():
     cut = [c for c in org_chart() if c["col"] != 6]  # 부서 C로 가는 세로선이 없다
-    ok, why = mech_ok(cut)
+    ok, why = validate_graph(cut)
     assert not ok and "끊김" in why
     label = org_chart() + [cell(4, 3, "(YES)")]  # 상자 밖 글자
-    ok, why = mech_ok(label)
+    ok, why = validate_graph(label)
     assert not ok and "상자 밖" in why
-    assert mech_ok([cell(0, 0, "가", ALL), cell(0, 2, "나", ALL)]) == (
+    assert validate_graph([cell(0, 0, "가", ALL), cell(0, 2, "나", ALL)]) == (
         False,
         "이을 선·화살표 칸이 없음",
     )
@@ -130,11 +130,11 @@ def fake_llm(answer):
 
 def test_apply_diagrams_mech(monkeypatch):
     monkeypatch.setattr(
-        llm_diagrams,
+        diagram_conversion,
         "request_structured_response",
         fake_llm({"connected": True, "mermaid": "flowchart TD\n  x"}),
     )
-    b = apply_diagrams(doc_with(org_chart()))["blocks"][0]
+    b = convert_diagrams(doc_with(org_chart()))["blocks"][0]
     assert b["type"] == "diagram"
     assert b["content"].startswith("추진 체계\n```mermaid\nflowchart TD") and b[
         "content"
@@ -148,24 +148,28 @@ def test_apply_diagrams_mech(monkeypatch):
 
 def test_apply_diagrams_llm(monkeypatch):
     cells = org_chart() + [cell(4, 3, "(YES)")]
-    monkeypatch.setattr(llm_diagrams, "cells_texts", lambda c: cells_texts(org_chart()))
     monkeypatch.setattr(
-        llm_diagrams,
+        diagram_conversion, "cells_texts", lambda c: cells_texts(org_chart())
+    )
+    monkeypatch.setattr(
+        diagram_conversion,
         "request_structured_response",
         fake_llm(
             {"connected": True, "mermaid": "```mermaid\nflowchart TD\n  a --> b\n```"}
         ),
     )
-    b = apply_diagrams(doc_with(cells))["blocks"][0]
+    b = convert_diagrams(doc_with(cells))["blocks"][0]
     assert b["content"] == "추진 체계\n```mermaid\nflowchart TD\n  a --> b\n```"
     assert b["attributes"]["diagram_source"] == "llm"
 
 
 def test_apply_diagrams_not_connected(monkeypatch):
     monkeypatch.setattr(
-        llm_diagrams, "request_structured_response", fake_llm({"connected": False, "kind": "서식"})
+        diagram_conversion,
+        "request_structured_response",
+        fake_llm({"connected": False, "kind": "서식"}),
     )
-    b = apply_diagrams(doc_with(org_chart()))["blocks"][0]
+    b = convert_diagrams(doc_with(org_chart()))["blocks"][0]
     assert b["type"] == "table" and b["attributes"]["kind"] == "data"
     assert b["content"].startswith("추진 체계\n| ") and "기관 A" in b["content"]
     assert b["attributes"]["diagram_source"] == "not_connected"

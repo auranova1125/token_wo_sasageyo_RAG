@@ -59,8 +59,8 @@ def worker(tool, src, doc_id, out_dir):
 
     out = Path(out_dir) / tool
     if tool == "olefile":
-        from parsing.extractors.olefile_extractor import extract_with_olefile
-        blocks = extract_with_olefile(Path(src), out / "images", doc_id)
+        from parsing.extractors.olefile_extractor import extract_olefile
+        blocks = extract_olefile(Path(src), out / "images", doc_id)
         md, s = inspect_blocks(blocks, doc_id, out, tool, heading_fn=heading_fn, image_dir=out / "images")
     else:
         from parsing.extractors.kordoc_extractor import extract_with_kordoc

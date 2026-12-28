@@ -1,7 +1,8 @@
 """olefile의 DocInfo에 등록된 이미지 데이터를 파일로 저장한다."""
 
-import zlib
 from pathlib import Path
+
+from .olefile_streams import read_stream
 
 
 def save_images(f, bins, compressed, image_dir, prefix):
@@ -14,12 +15,12 @@ def save_images(f, bins, compressed, image_dir, prefix):
     for bid, b in bins.items():
         if not f.exists(f"BinData/{b['name']}"):
             continue
-        raw = f.openstream(f"BinData/{b['name']}").read()
-        if b["compress"] == 1 or (b["compress"] == 0 and compressed):
-            try:
-                raw = zlib.decompress(raw, -15)
-            except zlib.error:
-                pass
+        raw = read_stream(
+            f,
+            f"BinData/{b['name']}",
+            b["compress"] == 1 or (b["compress"] == 0 and compressed),
+            allow_uncompressed=True,
+        )
         out = image_dir / f"{prefix}_{b['name']}"
         out.write_bytes(raw)
         saved[bid] = out.name

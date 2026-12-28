@@ -21,7 +21,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from parsing.extractors.kordoc_extractor import extract_with_kordoc
-from parsing.extractors.olefile_extractor import extract_with_olefile
+from parsing.extractors.olefile_extractor import extract_olefile
 from parsing.inspection_output import inspect_blocks
 from parsing.postprocessing.heading_rules import detect_headings, toc_headings
 
@@ -46,7 +46,7 @@ for _, d in docs.iterrows():
         out = OUT / tool
         t = time.time()
         if tool == "olefile":
-            blocks = extract_with_olefile(src, out / "images", did)
+            blocks = extract_olefile(src, out / "images", did)
             t_extract = time.time() - t
             md, s = inspect_blocks(blocks, did, out, tool, heading_fn=heading_fn, image_dir=out / "images")
         else:

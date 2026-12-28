@@ -3,7 +3,7 @@
 import re
 from collections import defaultdict
 
-from .postprocessing.table_processing import ARROWS
+from ..postprocessing.table_processing import ARROWS
 
 ARROW_CELL = re.compile(rf"(?:{ARROWS.pattern}|\s)+")  # 화살표 글자만 든 칸 (예: "→ ←")
 RIGHT, LEFT, UP, DOWN, BOTH = (
@@ -201,7 +201,7 @@ def arrow_neighbors(c, boxes):
     }
 
 
-def mech_graph(cells):
+def build_graph(cells):
     """코드가 찾은 상자·선·화살표 칸을 해석 없이 그래프로 옮긴다."""
     t = trace_lines(cells)
     nodes = {
@@ -270,8 +270,8 @@ def mech_graph(cells):
     return {"nodes": nodes, "edges": edges}
 
 
-def mech_mermaid(g):
-    """mech_graph → Mermaid 글. 상자 글자는 칸마다 <br>로 잇고, 점 노드는 J1((" "))처럼 글자 없는 동그라미.
+def graph_to_mermaid(g):
+    """build_graph → Mermaid 글. 상자 글자는 칸마다 <br>로 잇고, 점 노드는 J1((" "))처럼 글자 없는 동그라미.
     출력: str ("" = 이을 것 없음)"""
     if not g["edges"]:
         return ""
@@ -286,11 +286,11 @@ def mech_mermaid(g):
     return "\n".join(out)
 
 
-def mech_ok(cells, g=None):
+def validate_graph(cells, g=None):
     """기계적 변환을 믿을 만한가: 이을 것이 있고, 상자가 모두 한 덩어리로 이어지고, 상자 밖 글자가 없다.
     끊긴 상자 = 연결이 칸 테두리가 아닌 도형으로 그려짐. 상자 밖 글자 = (YES)·(NO) 같은 라벨이라 mech로 옮기면 빠진다.
-    입력: cells, g mech_graph 결과(없으면 새로 만듦) / 출력: (bool, 이유 str)"""
-    g = g or mech_graph(cells)
+    입력: cells, g build_graph 결과(없으면 새로 만듦) / 출력: (bool, 이유 str)"""
+    g = g or build_graph(cells)
     if not g["edges"]:
         return False, "이을 선·화살표 칸이 없음"
     boxes = [n for n, v in g["nodes"].items() if not v[3]]
