@@ -240,6 +240,13 @@ TAG_PICTURE = 85         # 본문: 그림 개체 (어떤 그림 파일을 쓰는
 TAG_EQUATION = 88        # 본문: 수식 개체 (한글 수식 편집기로 쓴 식)
 
 
+def visible_borders(p):
+    """테두리 정의(BORDER_FILL 레코드) 하나 → [왼, 오, 위, 아래]가 보이는지.
+    종류 0(선 없음)과 순백색(FFFFFF) 선은 False. 흰 선은 원문에서 안 보이는데 선으로 세면 도식의 상자가 잘못 이어진다 (F065-b0088).
+    한계: 진한 배경 위의 흰 선(보이는 선)도 False가 되고, 영역 테두리(표의 zone)는 읽지 않는다 (F002-b0060은 검은 선 하나가 빠짐)."""
+    return [p[2 + 6 * i] != 0 and p[4 + 6 * i:7 + 6 * i] != b"\xff\xff\xff" for i in range(4)]
+
+
 def read_docinfo(f, compressed):
     """[문서 정보 읽기] DocInfo에서 칸 배경색·테두리 정의와 그림 파일 목록을 읽는다.
 
@@ -254,13 +261,12 @@ def read_docinfo(f, compressed):
     fills, bins, n_bin = [], {}, 0
     for tag, _, p in read_records(data):
         if tag == TAG_BORDER_FILL:
-            borders = [p[2 + 6 * i] != 0 for i in range(4)]          # 종류 0 = 선 없음
             bg = None
             if len(p) >= 40 and struct.unpack_from("<I", p, 32)[0] & 1:
                 c = struct.unpack_from("<I", p, 36)[0]
                 if c != 0xFFFFFFFF:
                     bg = "#%02X%02X%02X" % (c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
-            fills.append({"bg": bg, "borders": borders})
+            fills.append({"bg": bg, "borders": visible_borders(p)})
         elif tag == TAG_BIN_DATA:
             # 본문 그림은 저장 번호(BIN0052의 0x52)가 아니라 "DocInfo에 몇 번째로 등록됐나"(1부터)로 그림을 가리킨다.
             # 대부분 둘이 같지만, 다르면 엉뚱한 그림과 이어진다 (KOICA 문서: 1번째 등록 = BIN0052).
