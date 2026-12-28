@@ -1,110 +1,135 @@
 # evaluation 모듈 가이드
 
-고정 질문 세트로 RAG를 실행하고, 검색 결과와 생성 답변을 각각 평가하는 모듈이다.
-질문 세트·실행 결과·채점 결과를 구분하여 저장하고, 같은 실행 결과를 다시 채점할 수 있게 한다.
-질답용 루트 `main.py`와 분리하고 `notebooks/evaluation.ipynb`를 독립 진입점으로 사용한다.
+같은 질문·원본으로 RAG 개선 전후를 비교하는 공통 평가 모듈이다. 검색과 답변 평가, RAG 실행과 채점을 분리한다. 베이스라인의 현재 동작에 정답 기준을 맞추지 않는다.
 
-평가 코드는 `src/evaluation/`, 질문·정답 근거는 `evaluation/datasets/`,
-채점 기준은 `evaluation/rubrics/`, 생성 결과는 `artifacts/evaluation/`로 구분한다.
-합성 원본 문서는 `data/synthetic_examples/`에 유지한다.
+실행 진입점은 `notebooks/evaluation.ipynb`다. 질답용 main.py와 독립적이며 API를 쓰는 인덱스 준비·실험 실행·자동 채점은 각각 명시적으로 켠다. 기본 노트북 실행은 질문·기대 답변을 검토하고 기존 실험 목록을 읽는다.
 
-## 현재 제공하는 기능
+## 위치와 책임
 
-1. 평가 질문·원본 근거를 검증해 DataFrame으로 읽는다.
-2. DB와 평가 원본의 문서 목록·내용 해시를 확인한다.
-3. 기존 RAG 체인을 한 번 열어 질문을 독립 실행하고 결과를 즉시 저장한다.
-4. 검색 청크·순위·거리·글자 수, 실제 텍스트·이미지 컨텍스트, 답변·오류·시간·토큰·실행 ID를 보관한다.
-5. 설정·질문·원본·이미지·생성 프롬프트 사본을 실험별로 보관한다.
+| 위치 | 역할 |
+| --- | --- |
+| `src/evaluation/config.py` | 평가 경로·채점 모델을 읽어 `EvaluationConfig` 반환 |
+| `schemas.py` | 질문·근거와 사람/자동 답변 평가 형식 |
+| `dataset.py` | 질문 규격과 원본 블록·구절·메타데이터 검증 |
+| `pipeline.py` | 실험 실행과 검색 채점의 큰 단계 연결 |
+| `execution.py` | DB 사전 확인, 기존 RAG 실행, 질문별 중간값·오류 수집 |
+| `results.py` | 실험 생성, 스냅샷·실행·채점 결과 저장과 읽기 |
+| `retrieval.py` | 원문 구절 기준 검색 지표와 실제 컨텍스트 근거 포함 검사 |
+| `answer.py` | 사람 평가 입력표·저장, 저장 답변의 명시적 API 채점 |
+| `prompts.py` | 자동 채점 지시문과 프롬프트 버전, 공통 기준 읽기 |
+| `analysis.py` | 사례 조회, 실험 비교, 사람·자동 판정 대조 |
+| `evaluation/datasets/` | Git으로 공유할 질문·기대 답변·정답 근거 |
+| `evaluation/rubrics/answer.md` | 사람과 모델이 함께 사용하는 답변 기준 |
+| `artifacts/evaluation/` | Git에서 제외하는 실제 실행·채점 결과 |
 
-실험 실행은 `run_experiment()`에서 명시적으로 호출한다. 기본 노트북의
-`RUN_EXPERIMENT = False`에서는 API·DB를 열거나 결과를 생성하지 않는다.
-저장 결과의 검색·컨텍스트 채점은 `evaluate_experiment()`로 별도 실행한다. 답변 평가는 별도 단계다.
+모듈별 config를 유지한다. RAG 설정은 `src.rag.config`로 읽으며 검색·생성 구현을 평가 모듈에 복제하지 않는다. 공통 로깅·이벤트 수집·사용량 집계는 `src.common.logging_utils`를 사용한다.
 
 ## 설정
 
-`configs/evaluation.yaml`은 프로젝트 루트의 `configs/` 바로 아래에 둔다.
-파일 안의 경로는 프로젝트 기준 상대 경로로 작성한다.
+`configs/evaluation.yaml`은 프로젝트 루트의 configs 바로 아래에 둔다.
 
 | 필드 | 역할 |
 | --- | --- |
-| `questions_path` | 평가 질문·기대 답변·정답 근거를 담을 JSON |
-| `documents_directory` | 정답 근거를 대조할 문서별 파싱 JSON 폴더 |
-| `rag_config_path` | 평가 대상 RAG의 설정 파일 |
-| `output_directory` | 실험별 실행·평가 결과를 보관할 상위 폴더 |
+| questions_path | 평가 질문 JSON |
+| documents_directory | 평가 대상 파싱 JSON 전체 폴더 |
+| rag_config_path | 평가 대상 RAG YAML |
+| output_directory | 실험별 결과 상위 폴더 |
+| judge_model | 자동 채점 모델. 기본 gpt-6-luna |
 
-설정 로더는 경로의 위치와 형식을 검사한다. 질문 파일의 존재·내용과 RAG 설정은
-해당 처리 단계의 로더가 검사한다. 초기 질문 세트는 `evaluation/datasets/synthetic_questions.json`이다.
-기존 질답용 `data/synthetic_examples/questions.json`의 문자열 목록과 혼용하지 않는다.
+경로는 프로젝트 기준 상대 경로다. 설정 로더는 DB·API를 열지 않는다. 초기 데이터는 F000·F001 합성 문서와 S001~S010 질문이며 기존 질답 예시 문자열 목록과 혼용하지 않는다.
 
-## 함수 연결
+## 실행과 함수 연결
 
 ```text
 notebooks/evaluation.ipynb
-  → config.load_config(...)
-  → dataset.load_questions(...)                 # 질문 목록·정답 근거 검토
-  → pipeline.run_experiment(config)              # 기존 RAG 실행·기록
-  → pipeline.evaluate_experiment(experiment_dir) # 저장 결과의 검색·컨텍스트 채점
+  ├ load_config() → load_questions()                 질문·정답 근거 검토
+  ├ run_experiment(config)                           기존 RAG 실행·기록
+  ├ evaluate_experiment(experiment_directory)         저장 검색·컨텍스트 채점
+  ├ create_human_reviews() → save_human_reviews()     사람 답변 평가
+  ├ evaluate_answers()                               저장 답변의 API 채점
+  └ inspect_case() / compare_*()                     사례·실험·판정 대조
 ```
 
-두 진입점은 별도로 호출한다. 채점을 다시 할 때 RAG를 재실행하지 않는다.
-사람 평가와 모델을 호출하는 자동 답변 평가는 별도 단계에서 연결한다.
-`run_experiment()`에서 RAG를 준비·실행하는 실제 처리는 `execution.py`가 담당하도록 한다.
+`run_experiment()` 내부는 다음 순서다.
 
-## 질문 형식과 로딩
+```text
+load_questions() → load_rag_config() → load_corpus()
+  → inspect_index() → create_experiment() → run_cases()
+  → 실행 상태·성공/실패 수 저장 → 실험 경로 반환
+```
 
-`schemas.py`의 `EvaluationQuestion`은 질문 ID·본문·유형 태그·허용 응답 행동·기대 답변·근거 그룹을 정의한다.
-블록 근거는 문서·블록 ID와 원문 구절, 메타데이터 근거는 문서 ID와 필드명으로 표현한다.
-이미지 근거 형식도 정의하지만 시각적 정답은 원본 이미지 검수가 필요하다.
+DB는 미리 적재되어 있어야 한다. `inspect_index()`는 기존 RAG의 컬렉션 검증을 사용하고 문서 목록·canonical JSON 해시를 비교한다. 예전 규격으로 적재한 DB나 다른 문서가 섞인 DB로 잘못 평가하지 않도록 불일치는 재적재를 안내한다. 준비 단계에서 기존 DB를 변경하지 않는다.
 
-`validate_questions(data)`는 필수 필드·타입·중복 ID·근거 그룹을 검사한다.
-알 수 없는 필드와 자동 형 변환은 허용하지 않는다. `answer`를 허용한 질문은 근거가 필요하다.
-`load_questions()`는 참조된 문서를 기존 `data_pipeline.document_input.load_documents()`로 읽고,
-블록·원문 구절·메타데이터 값의 존재 여부까지 검사한다. 값 0은 유효하며 `null`은 근거로 사용하지 않는다.
-파일·규격·근거 오류는 로그를 남기고 예외로 알린다.
+`run_cases()`는 `open_rag_chain(..., capture=...)`를 한 번 열고 `run_rag()`에 질문 원문만 전달한다. 기대 답변·정답 근거는 생성 모델에 주지 않는다. 질문 사이에 상태·대화 이력을 공유하지 않고 중간값 수집 객체를 매번 비운다. 검색·컨텍스트·답변은 완료한 단계까지만 수집한다.
 
-반환 DataFrame은 질문 한 건이 한 행이다. 컬럼은 `EvaluationQuestion`의 필드와 같고
-`tags`, `expected_behaviors`, `evidence_groups`는 중첩 목록을 유지한다.
-그룹은 모두 필요하고, 그룹 안의 대안은 하나면 된다. 근거 없는 질문의 검색 지표는 0점이 아닌 미적용 대상이다.
-상세 필드와 사례 목록은 `evaluation/DATASET_GUIDE.md`에 정리한다.
+## 주요 입출력 계약
 
-정답 근거의 원본 검증은 DB 적재를 뜻하지 않는다. 실제 실험 전에 RAG의 DB가 평가 대상 문서와
-일치하는지 확인해야 한다. 기대 답변과 정답 근거는 생성 모델에 주지 않고 평가에만 사용한다.
-
-## 후속 모듈
-
-다음 모듈은 담당 단계에서 작성한다. 첫 단계에서는 빈 파일을 미리 만들지 않는다.
-
-| 모듈 | 담당 기능 |
+| 함수 | 반환·부작용 |
 | --- | --- |
-| `execution.py` | 기존 RAG 실행, 검색·컨텍스트·답변·실패 정보 수집 |
-| `results.py` | 실험 생성, 질문별 저장, 실행·평가 결과 조회 |
-| `retrieval.py` | Hit·MRR·필수 근거와 실제 컨텍스트 포함 여부 계산 |
-| `answer.py`, `prompts.py` | 답변 채점과 자동 평가 프롬프트 |
+| `load_questions(path, *, documents_directory)` | 질문 한 건이 한 행인 DataFrame. 참조 문서·블록·원문 구절·메타데이터 값도 검증 |
+| `run_experiment(config, *, progress=None)` | 새 실험 디렉터리 Path. DB를 읽고 질문별 임베딩·생성 API 사용 |
+| `evaluate_experiment(directory, *, ks=None)` | 새 검색 평가 디렉터리 Path. API·DB 재호출 없음 |
+| `create_human_reviews(directory, *, question_ids=None)` | 완료 답변의 질문×5항목 DataFrame. 빈 score·reason은 미검토 |
+| `save_human_reviews(directory, reviews, *, reviewer)` | 검토한 질문을 검증해 새 사람 평가 디렉터리에 저장하고 Path 반환 |
+| `evaluate_answers(directory, *, model=None, question_ids=None, progress=None)` | 명시적 모델 채점 후 새 자동 평가 디렉터리 Path. RAG 재실행 없음 |
+| `load_runs(directory)` | 실패·중단을 포함한 질문별 실행 DataFrame |
+| `inspect_case(directory, question_id)` | question·gold_evidence·run dict. 당시 원본과 실행을 함께 조회 |
+| `load_answer_scores(evaluation_directory)` | 질문×평가 항목의 점수·이유·근거·오류 DataFrame |
+| `list_experiments(output_directory)` / `list_evaluations(directory)` | 기존 결과 목록 DataFrame. 최신 결과를 임의로 선택하지 않음 |
+| `compare_retrieval(evaluation_directories)` | 같은 데이터의 k별 지표 평균·유효 표본·실행 실패 수 |
+| `compare_reviews(human_directory, automatic_directory)` | 같은 실험 답변의 사람·자동 점수 차이·판정 이유·미적용 일치 여부 |
+| `compare_answer_experiments(evaluation_directories)` | 공통으로 채점한 질문의 항목별 평균·표본 수 |
 
-실행·채점 결과 형식은 다음 단계에서 구체화한다. 함수별 입출력과 연결은
-각 단계의 구현에 맞춰 이 가이드에 반영한다.
+선택한 질문 ID가 없으면 오류로 알린다. 사람 평가는 각 질문의 다섯 항목·동일 observed_behavior·이유를 검증한다. 전부 비어 있는 질문은 미검토로 남기며, 일부 항목만 채운 질문은 완료 평가로 저장하지 않는다. null 점수에도 판단 불가 이유가 필요하다.
 
-## 실행 결과
-
-`run_experiment(config)`는 질문 검증과 인덱스 사전 검사를 마친 뒤 고유 디렉터리를 만들고 그 경로를 반환한다. 원본 폴더와 DB가 다르거나 예전 원본의 해시가 남아 있으면 재적재를 안내한다. 실행 중 문서·DB를 변경하지 않는다.
+## 결과 저장과 재현
 
 ```text
 artifacts/evaluation/{실험 ID}/
-  manifest.json       # 실행 조건·프롬프트·데이터 해시·상태
-  questions.json      # 당시 질문·기대 답변·정답 근거
-  documents/          # 당시 파싱 JSON
-  images/             # 존재하는 원본 이미지 사본
-  runs/0001.json      # 질문별 검색·컨텍스트·답변·이벤트·사용량
+  manifest.json                 실행 조건·생성 프롬프트·내용 식별값·상태
+  questions.json                당시 질문·기대 답변·정답 근거
+  documents/{document_id}.json  당시 파싱 JSON
+  images/{document_id}/         존재하는 원본 이미지 사본
+  runs/0001.json                질문별 검색·실제 컨텍스트·답변·이벤트·사용량
+  evaluations/
+    retrieval_{ID}/             manifest.json, cases.json, groups.json
+    human_{ID}/                 manifest.json, cases.json
+    automatic_{ID}/             manifest.json, cases.json
 ```
 
-실험을 반복해도 이전 결과를 덮어쓰지 않는다. 질문별 실패는 error 행으로 저장하고 다음 질문을 처리한다. 중단에는 현재 질문의 부분 결과와 interrupted 상태를 남긴다. 누락 사용량은 0으로 추정하지 않으며 `token_usage_complete`로 구분한다.
+실험·재채점마다 고유 폴더를 만들고 이전 결과를 덮어쓰지 않는다. 질문 ID를 파일명으로 사용하지 않는다. 질문별 결과는 실행 직후 저장한다. 문서·질문·이미지 스냅샷이 바뀌면 재채점을 거부한다.
 
-중간값 수집에는 RAG의 선택적 `capture`를 사용한다. 검색·컨텍스트·생성 구현은 기존 모듈을 사용하며 정답 정보는 RAG 입력에 전달하지 않는다. 공통 `capture_events()`는 기존 로그 파일 핸들러를 유지하고 LCEL 스레드 이벤트를 포함해 수집한다.
+runs의 주요 필드는 question_id·question·run_id·status·elapsed_seconds·input_tokens·output_tokens·total_tokens·token_usage_complete·retrieved_chunks·context·answer·error·events다. 검색 행은 원래 rank·distance·chunk_id·document_id·block_id·content·embedding_text를 유지하며 두 문자열의 글자 수도 저장한다. 원본 검색 단위와 모델 입력 단위를 구분해 볼 수 있다.
 
-질문 세트와 평가 기준은 Git으로 공유하고 생성 결과는 artifacts 아래에 보관한다. 노트북 출력은 결과의 유일한 저장 수단으로 사용하지 않는다.
+context는 실제 RagContext.content와 sources다. 이미지 입력 바이트도 포함해 당시 입력을 보존한다. 노트북에서는 Base64 문자열 대신 이미지를 표시한다. 결과에는 원문과 실제 이미지가 있으므로 비공개 데이터 관리 기준을 따른다.
 
-## 검색 채점
+실험 ID는 여러 질문을 묶는 폴더 식별자이고 run_id는 기존 RAG가 만드는 질문별 8자리 식별자다. 실험 조건에는 당시 설정과 생성 프롬프트를, 자동 채점에는 채점 모델·프롬프트 버전·기준·지시문을 보관한다. API 키·환경변수는 저장하지 않는다.
 
-`evaluate_experiment(directory, ks=None)`는 당시 질문·원본의 내용 식별값을 확인한 뒤 새 `evaluations/retrieval_.../` 디렉터리에 cases.json·groups.json·평가 조건을 저장한다. 재채점은 이전 결과를 덮어쓰지 않는다. 기본 k는 1·3·실제 검색 개수 중 가능한 값이며 실제 top_k를 넘겨 평가하지 않는다.
+## 검색과 답변 평가
 
-메타데이터 문서 확보와 본문 검색 성공, 실제 컨텍스트 포함을 구분한다. 근거 구절의 일부 포함과 필수 근거 전체 확보도 별도 지표다. 실패·미적용은 null로 남긴다. 정의와 진단 방법은 `evaluation/METRICS_GUIDE.md`를 참고한다.
+질문의 evidence_groups는 모두 필요하며 각 alternatives에서는 하나를 온전히 충족하면 된다. 청크 ID를 정답으로 고정하지 않는다. 검색 지표는 Hit@k·MRR@k·필수 근거 커버리지이며 메타데이터 문서 확보와 실제 컨텍스트 전달을 구분한다. 상세 정의는 [METRICS_GUIDE.md](../../evaluation/METRICS_GUIDE.md)를 참고한다.
+
+답변은 accuracy·completeness·faithfulness·citations·behavior를 0·1·2 또는 null로 평가한다. 이유·관련 구절/인용·오류 유형을 남기며 가중 총점을 임의로 만들지 않는다. 정확성·완전성은 정답 원본, 근거 충실성은 실제 컨텍스트가 기준이다. 같은 의미의 재서술은 허용하고 부정 조건·수치·대상 혼동은 검사한다. 기준은 [answer.md](../../evaluation/rubrics/answer.md)다.
+
+자동 평가는 저장된 기대 답변·정답 원본·실제 컨텍스트·답변을 사용한다. 실제 전달 이미지와 정답 이미지는 별도 표기로 모델에 전달하며 생성 캡션을 정답으로 대체하지 않는다. 자동 판정이 객관적 정답이라는 보장은 없으므로 소수 사례의 사람 평가와 먼저 대조한다.
+
+## 실패·미적용·로그
+
+- 질문별 실행·자동 채점 실패는 error와 이유를 저장하고 다음 질문을 처리한다. 초기화 실패는 실험/평가 상태에 기록하고 예외를 전달한다.
+- KeyboardInterrupt는 현재 질문의 부분 결과를 저장한 뒤 클라이언트를 닫고 중단한다.
+- 검색 실행 후 빈 결과는 0점, 검색 실패·미실행·정답 근거 없음은 해당 지표 null이다. 생성 실패여도 앞 단계가 끝났다면 검색은 채점할 수 있다.
+- 채점 모델 오류를 0점으로 만들지 않는다. 답변 없는 질문은 자동 채점을 건너뛴다.
+- 확인된 토큰만 합산한다. 실패·중단으로 확인하지 못한 사용량은 token_usage_complete=false이며 무응답을 사용량 0으로 단정하지 않는다.
+- 기존 로그 파일은 유지한다. 공통 capture_events는 임시 수집 핸들러만 추가·제거하고 LCEL 스레드 이벤트를 포함한다. 노트북 실행 시 evaluation.jsonl·rag.jsonl에 누적한다.
+- retrieval_missing·context_missing·execution_error와 답변의 wrong_fact·missing_condition·unsupported_claim 등으로 사례를 조사한다.
+
+## 비교와 현재 검증 범위
+
+질문·원본 스냅샷이 다른 실험은 같은 성능 기준으로 비교하지 않는다. 답변 평균은 공통으로 채점 완료한 질문만 사용한다. null을 평균에서 제외하고 유효 표본 수를 함께 본다. 일부 사례만 사람 평가했을 때 전체 자동 평가 평균과 그대로 비교하지 않는다.
+
+```bash
+uv run python -m pytest -q
+uv run ruff check src/evaluation notebooks/evaluation.ipynb tests
+```
+
+자동 검증은 가짜 API 응답과 실제 임시 Chroma DB로 수행한다. 실제 모델 답변의 품질 수치는 별도 실험에서 얻는다. 초기 합성 질문 10개는 평가 기능 점검용이며 실제 RFP 전체의 품질을 대표하지 않는다. 원본 이미지가 없는 합성 예시에는 시각 정답 질문을 추가하지 않았으며 이미지 전달·채점 연결은 별도 합성 이미지 테스트로 확인한다.

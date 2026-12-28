@@ -119,7 +119,9 @@ def test_actual_context_is_scored_instead_of_source_reference_only():
         "block_id": "b1",
     }
     context = {
-        "content": [{"type": "text", "text": "[C2] 청크 원문\n내용:\n앞 "}],
+        "content": [
+            {"type": "text", "text": "[C2] 청크 원문\n출처: 보완 후 재시험\n내용:\n앞 "}
+        ],
         "sources": [source],
     }
     cases, _ = score([group(reference())], [chunk("보완 후 재시험")], context)

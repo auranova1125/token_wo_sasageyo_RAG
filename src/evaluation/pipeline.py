@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from src.common.logging_utils import log_run
+from src.common.logging_utils import log_event
 from src.rag.config import load_config as load_rag_config
 
 from .config import EvaluationConfig
@@ -25,9 +25,9 @@ def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
     documents = load_corpus(config.documents_directory)
     index = inspect_index(rag_config, documents)
     directory = create_experiment(config, rag_config, questions, documents, index)
+    log_event(__name__, "evaluation_experiment_started", experiment_id=directory.name)
     try:
-        with log_run(__name__, "evaluation_experiment", experiment_id=directory.name):
-            run_cases(questions, rag_config, directory, progress=progress)
+        run_cases(questions, rag_config, directory, progress=progress)
     except KeyboardInterrupt:
         update_manifest(directory, status="interrupted")
         raise
@@ -43,6 +43,7 @@ def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
         succeeded=int(runs["status"].eq("completed").sum()),
         failed=int(runs["status"].eq("error").sum()),
     )
+    log_event(__name__, "evaluation_experiment_completed", experiment_id=directory.name)
     return directory
 
 

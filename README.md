@@ -149,6 +149,12 @@ nbstripout --status
 - [권영현 협업 일지](https://app.notion.com/p/43813527a9368118aa1bd3717acbc647?source=copy_link)
 - [이채정 협업 일지](https://app.notion.com/p/43739b558df98034aec1ee4a74a832fe)
 
+## RAG 평가
+
+[평가 노트북](notebooks/evaluation.ipynb)에서 질문 검토 → 기존 RAG 실행·기록 → 검색 채점 → 사람·자동 답변 평가 → 실험 비교 순서로 진행한다. 설정은 `configs/evaluation.yaml`이다. 기본 실행은 API·DB를 열지 않으며 인덱스 준비·실험 실행·자동 채점은 해당 플래그를 켠다.
+
+질문·정답 근거와 [채점 기준](evaluation/rubrics/answer.md)은 evaluation 아래에, 실제 결과는 Git에서 제외하는 artifacts/evaluation 아래에 보관한다. 같은 저장 결과를 API 재호출 없이 검색 채점할 수 있다. 자동 답변 채점은 별도 API 요청이다. 함수 연결과 사용법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
+
 ## kordoc 파싱 환경
 
 kordoc으로 파싱하는 환경에서는 uv 의존성 외에 Node.js 20 이상·npm·kordoc CLI가 필요하다. 설치 상태를 확인하고 필요한 경우 엔진을 설치한다.

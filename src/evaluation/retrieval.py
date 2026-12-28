@@ -110,9 +110,7 @@ def _context_contains(
         for text in _matching_texts(context, source)
     ]
     # 구절이 둘 이상의 청크 본문에 걸치면 래퍼를 제거하고 원문 구간으로 합친다.
-    pieces = texts + [
-        text.split("내용:\n", 1)[1] for text in texts if "내용:\n" in text
-    ]
+    pieces = [text.split("내용:\n", 1)[1] for text in texts if "내용:\n" in text]
     return _quote_matches(
         _block_content(documents, reference), pieces, reference["quotes"]
     )[1]

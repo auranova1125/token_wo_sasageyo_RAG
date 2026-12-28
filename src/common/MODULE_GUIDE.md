@@ -86,3 +86,7 @@ print(run.reindex(columns=["event", "stage", "reason", "elapsed_seconds"]))
 `runs`가 비어 있으면 실행 ID 도입 후 기록된 질문이 없는 상태다. 로그 파일이 없거나 해당 ID가 없으면 `read_logs()`는 빈 DataFrame을 반환한다. 조회할 때는 빈 결과를 먼저 확인한다. 실행 ID가 없는 이전 행도 필터 없이 읽을 수 있다. 손상된 JSONL 행은 자동으로 건너뛰지 않고 파싱 예외를 전달한다.
 
 노트북은 실행 전 파일 크기를 저장해 `offset` 이후의 이번 실행 로그를 읽거나, 저장된 ID를 선택한다. `offset`은 문자 수가 아닌 바이트 위치이며 완전한 JSON 행 경계에서 지정한다. 로그 파일은 `artifacts/` 아래에 두고 Git으로 추적하지 않는다.
+
+## 평가 실행에서의 재사용
+
+`capture_events(logger_name="src")`는 with 블록 안의 이벤트 사본 목록을 반환한다. 기존 파일 핸들러를 유지하며 LCEL 스레드 로그도 포함한다. 종료·예외 시 임시 핸들러와 로그 수준을 복원한다. `summarize_token_usage(usages)`는 확인된 API 사용량을 합산하고 누락 여부를 반환한다. 평가 모듈이 질문별 실행·채점 결과를 저장할 때 사용한다.
