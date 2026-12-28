@@ -9,7 +9,7 @@ from parsing import llm_diagrams
 from parsing.diagram_mech import mech_graph, mech_mermaid, mech_ok
 from parsing.extractors.olefile_records import visible_borders
 from parsing.llm_diagrams import apply_diagrams, cells_texts
-from parsing.tables import classify_table
+from parsing.postprocessing.table_processing import classify_table
 
 ALL, NONE = [True] * 4, [False] * 4
 
@@ -131,7 +131,7 @@ def fake_llm(answer):
 def test_apply_diagrams_mech(monkeypatch):
     monkeypatch.setattr(
         llm_diagrams,
-        "call_llm",
+        "request_structured_response",
         fake_llm({"connected": True, "mermaid": "flowchart TD\n  x"}),
     )
     b = apply_diagrams(doc_with(org_chart()))["blocks"][0]
@@ -151,7 +151,7 @@ def test_apply_diagrams_llm(monkeypatch):
     monkeypatch.setattr(llm_diagrams, "cells_texts", lambda c: cells_texts(org_chart()))
     monkeypatch.setattr(
         llm_diagrams,
-        "call_llm",
+        "request_structured_response",
         fake_llm(
             {"connected": True, "mermaid": "```mermaid\nflowchart TD\n  a --> b\n```"}
         ),
@@ -163,7 +163,7 @@ def test_apply_diagrams_llm(monkeypatch):
 
 def test_apply_diagrams_not_connected(monkeypatch):
     monkeypatch.setattr(
-        llm_diagrams, "call_llm", fake_llm({"connected": False, "kind": "서식"})
+        llm_diagrams, "request_structured_response", fake_llm({"connected": False, "kind": "서식"})
     )
     b = apply_diagrams(doc_with(org_chart()))["blocks"][0]
     assert b["type"] == "table" and b["attributes"]["kind"] == "data"

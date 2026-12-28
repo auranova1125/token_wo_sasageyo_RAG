@@ -18,8 +18,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from parsing.rendering import table_markdown
-from parsing.tables import to_grid
+from parsing.block_text_conversion import table_markdown
+from parsing.postprocessing.table_processing import to_grid
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 EXTRACT = BENCH / "extract"

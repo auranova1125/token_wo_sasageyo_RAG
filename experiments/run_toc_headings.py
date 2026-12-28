@@ -33,13 +33,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "experiments"))
 import check_pipeline_spec as cps
 
-from parsing.sections import (
-    add_heading_path,
-    detect_headings,
-    parse_toc,
-    toc_headings,
-    toc_same,
-)
+from parsing.postprocessing.document_structure import assign_section_paths, parse_toc
+from parsing.postprocessing.heading_rules import detect_headings, toc_headings, toc_same
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "toc_headings"
@@ -64,7 +59,7 @@ def apply(blocks, way):
         detect_headings(bl)
     elif way == "toc":
         info = toc_headings(bl, detect_headings)
-    add_heading_path(bl)
+    assign_section_paths(bl)
     return bl, info
 
 

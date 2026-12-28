@@ -1,12 +1,13 @@
-"""LLM으로 절 제목을 정한다 (A안: 목차·별지·번호 규칙 대신 LLM이 제목과 level을 모두 정함)."""
+"""규칙 또는 구조화 모델 응답으로 추출 블록의 제목을 판단한다."""
 
 import re
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from .llm import call_llm
-from .sections import block_text
+from ..block_text_conversion import block_text
+from ..model_requests import request_structured_response
+from .heading_rules import hwp_headings, pdf_headings
 
 TEXT_CHARS = (
     80  # LLM에게 보내는 text 블록은 앞 80자 (제목을 고르는 데는 앞부분이면 충분)
@@ -81,35 +82,23 @@ def bookmarks(path):
         ]
 
 
-def bookmark_text(path):
+def bookmark_text(entries):
     """LLM 입력의 책갈피: '| level | 제목 | 쪽 |' 마크다운 표.
-    입력: path 원본 파일 경로 / 출력: str (책갈피 없으면 빈 문자열)"""
-    bm = bookmarks(path)
+    입력: 책갈피 항목 목록 / 출력: str (책갈피 없으면 빈 문자열)"""
+    bm = entries
     if not bm:
         return ""
     rows = [f"| {lv} | {t.replace('|', '/')} | {p} |" for lv, t, p in bm]
     return "\n".join(["| level | 제목 | 쪽 |", "|---|---|---|"] + rows)
 
 
-def body_ids(blocks, document_id):
-    """본문 블록에 to_spec과 같은 방식으로 block_id를 매긴다 (본문 블록마다 1부터).
-    입력: blocks 블록 list, document_id / 출력: dict {블록 위치(int): "F099-b0001", ...}"""
-    ids, n = {}, 0
-    for i, b in enumerate(blocks):
-        if b.get("part") == "body":
-            n += 1
-            ids[i] = f"{document_id}-b{n:04d}"
-    return ids
-
-
-def blocks_table(blocks, document_id, with_page=False):
+def blocks_table(blocks, with_page=False):
     """LLM 입력의 blocks: 본문 블록을 'block_id | type | (page_start |) content' 마크다운 표로. cover·toc·image는 뺀다.
     입력: blocks 블록 list, document_id, with_page page_start 열을 넣을지(PDF면 True) / 출력: str"""
-    ids = body_ids(blocks, document_id)
     head = ["block_id", "type"] + (["page_start"] if with_page else []) + ["content"]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    for i, b in enumerate(blocks):
-        if i not in ids or b["type"] not in ("text", "table"):
+    for b in blocks:
+        if b.get("part") != "body" or b["type"] not in ("text", "table"):
             continue
         if b["type"] == "text":
             kind, content = "text", one_line(b["text"], TEXT_CHARS)
@@ -124,20 +113,23 @@ def blocks_table(blocks, document_id, with_page=False):
         page = [str(b.get("page") or "")] if with_page else []
         rows.append(
             "| "
-            + " | ".join([ids[i], kind] + page + [content.replace("|", "/")])
+            + " | ".join([b["block_id"], kind] + page + [content.replace("|", "/")])
             + " |"
         )
     return "\n".join(rows)
 
 
-def build_input(blocks, document_id, path):
+def build_input(blocks, path, bookmark_entries=None):
     """LLM에 보낼 입력 전체 = 목차 + 책갈피(PDF, 있을 때만) + blocks 표.
     입력: blocks 블록 list, document_id, path 원본 파일 경로 / 출력: str"""
     is_pdf = Path(path).suffix.lower() == ".pdf"
     parts = [f"## 목차\n{toc_text(blocks) or '(목차 없음)'}"]
-    if bookmark_text(path):
-        parts.append(f"## 책갈피\n{bookmark_text(path)}")
-    parts.append("## blocks\n" + blocks_table(blocks, document_id, with_page=is_pdf))
+    if bookmark_entries is None:
+        bookmark_entries = bookmarks(path)
+    guide = bookmark_text(bookmark_entries)
+    if guide:
+        parts.append(f"## 책갈피\n{guide}")
+    parts.append("## blocks\n" + blocks_table(blocks, with_page=is_pdf))
     return "\n\n".join(parts)
 
 
@@ -155,58 +147,72 @@ def grounded(title, blocks, i, guide):
     return all(w in pool for w in WORD.findall(title))
 
 
-def make_llm_headings(document_id, path, force=False, log=None):
-    """제목 정보를 블록에 붙이는 함수를 반환한다. 캐시 또는 LLM의 검증된 답을 사용한다."""
+def assign_model_headings(blocks, document_id, path, force=False, log=None):
+    """추출 블록에 모델이 판단한 제목을 제자리 부여하고 처리 요약을 반환한다."""
+    bookmark_entries = bookmarks(path)
+    # 1. 남아 있던 제목 정보 지우기
+    for b in blocks:
+        for k in ("heading_level", "heading_text", "heading_from"):
+            b.pop(k, None)
+    # 2. LLM에 묻기 (저장한 답이 있으면 그것)
+    saved = request_structured_response(
+        "sections",
+        document_id,
+        INSTRUCTIONS,
+        build_input(blocks, path, bookmark_entries),
+        Headings,
+        force,
+    )
+    heads = saved["answer"]["headings"]
+    guide = toc_text(blocks) + "\n" + bookmark_text(bookmark_entries)
+    where = {
+        b["block_id"]: i for i, b in enumerate(blocks) if b.get("part") == "body"
+    }  # block_id → 블록 위치
+    kept, dropped = 0, []
+    # 3. 답 검사: 있는 text 블록인가, level ≥ 1인가, 지어내지 않았나 → 통과한 것만 붙인다
+    for h in heads:
+        i, ok = where.get(h["block_id"], -1), False
+        if i >= 0 and blocks[i]["type"] == "text" and h["level"] >= 1:
+            ok = grounded(h["title"], blocks, i, guide)
+        if ok:
+            blocks[i].update(
+                heading_level=h["level"],
+                heading_text=h["title"].strip(),
+                heading_from="llm",
+            )
+            kept += 1
+        else:
+            dropped.append(
+                {
+                    **h,
+                    "블록 글": one_line(blocks[i]["text"], 60)
+                    if i >= 0 and blocks[i]["type"] == "text"
+                    else None,
+                }
+            )
+    # 4. 토큰 수·버린 답 기록
+    if log is not None:
+        log[document_id] = {
+            **saved["usage"],
+            "답": len(heads),
+            "쓴 답": kept,
+            "버린 답": dropped,
+        }
+    return {"llm_headings": kept}
 
-    def llm_headings(blocks):
-        # 1. 남아 있던 제목 정보 지우기
-        for b in blocks:
-            for k in ("heading_level", "heading_text", "heading_from"):
-                b.pop(k, None)
-        # 2. LLM에 묻기 (저장한 답이 있으면 그것)
-        saved = call_llm(
-            "sections",
-            document_id,
-            INSTRUCTIONS,
-            build_input(blocks, document_id, path),
-            Headings,
-            force,
-        )
-        heads = saved["answer"]["headings"]
-        guide = toc_text(blocks) + "\n" + bookmark_text(path)
-        where = {
-            bid: i for i, bid in body_ids(blocks, document_id).items()
-        }  # block_id → 블록 위치
-        kept, dropped = 0, []
-        # 3. 답 검사: 있는 text 블록인가, level ≥ 1인가, 지어내지 않았나 → 통과한 것만 붙인다
-        for h in heads:
-            i, ok = where.get(h["block_id"], -1), False
-            if i >= 0 and blocks[i]["type"] == "text" and h["level"] >= 1:
-                ok = grounded(h["title"], blocks, i, guide)
-            if ok:
-                blocks[i].update(
-                    heading_level=h["level"],
-                    heading_text=h["title"].strip(),
-                    heading_from="llm",
-                )
-                kept += 1
-            else:
-                dropped.append(
-                    {
-                        **h,
-                        "블록 글": one_line(blocks[i]["text"], 60)
-                        if i >= 0 and blocks[i]["type"] == "text"
-                        else None,
-                    }
-                )
-        # 4. 토큰 수·버린 답 기록
-        if log is not None:
-            log[document_id] = {
-                **saved["usage"],
-                "답": len(heads),
-                "쓴 답": kept,
-                "버린 답": dropped,
-            }
-        return {"llm_headings": kept}
 
-    return llm_headings
+def assign_headings(
+    blocks, document_id, path, *, method="llm", log=None, heading_fn=None
+):
+    """선택한 규칙 또는 모델로 제목을 부여하고 처리 요약을 반환한다."""
+    if heading_fn is not None:
+        return heading_fn(blocks) or {}
+    if method == "llm":
+        if path is None:
+            raise ValueError("모델 제목 판단에는 원본 문서 경로가 필요합니다.")
+        return assign_model_headings(blocks, document_id, path, log=log)
+    if method == "rule":
+        if path is not None and Path(path).suffix.lower() == ".pdf":
+            return pdf_headings(blocks)
+        return hwp_headings(blocks)
+    raise ValueError(f"headings는 'rule' 또는 'llm': {method}")

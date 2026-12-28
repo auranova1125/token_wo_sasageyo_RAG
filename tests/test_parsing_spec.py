@@ -8,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from parsing.document_format import build_document, collect_document_errors
 from parsing.document_input import METADATA_FIELDS, convert_value, load_metadata
+from parsing.postprocessing.block_processing import assign_block_ids
 
 META = {name: None for name, _ in METADATA_FIELDS.values()}
 
@@ -43,23 +44,25 @@ def sample():
         **table("2", None, "body", "schedule"),
         "bars": {"summary": ["분석: M+1 ~ M+2"]},
     }
+    blocks = [
+        {"type": "text", "text": "사업명", "part": "cover"},
+        table("1", None, "cover"),
+        {"type": "text", "text": "1. 개요\t1", "part": "toc"},
+        {
+            "type": "text",
+            "text": "1. 개요",
+            "part": "body",
+            "heading_path": ["1. 개요"],
+            "page": 3,
+            "page_end": 4,
+        },
+        table("1-1", "1", "body"),
+        {"type": "image", "name": "a.png", "file": "a.png", "part": "body"},
+        schedule,
+    ]
+    assign_block_ids(blocks, "F000")
     return build_document(
-        [
-            {"type": "text", "text": "사업명", "part": "cover"},
-            table("1", None, "cover"),
-            {"type": "text", "text": "1. 개요\t1", "part": "toc"},
-            {
-                "type": "text",
-                "text": "1. 개요",
-                "part": "body",
-                "heading_path": ["1. 개요"],
-                "page": 3,
-                "page_end": 4,
-            },
-            table("1-1", "1", "body"),
-            {"type": "image", "name": "a.png", "file": "a.png", "part": "body"},
-            schedule,
-        ],
+        blocks,
         "F000",
         "data/raw/documents/x.hwp",
         META,

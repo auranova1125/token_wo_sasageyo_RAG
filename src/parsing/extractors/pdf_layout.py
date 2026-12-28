@@ -5,7 +5,7 @@ from collections import Counter
 
 import pymupdf
 
-from ..sections import attachment_match
+from ..postprocessing.heading_rules import attachment_match
 
 
 def pdf_lines(page):

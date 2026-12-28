@@ -1,6 +1,6 @@
 """olefile 표의 중첩 구조와 꾸미기용 표를 읽기 순서의 블록으로 바꾼다."""
 
-from ..tables import is_layout
+from ..postprocessing.table_processing import is_layout
 
 
 class RichTable:

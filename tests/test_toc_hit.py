@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.sections import drop_note, toc_headings, toc_hit
+from parsing.postprocessing.heading_rules import drop_note, toc_headings, toc_hit
 
 
 def toc(*lines):

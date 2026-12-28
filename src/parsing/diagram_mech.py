@@ -3,7 +3,7 @@
 import re
 from collections import defaultdict
 
-from .tables import ARROWS
+from .postprocessing.table_processing import ARROWS
 
 ARROW_CELL = re.compile(rf"(?:{ARROWS.pattern}|\s)+")  # 화살표 글자만 든 칸 (예: "→ ←")
 RIGHT, LEFT, UP, DOWN, BOTH = (

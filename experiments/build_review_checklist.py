@@ -28,9 +28,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from parsing.images import IMG_MARK
-from parsing.sections import block_text
-from parsing.tables import cell_text
+from parsing.block_text_conversion import IMG_MARK, block_text
+from parsing.postprocessing.table_processing import cell_text
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 EXTRACT = BENCH / "extract"

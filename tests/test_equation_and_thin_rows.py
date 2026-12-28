@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from parsing.equation import equation_text
 from parsing.extractors.olefile_extractor import fill_equations
 from parsing.extractors.olefile_records import decode_text, equation_script
-from parsing.tables import merge_thin_rows, to_grid
+from parsing.postprocessing.table_processing import merge_thin_rows, to_grid
 
 
 @pytest.mark.parametrize(

@@ -7,11 +7,10 @@ from typing import Any, get_args
 
 from src.common.schemas import BlockType, DocumentMetadata, ParsedDocument, PositionInfo
 
+from .block_text_conversion import convert_block_text
 from .document_input import METADATA_FIELDS
-from .rendering import table_markdown
+from .postprocessing.document_structure import parse_toc
 from .schemas import ExtractedBlock
-from .sections import parse_toc
-from .tables import to_grid
 
 BLOCK_TYPES = set(get_args(BlockType))
 
@@ -31,27 +30,6 @@ def page_range(blocks):
         "page_start": min(pages) if pages else None,
         "page_end": max(pages) if pages else None,
     }
-
-
-def block_content(b):
-    """블록의 content. 표는 마크다운, 도식은 줄마다 글자, 그림은 빈 문자열."""
-    if b["type"] == "text":
-        return b["text"]
-    if b["type"] == "image":
-        return ""
-    if b["kind"] == "diagram":
-        rows = [
-            " | ".join(dict.fromkeys(t for t in row if t))
-            for row in to_grid(b, repeat=False)
-        ]
-        body = "\n".join(r for r in rows if r)
-    else:
-        body = table_markdown(b)
-        if b["kind"] == "schedule":
-            body += "\n\n일정 막대 요약:\n" + "\n".join(
-                "- " + s for s in b["bars"]["summary"]
-            )
-    return ((b.get("caption") or "") + "\n" + body).strip()
 
 
 def block_attributes(b, table_block):
@@ -84,7 +62,7 @@ def merged_block(block_id, kind, group, attributes):
     text = "\n".join(
         f"[그림: {b.get('file') or b.get('name')}]"
         if b["type"] == "image"
-        else block_content(b)
+        else convert_block_text(b)
         for b in group
     )
     return {
@@ -103,13 +81,13 @@ def build_document(
     metadata: DocumentMetadata,
     image_dir: str | None = None,
 ) -> ParsedDocument:
-    """공통 정리(common_rules.finalize)를 마친 블록 목록을 규격 문서로 바꾼다.
+    """후처리로 part·block_id를 부여한 블록 목록을 공통 문서 규격으로 바꾼다.
     image_dir: 그림 폴더의 프로젝트 기준 상대 경로 (예: data/images/F034). 그림 블록의 content에는 파일명만,
                position.image_path에는 "{image_dir}/{파일명}"을 쓴다."""
     parts = {p: [b for b in blocks if b["part"] == p] for p in ("cover", "toc", "body")}
     # 원본 표 번호 → 그 표가 들어간 block_id (표 안의 표가 부모를 가리키는 데 쓴다)
     table_block = {}
-    ids = [f"{document_id}-b{i:04d}" for i in range(1, len(parts["body"]) + 1)]
+    ids = [b["block_id"] for b in parts["body"]]
     for bid, group in [
         (f"{document_id}-cover", parts["cover"]),
         (f"{document_id}-toc", parts["toc"]),
@@ -140,7 +118,7 @@ def build_document(
             "section": " > ".join(b.get("heading_path") or []) or None,
             **page_range([b]),
         }
-        content = block_content(b)
+        content = convert_block_text(b)
         if kind == "image":
             position["image_path"] = (
                 f"{image_dir}/{b['file']}" if image_dir and b.get("file") else None

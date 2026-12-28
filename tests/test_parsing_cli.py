@@ -20,7 +20,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     cli = importlib.import_module("src.parsing.__main__")
     parser = importlib.import_module("src.parsing.document_parser")
     pipeline = importlib.import_module("src.parsing.pipeline")
-    headings = importlib.import_module("src.parsing.llm_headings")
+    headings = importlib.import_module("src.parsing.postprocessing.heading_detection")
     diagrams = importlib.import_module("src.parsing.llm_diagrams")
     document_input = importlib.import_module("src.parsing.document_input")
 
@@ -81,7 +81,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
             "usage": {"input": 10, "output": 5, "reasoning": 0},
         }
     )
-    monkeypatch.setattr(headings, "call_llm", heading_call)
+    monkeypatch.setattr(headings, "request_structured_response", heading_call)
     mermaid = 'flowchart TD\n A["접수"] --> B["검토"] --> C["승인"]'
     diagram_answer = Mock(
         return_value={

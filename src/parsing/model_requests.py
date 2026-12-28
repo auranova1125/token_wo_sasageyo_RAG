@@ -1,4 +1,4 @@
-"""LLM 공통 호출. 절 제목(llm_headings)과 도식(llm_diagrams)이 함께 쓴다."""
+"""제목 판단과 도식 변환에서 사용하는 구조화 모델 요청·캐시·사용량 기록."""
 
 import base64
 import hashlib
@@ -14,7 +14,7 @@ CACHE = PROJECT_ROOT / "data" / "processed" / "llm_sections"
 _client = None
 
 
-def client():
+def get_client():
     """OpenAI 클라이언트를 처음 부를 때 만든다 (키가 없어도 이 모듈은 import된다).
     출력: openai.OpenAI"""
     global _client
@@ -27,7 +27,7 @@ def client():
     return _client
 
 
-def call_llm(
+def request_structured_response(
     task,
     document_id,
     instructions,
@@ -78,7 +78,7 @@ def call_llm(
         model=model,
         cache_entry=document_id,
     )
-    r = client().responses.parse(
+    r = get_client().responses.parse(
         model=model,
         store=False,
         instructions=instructions,

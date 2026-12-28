@@ -5,9 +5,9 @@ import json
 
 from pydantic import BaseModel
 
+from .block_text_conversion import table_markdown
 from .diagram_mech import mech_graph, mech_mermaid, mech_ok
-from .llm import MODEL, call_llm
-from .rendering import table_markdown
+from .model_requests import MODEL, request_structured_response
 
 TASK = "diagrams_image_box2"  # 저장 폴더 이름. 바꾸면 이미 받은 답을 못 찾아 도식 전체를 다시 부른다.
 
@@ -181,9 +181,9 @@ def cells_png(cells, fs=8, pad=0.2, maxw=1.8, least=0.3):
 # ─── 섞기 (mix) ──────────────────────────────────────────────────────────
 def ask_llm(block_id, cells, force=False, model=MODEL):
     """칸 그림 + 칸 글자 목록을 LLM에 묻는다 (저장한 답이 있으면 그것, 그림도 그리지 않는다).
-    그림 바이트는 글꼴·환경마다 달라 열쇠에 쓰지 않고, 그림의 바탕인 cells 원본 글을 쓴다. 출력: dict (call_llm 출력)"""
+    그림 바이트는 글꼴·환경마다 달라 열쇠에 쓰지 않고, 그림의 바탕인 cells 원본 글을 쓴다. 출력: dict (request_structured_response 출력)"""
     texts = cells_texts(cells)
-    return call_llm(
+    return request_structured_response(
         TASK,
         block_id,
         INSTRUCTIONS,

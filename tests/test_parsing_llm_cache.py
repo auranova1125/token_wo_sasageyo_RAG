@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from src.parsing import llm
+from src.parsing import model_requests
 
 
 def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
@@ -20,10 +20,12 @@ def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
     )
     parse = Mock(return_value=response)
     monkeypatch.setattr(
-        llm, "client", lambda: SimpleNamespace(responses=SimpleNamespace(parse=parse))
+        model_requests,
+        "get_client",
+        lambda: SimpleNamespace(responses=SimpleNamespace(parse=parse)),
     )
     caplog.set_level("INFO", logger="src.parsing")
-    first = llm.call_llm(
+    first = model_requests.request_structured_response(
         "sections",
         "F000",
         "prompt",
@@ -34,7 +36,7 @@ def test_cache_reuse_preserves_response_and_counts_only_new_api_usage(
     )
     cache_file = tmp_path / "sections/F000.json"
     original = cache_file.read_bytes()
-    second = llm.call_llm(
+    second = model_requests.request_structured_response(
         "sections",
         "F000",
         "prompt",

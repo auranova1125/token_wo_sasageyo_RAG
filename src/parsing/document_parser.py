@@ -5,21 +5,13 @@ from typing import Any
 
 from src.common.schemas import DocumentMetadata, ParsedDocument
 
-from .common_rules import finalize
 from .document_format import build_document
 from .extractors.olefile_extractor import extract_with_olefile
 from .extractors.pdf_extractor import extract_pdf
 from .llm_diagrams import apply_diagrams
-from .llm_headings import make_llm_headings
-from .schemas import ExtractedBlock
-from .sections import detect_headings, pdf_headings, toc_headings
+from .postprocessing.pipeline import process_blocks
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-
-
-def hwp_headings(blocks: list[ExtractedBlock]) -> dict[str, Any]:
-    """목차와 번호 규칙으로 HWP 제목 계층을 붙인다."""
-    return toc_headings(blocks, detect_headings)
 
 
 def parse_document(
@@ -48,17 +40,18 @@ def parse_document(
     reference_dir = Path(reference_root).resolve() / document_id
     if path.suffix.lower() == ".hwp":
         blocks = extract_with_olefile(path, image_dir, document_id)
-        heading_fn = hwp_headings
     elif path.suffix.lower() == ".pdf":
         blocks = extract_pdf(path, image_dir, document_id)
-        heading_fn = pdf_headings
     else:
         raise ValueError(f"지원하지 않는 형식: {path.suffix}")
-    if headings == "llm":
-        heading_fn = make_llm_headings(document_id, path, log=llm_log)
-    elif headings != "rule":
-        raise ValueError(f"headings는 'rule' 또는 'llm': {headings}")
-    finalize(blocks, document_id, heading_fn=heading_fn, image_dir=image_dir)
+    blocks = process_blocks(
+        blocks,
+        document_id,
+        path,
+        headings=headings,
+        image_dir=image_dir,
+        heading_log=llm_log,
+    )
     document = build_document(
         blocks,
         document_id,

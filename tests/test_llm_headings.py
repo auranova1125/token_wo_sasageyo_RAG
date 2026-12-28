@@ -5,12 +5,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from parsing import llm_headings
-from parsing.llm_headings import blocks_table, body_ids, build_input, make_llm_headings
+from parsing.postprocessing import heading_detection
+from parsing.postprocessing.block_processing import assign_block_ids
+from parsing.postprocessing.heading_detection import (
+    assign_model_headings,
+    blocks_table,
+    build_input,
+)
 
 
 def sample_blocks():
-    return [
+    blocks = [
         {"type": "text", "text": "표지 글", "part": "cover"},
         {"type": "text", "text": "Ⅰ. 사업 개요 …… 3", "part": "toc"},
         {"type": "text", "text": "Ⅰ. 사업 개요", "part": "body"},
@@ -30,11 +35,15 @@ def sample_blocks():
         {"type": "text", "text": "1. 추진 배경", "part": "body"},
         {"type": "text", "text": "본 사업은 노후 시스템을 고도화한다.", "part": "body"},
     ]
+    assign_block_ids(blocks, "F000")
+    return blocks
 
 
 def test_body_ids_match_spec_numbering():
     # to_spec처럼 본문 블록(그림 포함)마다 1부터 번호를 매긴다
-    assert body_ids(sample_blocks(), "F000") == {
+    assert {
+        i: b["block_id"] for i, b in enumerate(sample_blocks()) if b["part"] == "body"
+    } == {
         2: "F000-b0001",
         3: "F000-b0002",
         4: "F000-b0003",
@@ -44,7 +53,7 @@ def test_body_ids_match_spec_numbering():
 
 
 def test_blocks_table_uses_team_terms():
-    lines = blocks_table(sample_blocks(), "F000").split("\n")
+    lines = blocks_table(sample_blocks()).split("\n")
     assert lines[0] == "| block_id | type | content |"
     assert lines[2] == "| F000-b0001 | text | Ⅰ. 사업 개요 |"
     assert lines[3].startswith("| F000-b0002 | table | ")
@@ -52,7 +61,7 @@ def test_blocks_table_uses_team_terms():
         "현황/비교" in lines[3] and lines[3].count("|") == 4
     )  # content 안의 | 는 / 로 바꿔 표가 깨지지 않게
     assert all("image" not in line for line in lines)  # 그림 블록은 보내지 않는다
-    text = build_input(sample_blocks(), "F000", "x.hwp")
+    text = build_input(sample_blocks(), "x.hwp")
     assert (
         text.startswith("## 목차\nⅠ. 사업 개요")
         and "## 책갈피" not in text
@@ -78,9 +87,11 @@ def test_make_llm_headings_keeps_checked_answers(monkeypatch):
         "usage": {"input": 0, "output": 0, "reasoning": 0},
         "answer": {"headings": answers},
     }
-    monkeypatch.setattr(llm_headings, "call_llm", lambda *a, **k: fake)
+    monkeypatch.setattr(
+        heading_detection, "request_structured_response", lambda *a, **k: fake
+    )
     blocks, log = sample_blocks(), {}
-    result = make_llm_headings("F000", "x.hwp", log=log)(blocks)
+    result = assign_model_headings(blocks, "F000", "x.hwp", log=log)
     assert result == {"llm_headings": 2}
     assert (blocks[2]["heading_level"], blocks[2]["heading_text"]) == (
         1,

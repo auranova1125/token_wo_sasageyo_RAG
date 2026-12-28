@@ -13,7 +13,7 @@ from parsing.extractors.pdf_tables import (
     fit_columns,
     same_table,
 )
-from parsing.tables import to_grid
+from parsing.postprocessing.table_processing import to_grid
 
 
 def draw_table(page, top, rows):

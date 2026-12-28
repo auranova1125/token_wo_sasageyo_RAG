@@ -1,41 +1,10 @@
-"""추출 블록을 마크다운 또는 검수용 도식 파일로 표현한다."""
+"""실험·노트북에서 사용할 마크다운과 처리 통계를 생성·저장한다."""
 
 import json
 from pathlib import Path
 
-from .sections import block_text
-from .tables import is_layout, to_grid
-
-
-def blocks_to_text(blocks, table_as="markdown"):
-    """추출 블록을 일반 텍스트 또는 마크다운 표를 포함한 문자열로 반환한다."""
-    parts = []
-    for block in blocks:
-        if block["type"] == "table" and table_as == "markdown":
-            texts = [cell.get("text", "") for cell in block["cells"]]
-            if not is_layout(block["rows"], block["cols"], texts):
-                parts.append(table_markdown(block))
-                continue
-        parts.append(block_text(block))
-    return "\n\n".join(part for part in parts if part.strip())
-
-
-def esc(s):
-    return s.replace("|", "\\|").replace("\n", " ")
-
-
-def table_markdown(table):
-    grid = to_grid(table)
-    for r, k in (table.get("bars") or {}).get("cells", []):
-        grid[r][k] = "■"
-    if not grid or not grid[0]:
-        return ""
-    lines = [
-        "| " + " | ".join(esc(v) for v in grid[0]) + " |",
-        "|" + "---|" * len(grid[0]),
-    ]
-    lines += ["| " + " | ".join(esc(v) for v in row) + " |" for row in grid[1:]]
-    return "\n".join(lines)
+from .block_text_conversion import block_text, table_body_text
+from .postprocessing.pipeline import process_blocks
 
 
 def save_diagram(table, path):
@@ -83,21 +52,56 @@ def render_markdown(blocks, diagram_dir=None, doc_id=""):
                     p = Path(diagram_dir) / f"{doc_id}_표{b['id']}.json"
                     save_diagram(b, p)
                     rel = p.name
-                rows = [
-                    " | ".join(dict.fromkeys(t for t in row if t))
-                    for row in to_grid(b, repeat=False)
-                ]
                 body = (
                     f"[도식 {b['id']}]"
                     + (f" (구조 파일: {rel})" if rel else "")
                     + "\n"
-                    + "\n".join(r for r in rows if r)
+                    + table_body_text(b)
                 )
             else:
-                body = table_markdown(b)
-                if kind == "schedule":
-                    body += "\n\n일정 막대 요약:\n" + "\n".join(
-                        "- " + s for s in b["bars"]["summary"]
-                    )
+                body = table_body_text(b)
             parts.append("\n".join(head + [body]))
     return "\n\n".join(p for p in parts if p and p.strip())
+
+
+def inspect_blocks(
+    blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=None
+):
+    """추출 블록을 후처리하고 검수용 (마크다운, 요약)을 반환한다.
+
+    out_dir가 있으면 검수 파일도 저장한다. 운영 파싱은 process_blocks를 직접 사용한다.
+    """
+    summary = {}
+    process_blocks(
+        blocks,
+        doc_id,
+        headings="rule",
+        heading_fn=heading_fn or (lambda _: {}),
+        image_dir=image_dir,
+        summary=summary,
+    )
+    diagram_dir = Path(out_dir) / "diagrams" if out_dir else None
+    markdown = render_markdown(blocks, diagram_dir, doc_id)
+    summary.update(
+        headings=sum(
+            1
+            for b in blocks
+            if b["type"] == "text" and b.get("heading_level") and b["part"] == "body"
+        ),
+        images=markdown.count("[그림:"),
+        nested_tables=sum(
+            1 for b in blocks if b["type"] == "table" and b.get("parent")
+        ),
+    )
+    if out_dir:
+        out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{doc_id}.md").write_text(markdown, encoding="utf-8")
+        (out / f"{doc_id}.json").write_text(
+            json.dumps(
+                {"tool": tool, "doc_id": doc_id, "summary": summary, "blocks": blocks},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    return markdown, summary

@@ -1,12 +1,11 @@
 """중복 이미지 파일을 정리하고 블록의 이미지 참조를 갱신한다."""
 
-import re
 from pathlib import Path
 
-IMG_MARK = re.compile(r"\[그림:[^\]]*\]")
+from ..block_text_conversion import IMG_MARK
 
 
-def dedup_images(blocks, image_dir):
+def deduplicate_images(blocks, image_dir):
     """중복 이미지 파일을 삭제하고 블록의 참조를 제자리에서 갱신한다.
 
     읽기 순서의 첫 파일을 남기며 처리 건수와 파일명 대응을 반환한다."""

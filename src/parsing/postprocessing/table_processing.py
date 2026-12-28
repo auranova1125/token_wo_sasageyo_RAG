@@ -225,3 +225,33 @@ def classify_table(table):
     ):
         return "diagram", info
     return "data", info
+
+
+def normalize_tables(blocks):
+    """표의 얇은 행·빈 격자를 정리하고 분류한다. 꾸미기용 표는 글로 바꾼다.
+
+    블록 목록을 제자리 변경하고 검수에 사용할 표 처리 건수를 반환한다.
+    """
+    from ..block_text_conversion import block_text
+
+    kinds, dropped, thin = {}, 0, 0
+    for i, block in enumerate(blocks):
+        if block["type"] != "table":
+            continue
+        if block["cells"]:
+            thin += merge_thin_rows(block)
+            dropped += drop_empty_grid_lines(block)
+        block["kind"], block["kind_info"] = classify_table(block)
+        kinds[block["kind"]] = kinds.get(block["kind"], 0) + 1
+        if block["kind"] == "layout":
+            blocks[i] = {
+                "type": "text",
+                "text": block_text(block).strip(),
+                "from_table": block["id"],
+                **{k: block[k] for k in ("page", "page_end") if k in block},
+            }
+    return {
+        "table_kinds": kinds,
+        "dropped_grid_lines": dropped,
+        "merged_thin_rows": thin,
+    }
