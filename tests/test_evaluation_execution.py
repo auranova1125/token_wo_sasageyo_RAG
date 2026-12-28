@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def config(tmp_path):
     for relative in (
-        "configs/rag.yaml",
+        "configs/evaluation_rag.yaml",
         "evaluation/datasets/synthetic_questions.json",
         "data/synthetic_examples/parsed/F000.json",
         "data/synthetic_examples/parsed/F001.json",
@@ -33,7 +33,7 @@ def config(tmp_path):
         tmp_path,
         tmp_path / "evaluation/datasets/synthetic_questions.json",
         tmp_path / "data/synthetic_examples/parsed",
-        tmp_path / "configs/rag.yaml",
+        tmp_path / "configs/evaluation_rag.yaml",
         tmp_path / "artifacts/evaluation",
     )
 

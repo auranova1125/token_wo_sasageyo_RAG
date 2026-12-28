@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeypatch):
     for relative in (
-        "configs/rag.yaml",
+        "configs/evaluation_rag.yaml",
         "evaluation/datasets/synthetic_questions.json",
         "data/synthetic_examples/parsed/F000.json",
         "data/synthetic_examples/parsed/F001.json",
@@ -62,7 +62,7 @@ def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeyp
         tmp_path,
         tmp_path / "evaluation/datasets/synthetic_questions.json",
         tmp_path / "data/synthetic_examples/parsed",
-        tmp_path / "configs/rag.yaml",
+        tmp_path / "configs/evaluation_rag.yaml",
         tmp_path / "artifacts/evaluation",
     )
     directory = pipeline.run_experiment(evaluation)

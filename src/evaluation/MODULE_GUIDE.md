@@ -36,6 +36,8 @@
 | output_directory | 실험별 결과 상위 폴더 |
 | judge_model | 자동 채점 모델. 기본 gpt-6-luna |
 
+합성 질문의 인덱스는 `configs/evaluation_data_pipeline.yaml`로 준비하고 `configs/evaluation_rag.yaml`로 검색한다. 두 설정은 `data/synthetic_examples/vector_store/`를 함께 사용한다.
+
 경로는 프로젝트 기준 상대 경로다. 설정 로더는 DB·API를 열지 않는다. 초기 데이터는 F000·F001 합성 문서와 S001~S010 질문이며 기존 질답 예시 문자열 목록과 혼용하지 않는다.
 
 ## 실행과 함수 연결

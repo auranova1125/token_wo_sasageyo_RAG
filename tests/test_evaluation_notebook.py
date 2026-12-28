@@ -5,8 +5,10 @@ from unittest.mock import Mock
 
 import pytest
 
+from src.data_pipeline.config import load_config as load_data_config
 from src.evaluation.config import load_config
 from src.evaluation.pipeline import run_experiment
+from src.rag.config import load_config as load_rag_config
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,6 +38,21 @@ def test_notebook_inspects_question_set_without_api_or_database(
     assert len(namespace["questions"]) == 10
     assert namespace["selected"].iloc[0]["question_id"] == "S001"
     assert namespace["experiment_directory"] is None
+    config = namespace["config"]
+    data = load_data_config(
+        PROJECT_ROOT / "configs/evaluation_data_pipeline.yaml",
+        project_root=PROJECT_ROOT,
+    )
+    rag = load_rag_config(config.rag_config_path, project_root=PROJECT_ROOT)
+    assert data.input_path == config.documents_directory
+    assert data.storage.persist_directory == rag.retrieval.persist_directory
+    assert (
+        data.storage.persist_directory
+        == config.documents_directory.parent / "vector_store"
+    )
+    assert data.storage.collection_name == rag.retrieval.collection_name
+    assert data.storage.distance_metric == rag.retrieval.distance_metric
+    assert data.embedding.model == rag.retrieval.embedding_model
     api.assert_not_called()
     database.assert_not_called()
 

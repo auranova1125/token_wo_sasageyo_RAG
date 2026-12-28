@@ -8,7 +8,6 @@ from pydantic import TypeAdapter
 
 from src.common.logging_utils import log_event
 from src.data_pipeline.document_input import load_documents
-from src.data_pipeline.schemas import ParsedDocument
 
 from .schemas import EvaluationQuestion, EvidenceReference
 
@@ -136,19 +135,21 @@ def load_questions(
     try:
         with path.open(encoding="utf-8-sig") as file:
             questions = validate_questions(json.load(file))
-        document_ids = {
-            reference["document_id"]
-            for question in questions
-            for group in question["evidence_groups"]
-            for reference in group["alternatives"]
-        }
+        document_ids = sorted(
+            {
+                reference["document_id"]
+                for question in questions
+                for group in question["evidence_groups"]
+                for reference in group["alternatives"]
+            }
+        )
         documents = pd.DataFrame(
             [
                 load_documents(documents_directory / f"{document_id}.json")[0]
-                for document_id in sorted(document_ids)
+                for document_id in document_ids
             ],
-            columns=list(ParsedDocument.__annotations__),
-        ).set_index("document_id")
+            index=document_ids,
+        )
         for question in questions:
             for group in question["evidence_groups"]:
                 for reference in group["alternatives"]:
