@@ -25,6 +25,7 @@
 
 파싱을 다시 하면 WMF·BMP가 다시 저장되므로 이 명령도 다시 실행한다. 바꿀 그림이 없으면 아무 일도 하지 않는다.
 """
+
 import os
 import subprocess
 from pathlib import Path
@@ -33,7 +34,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 SUFFIXES = {".wmf", ".bmp"}
-LONG_SIDE = 2000        # WMF를 그릴 PNG의 긴 변 (픽셀). 작은 글자까지 또렷하게 보이는 크기
+LONG_SIDE = 2000  # WMF를 그릴 PNG의 긴 변 (픽셀). 작은 글자까지 또렷하게 보이는 크기
 
 # 경로에 한글·공백·따옴표가 있어도 되도록 환경 변수로 넘긴다
 DRAW = """
@@ -55,11 +56,21 @@ def draw_wmf(wmf, png):
     """WMF 파일 하나를 PNG 파일로 그린다. 그리지 못했거나 한 가지 색뿐이면 예외를 올린다."""
     if os.name != "nt":
         raise RuntimeError("WMF 변환은 Windows에서만 할 수 있습니다")
-    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", DRAW],
-                       check=False, capture_output=True,
-                       env={**os.environ, "WMF_PATH": str(wmf), "PNG_PATH": str(png), "LONG_SIDE": str(LONG_SIDE)})
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", DRAW],
+        check=False,
+        capture_output=True,
+        env={
+            **os.environ,
+            "WMF_PATH": str(wmf),
+            "PNG_PATH": str(png),
+            "LONG_SIDE": str(LONG_SIDE),
+        },
+    )
     if r.returncode or not Path(png).is_file():
-        raise RuntimeError(f"{wmf} 변환 실패: {r.stderr.decode(errors='replace').strip()}")
+        raise RuntimeError(
+            f"{wmf} 변환 실패: {r.stderr.decode(errors='replace').strip()}"
+        )
     with Image.open(png) as im:
         if im.getcolors(1):
             raise RuntimeError(f"{wmf} 변환 결과가 한 가지 색뿐입니다")
@@ -77,7 +88,9 @@ def make_png(source, png):
 def targets(document_id, root=ROOT):
     """문서의 그림 폴더에서 바꿀 파일 (0바이트 파일은 뺀다). 출력: list[Path]"""
     folder = Path(root) / "data" / "images" / document_id
-    return sorted(p for p in folder.glob("*") if p.suffix.lower() in SUFFIXES and p.stat().st_size)
+    return sorted(
+        p for p in folder.glob("*") if p.suffix.lower() in SUFFIXES and p.stat().st_size
+    )
 
 
 def convert_document(document_id, root=ROOT):
@@ -99,12 +112,12 @@ def convert_document(document_id, root=ROOT):
             drawn.append(png)
             make_png(source, png)
         path = root / "data" / "parsed" / f"{document_id}.json"
-        data = path.read_bytes()                # 바이트로 고쳐 다른 글자와 줄바꿈은 그대로 둔다
+        data = path.read_bytes()  # 바이트로 고쳐 다른 글자와 줄바꿈은 그대로 둔다
         for source, png in pairs:
             data = data.replace(source.name.encode(), png.name.encode())
         path.write_bytes(data)
     except Exception:
-        for png in drawn:                       # 이번에 만든 PNG만 치운다
+        for png in drawn:  # 이번에 만든 PNG만 치운다
             png.unlink(missing_ok=True)
         raise
     keep = root / "data" / "processed" / "original_images" / document_id
@@ -120,7 +133,10 @@ def main():
         done = convert_document(folder.name)
         total += len(done)
         if done:
-            print(f"{folder.name}: {len(done)}장  " + ", ".join(old for old, _ in done), flush=True)
+            print(
+                f"{folder.name}: {len(done)}장  " + ", ".join(old for old, _ in done),
+                flush=True,
+            )
     print(f"모두 {total}장을 PNG로 바꿨습니다" if total else "바꿀 그림이 없습니다")
 
 

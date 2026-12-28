@@ -82,6 +82,8 @@ normalize_tables()
 | `block_text_conversion.py` | 본문·표·일정표·도식의 텍스트 표현. JSON과 검수 출력에서 재사용 |
 | `inspection_output.py` | 실험용 마크다운·통계·도식 구조 파일 생성 |
 | `model_requests.py` | 내부 보조 기능인 구조화 모델 요청·캐시·사용량 기록 |
+| `images_to_png.py` | 저장된 WMF·BMP를 PNG로 바꾸고 JSON의 파일 이름을 맞춤. 파싱 뒤 별도로 실행 |
+| `llm_captions.py` | 이미지 블록의 검색용 캡션 생성. PNG 변환 뒤 별도로 호출하며 파이프라인에는 아직 연결하지 않음 |
 
 | 하위 패키지 | 파일별 책임 |
 | --- | --- |

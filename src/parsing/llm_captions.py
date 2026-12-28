@@ -14,6 +14,7 @@
 모델·지시문·그림 파일이 같으면 다시 부르지 않는다.
 실험 기록: notebooks/ai_caption.ipynb (지시문은 그 노트북의 v5와 같다)
 """
+
 import hashlib
 import io
 from concurrent.futures import ThreadPoolExecutor
@@ -22,11 +23,11 @@ from pathlib import Path
 from PIL import Image
 from pydantic import BaseModel
 
-from .llm import MODEL, ROOT, call_llm
+from .model_requests import MODEL, PROJECT_ROOT, request_structured_response
 
-TASK = "image_captions"     # 저장 폴더 이름. 바꾸면 이미 받은 답을 못 찾아 전체를 다시 부른다.
+TASK = "image_captions"  # 저장 폴더 이름. 바꾸면 이미 받은 답을 못 찾아 전체를 다시 부른다.
 SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp"}
-WORKERS = 8                 # 한꺼번에 보내는 그림 수
+WORKERS = 8  # 한꺼번에 보내는 그림 수
 
 INSTRUCTIONS = """
 너는 공공 제안요청서(RFP)에 들어 있는 그림을 보고 검색용 캡션을 쓴다.
@@ -59,6 +60,7 @@ INSTRUCTIONS = """
 
 class Caption(BaseModel):
     """LLM 답: 캡션 (쓰지 않을 그림이면 빈 문자열)."""
+
     generated_image_caption: str
 
 
@@ -83,13 +85,22 @@ def caption_image(path, block_id, force=False, model=MODEL):
         raise ValueError(f"LLM에 보낼 수 없는 그림 형식: {path.name}")
     # 같은 block_id라도 그림이 바뀌면(조각 합치기 등) 다시 부르도록 파일 내용을 열쇠에 넣는다
     mark = "[그림]" + hashlib.sha256(path.read_bytes()).hexdigest()
-    saved = call_llm(TASK, block_id, INSTRUCTIONS, "", Caption, force, model=model,
-                     image=lambda: image_png(path), key_text=mark)
+    saved = request_structured_response(
+        TASK,
+        block_id,
+        INSTRUCTIONS,
+        "",
+        Caption,
+        force,
+        model=model,
+        image=lambda: image_png(path),
+        key_text=mark,
+    )
     return saved["answer"]["generated_image_caption"].strip()
 
 
-def apply_captions(doc, root=ROOT, force=False, model=MODEL, log=None):
-    """규격 문서(spec.to_spec 결과)의 모든 image 블록에 캡션을 넣는다 (doc을 고쳐서 돌려준다).
+def apply_captions(doc, root=PROJECT_ROOT, force=False, model=MODEL, log=None):
+    """규격 문서(document_format의 문서)의 모든 image 블록에 캡션을 넣는다 (doc을 고쳐서 돌려준다).
     root: position.image_path의 기준 폴더 (프로젝트 루트).
     log: 그림마다 {"block_id", "result"}를 받을 list (선택). result: "caption" / "empty" / "unsupported"
     호출이 실패하면 예외를 올리고 doc은 바꾸지 않는다. 이미 받은 답은 저장되어 있어 다시 실행하면 이어서 한다."""
@@ -97,7 +108,12 @@ def apply_captions(doc, root=ROOT, force=False, model=MODEL, log=None):
     paths = {b["block_id"]: Path(root) / b["position"]["image_path"] for b in images}
     ready = [i for i, p in paths.items() if p.suffix.lower() in SUFFIXES]
     with ThreadPoolExecutor(WORKERS) as pool:
-        captions = dict(zip(ready, pool.map(lambda i: caption_image(paths[i], i, force, model), ready)))
+        captions = dict(
+            zip(
+                ready,
+                pool.map(lambda i: caption_image(paths[i], i, force, model), ready),
+            )
+        )
     for b in images:
         text = captions.get(b["block_id"])
         attributes = b.setdefault("attributes", {})
@@ -106,6 +122,14 @@ def apply_captions(doc, root=ROOT, force=False, model=MODEL, log=None):
         else:
             attributes["generated_image_caption"] = text
         if log is not None:
-            log.append({"block_id": b["block_id"],
-                        "result": "unsupported" if text is None else "caption" if text else "empty"})
+            log.append(
+                {
+                    "block_id": b["block_id"],
+                    "result": "unsupported"
+                    if text is None
+                    else "caption"
+                    if text
+                    else "empty",
+                }
+            )
     return doc
