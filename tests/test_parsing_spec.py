@@ -66,8 +66,9 @@ def test_to_spec():
     assert doc["blocks"][1]["attributes"]["entries"] == [{"title": "1. 개요", "level": 1, "page": 1}]
     assert doc["blocks"][2]["position"] == {"section": "1. 개요", "page_start": 3, "page_end": 4}
     assert doc["blocks"][3]["attributes"]["parent_block_id"] == "F000-cover"
-    image = doc["blocks"][4]                     # 데이터 경로 규격: content와 position.image_path에 그림 경로
-    assert image["content"] == image["position"]["image_path"] == "data/images/F000/a.png"
+    image = doc["blocks"][4]
+    assert image["content"] == "a.png"
+    assert "image_path" not in image["position"]
     assert image["attributes"] == {}
     assert "일정 막대 요약" in doc["blocks"][5]["content"]
 
@@ -93,3 +94,31 @@ def test_validate_paths(tmp_path):
     (tmp_path / "data/images/F000").mkdir(parents=True)
     (tmp_path / "data/images/F000/a.png").write_bytes(b"")
     assert validate(sample(), tmp_path) == []
+
+
+@pytest.mark.parametrize("filename", ["", "..", ".", "data/images/a.png", r"C:\images\a.png", "a\x00.png"])
+def test_image_filename_rejects_paths(filename):
+    doc = sample()
+    doc["blocks"][4]["content"] = filename
+    assert any("그림 content가 파일명이 아님" in error for error in validate(doc))
+
+
+def test_optional_image_path_does_not_affect_validation():
+    doc = sample()
+    doc["blocks"][4]["position"]["image_path"] = "별도-정보"
+    assert validate(doc) == []
+
+
+def test_document_id_range():
+    doc = sample()
+    doc["document_id"] = "F099"
+    assert validate(doc) == []
+    doc["document_id"] = "F100"
+    assert any("F000~F099" in error for error in validate(doc))
+
+
+def test_image_filename_does_not_depend_on_image_directory():
+    doc = to_spec([{"type": "image", "file": "a.png", "part": "body"}],
+                  "F000", "data/raw/documents/x.pdf", META)
+    assert doc["blocks"][0]["content"] == "a.png"
+    assert validate(doc) == []
