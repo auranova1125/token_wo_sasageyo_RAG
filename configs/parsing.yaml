@@ -3,6 +3,7 @@ output_directory: data/parsed
 image_directory: data/images
 metadata_path: data/raw/data_list.csv
 
-# 기본 처리: LLM 절 제목 판별과 도식 Mermaid 변환.
+# 기본 처리: LLM 절 제목 판별과 도식 Mermaid 변환, 이미지 캡션 생성.
 headings: llm
 diagrams: true
+captions: true

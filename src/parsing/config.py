@@ -18,6 +18,7 @@ class ParsingConfig:
     metadata_path: Path
     headings: str = "llm"
     diagrams: bool = True
+    captions: bool = True
 
 
 def _project_path(value: str, root: Path) -> Path:
@@ -62,6 +63,8 @@ def validate_config(config: ParsingConfig) -> ParsingConfig:
         raise ValueError("headings는 llm 또는 rule이어야 합니다.")
     if type(config.diagrams) is not bool:
         raise TypeError("diagrams는 bool이어야 합니다.")
+    if type(config.captions) is not bool:
+        raise TypeError("captions는 bool이어야 합니다.")
     return config
 
 
@@ -118,6 +121,7 @@ def _load_config(
         metadata_path=_project_path(data["metadata_path"], root),
         headings=data["headings"],
         diagrams=data["diagrams"],
+        captions=data.get("captions", True),
     )
     if input_directory is not None:
         config = replace(config, input_directory=_project_path(input_directory, root))

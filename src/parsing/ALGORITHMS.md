@@ -95,9 +95,11 @@ LLM 입력은 블록 전체 본문이 아니므로 제목 판단에 필요한 �
 
 ## 7. 이미지·캐시·재현성
 
-코드: `postprocessing/image_deduplication.py`, `model_requests.py`, `storage.py`, `pipeline.py`
+코드: `postprocessing/image_processing.py`, `images_to_png.py`, `image_captions.py`, `model_requests.py`, `storage.py`, `pipeline.py`
 
 - 추출 이미지의 내용 해시가 같으면 읽기 순서의 첫 파일을 남기고 뒤 참조를 갱신한다. 같은 그림이 여러 위치에 등장한 블록 자체는 유지한다.
+- 중복 제거 후 BMP와 본문 WMF를 임시 폴더에서 PNG로 변환한다. 추출 블록의 파일명과 그림 표시를 확정한 후 JSON을 구성한다. WMF는 Windows에서 흰 배경에 긴 변 2000픽셀로 렌더링한다.
+- 캡션은 본문 이미지 블록별로 생성한다. 모델 입력은 투명 영역을 흰색으로 채운 PNG다. 캐시는 블록 ID별로 모델·지시문·파일 바이트 해시를 비교한다. 파일이 달라지면 같은 블록 ID라도 다시 요청한다.
 - LLM 캐시 키는 기존 방식대로 모델·지시문·입력으로 생성한다. 도식은 그림 바이트 대신 원래 셀 정보와 글자를 사용해 글꼴·렌더링 차이로 캐시가 불필요하게 바뀌지 않게 한다.
 - 캐시는 `data/processed/llm_sections/{task}/{id}.json`에 저장한다. 제목은 `sections`, 도식은 `diagrams_image_box2` task를 사용한다. 캐시가 일치하면 API 요청뿐 아니라 모델 입력용 PNG 생성도 건너뛴다. 새 API 응답의 사용량만 합산하고 캐시 재사용은 별도 이벤트로 기록한다.
 - 파싱 결과 재현은 원본·설정·코드·모델·캐시가 같다는 조건에서 비교한다. 새 LLM 요청의 답이 이전과 같다는 보장은 없다.

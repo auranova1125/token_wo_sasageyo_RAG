@@ -1,32 +1,21 @@
-"""이미지 블록의 검색용 캡션(attributes["generated_image_caption"])을 LLM으로 만든다.
-
-사용:
-    doc = json.loads(Path("data/parsed/F050.json").read_text(encoding="utf-8"))
-    log = []
-    apply_captions(doc, log=log)      # doc을 고쳐서 돌려준다. 파일로 저장하는 것은 부르는 쪽이 한다.
-
-캡션 값의 뜻:
-  글자가 있음 → 검색에 쓸 캡션
-  빈 문자열   → 점·빈 여백·로고라서 일부러 비운 그림 (data_pipeline은 이 그림을 건너뛴다)
-  항목이 없음 → LLM에 보낼 수 없는 형식(wmf)
-
-조각난 그림은 합친 뒤에 부른다. 답은 data/processed/llm_sections/image_captions/{block_id}.json에 저장하고,
-모델·지시문·그림 파일이 같으면 다시 부르지 않는다.
-실험 기록: notebooks/ai_caption.ipynb (지시문은 그 노트북의 v5와 같다)
-"""
+"""본문 이미지 블록에 검색용 캡션을 생성한다."""
 
 import hashlib
 import io
+import logging
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 
 from PIL import Image
 from pydantic import BaseModel
 
-from .model_requests import MODEL, PROJECT_ROOT, request_structured_response
+from src.common.logging_utils import log_event
+
+from .model_requests import MODEL, request_structured_response
 
 TASK = "image_captions"  # 저장 폴더 이름. 바꾸면 이미 받은 답을 못 찾아 전체를 다시 부른다.
-SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp"}
+SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 WORKERS = 8  # 한꺼번에 보내는 그림 수
 
 INSTRUCTIONS = """
@@ -68,6 +57,8 @@ def image_png(path):
     """그림 파일을 LLM에 보낼 PNG로 바꾼다. 크기는 그대로 두고, 투명한 곳은 흰색으로 채운다. 원본은 고치지 않는다.
     출력: PNG bytes"""
     with Image.open(path) as im:
+        if getattr(im, "is_animated", False):
+            raise ValueError(f"움직이는 이미지는 지원하지 않습니다: {path.name}")
         if im.has_transparency_data:
             im = im.convert("RGBA")
             im = Image.alpha_composite(Image.new("RGBA", im.size, "white"), im)
@@ -96,40 +87,49 @@ def caption_image(path, block_id, force=False, model=MODEL):
         image=lambda: image_png(path),
         key_text=mark,
     )
-    return saved["answer"]["generated_image_caption"].strip()
+    caption = saved["answer"]["generated_image_caption"]
+    if caption and not caption.strip():
+        raise ValueError(f"{block_id}: 공백만 있는 캡션입니다.")
+    return caption.strip()
 
 
-def apply_captions(doc, root=PROJECT_ROOT, force=False, model=MODEL, log=None):
-    """규격 문서(document_format의 문서)의 모든 image 블록에 캡션을 넣는다 (doc을 고쳐서 돌려준다).
-    root: position.image_path의 기준 폴더 (프로젝트 루트).
-    log: 그림마다 {"block_id", "result"}를 받을 list (선택). result: "caption" / "empty" / "unsupported"
-    호출이 실패하면 예외를 올리고 doc은 바꾸지 않는다. 이미 받은 답은 저장되어 있어 다시 실행하면 이어서 한다."""
+def apply_captions(doc, image_dir: Path, *, force=False, model=MODEL):
+    """임시 폴더의 이미지를 읽고 모든 요청이 성공하면 캡션을 문서에 반영한다."""
     images = [b for b in doc["blocks"] if b["type"] == "image"]
-    paths = {b["block_id"]: Path(root) / b["position"]["image_path"] for b in images}
-    ready = [i for i, p in paths.items() if p.suffix.lower() in SUFFIXES]
-    with ThreadPoolExecutor(WORKERS) as pool:
-        captions = dict(
-            zip(
-                ready,
-                pool.map(lambda i: caption_image(paths[i], i, force, model), ready),
+    if not images:
+        return doc
+
+    def generate(block):
+        details = {
+            "document_id": doc["document_id"],
+            "block_id": block["block_id"],
+            "filename": block["content"],
+        }
+        try:
+            caption = caption_image(
+                image_dir / block["content"], block["block_id"], force, model
             )
+        except Exception as error:
+            log_event(
+                __name__,
+                "parsing_image_caption_failed",
+                level=logging.ERROR,
+                reason=str(error),
+                **details,
+            )
+            raise
+        log_event(
+            __name__,
+            "parsing_image_caption_completed",
+            result="caption" if caption else "empty",
+            **details,
         )
-    for b in images:
-        text = captions.get(b["block_id"])
-        attributes = b.setdefault("attributes", {})
-        if text is None:
-            attributes.pop("generated_image_caption", None)
-        else:
-            attributes["generated_image_caption"] = text
-        if log is not None:
-            log.append(
-                {
-                    "block_id": b["block_id"],
-                    "result": "unsupported"
-                    if text is None
-                    else "caption"
-                    if text
-                    else "empty",
-                }
-            )
+        return caption
+
+    # 각 작업에 실행 ID와 토큰 집계 문맥을 전달한다.
+    with ThreadPoolExecutor(WORKERS) as pool:
+        futures = [pool.submit(copy_context().run, generate, block) for block in images]
+        captions = [future.result() for future in futures]
+    for block, caption in zip(images, captions, strict=True):
+        block["attributes"]["generated_image_caption"] = caption
     return doc
