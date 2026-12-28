@@ -964,7 +964,10 @@ def finalize(blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=N
             if b["cells"]:
                 thin += merge_thin_rows(b)
                 dropped += drop_empty_grid_lines(b)
-            b["kind"], b["kind_info"] = classify_table(b)
+            if b.get("_pdf_diagram_markdown"):
+                b["kind"], b["kind_info"] = "diagram", {"source": "pdf_line_detection"}
+            else:
+                b["kind"], b["kind_info"] = classify_table(b)
             kinds[b["kind"]] = kinds.get(b["kind"], 0) + 1
             if b["kind"] == "layout":             # 제목 상자 등: 글 블록으로 바꿔 제목 판단 대상에 넣는다
                 blocks[i] = {"type": "text", "text": block_text(b).strip(), "from_table": b["id"],

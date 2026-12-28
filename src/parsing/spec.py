@@ -75,6 +75,8 @@ def block_content(b):
         return b["text"]
     if b["type"] == "image":
         return ""
+    if b.get("_pdf_diagram_markdown"):
+        return b["_pdf_diagram_markdown"]
     if b["kind"] == "diagram":
         rows = [" | ".join(dict.fromkeys(t for t in row if t)) for row in to_grid(b, repeat=False)]
         body = "\n".join(r for r in rows if r)
