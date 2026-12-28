@@ -17,6 +17,7 @@
 | --- | --- | --- |
 | `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE_GUIDE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
+| `src/evaluation/` | 질문 세트 실행·검색 및 답변 평가 | [모듈 가이드](src/evaluation/MODULE_GUIDE.md), [평가 노트북](notebooks/evaluation.ipynb) |
 | `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
 | `src/common/` | 공유 문서 형식·임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
 | `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
@@ -154,6 +155,12 @@ nbstripout --status
 - [김대현 협업 일지](https://app.notion.com/p/auranova25/437d31206d348096accfc6b6e3d9e8f4?source=copy_link)
 - [권영현 협업 일지](https://app.notion.com/p/43813527a9368118aa1bd3717acbc647?source=copy_link)
 - [이채정 협업 일지](https://app.notion.com/p/43739b558df98034aec1ee4a74a832fe)
+
+## RAG 평가
+
+[평가 노트북](notebooks/evaluation.ipynb)에서 질문 검토 → 기존 RAG 실행·기록 → 검색 채점 → 사람·자동 답변 평가 → 실험 비교 순서로 진행한다. 설정은 `configs/evaluation.yaml`이다. 합성 질문의 인덱스는 `configs/evaluation_data_pipeline.yaml`로 준비하고 `configs/evaluation_rag.yaml`로 검색한다. 두 설정은 `data/synthetic_examples/vector_store/`를 함께 사용한다. 기본 실행은 API·DB를 열지 않으며 인덱스 준비·실험 실행·자동 채점은 해당 플래그를 켠다.
+
+질문·정답 근거와 [채점 기준](evaluation/rubrics/answer.md)은 evaluation 아래에, 실제 결과는 Git에서 제외하는 artifacts/evaluation 아래에 보관한다. 같은 저장 결과를 API 재호출 없이 검색 채점할 수 있다. 자동 답변 채점은 별도 API 요청이다. 함수 연결과 사용법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
 
 ## kordoc 파싱 환경
 

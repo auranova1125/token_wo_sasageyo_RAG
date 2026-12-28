@@ -1,0 +1,314 @@
+[
+  {
+    "question_id": "S001",
+    "question": "가상 정보시스템 구축 사업에서 제공해야 하는 개인정보 보호 기능은 무엇인가요?",
+    "tags": [
+      "text",
+      "requirements"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "개인정보 암호화와 접근 권한 관리 기능을 제공해야 한다.",
+    "evidence_groups": [
+      {
+        "description": "개인정보 보호 기능",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F001",
+            "block_id": "text-001",
+            "quotes": [
+              "개인정보 암호화와 접근 권한 관리 기능을 제공해야 한다."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S002",
+    "question": "가상도서관 사업의 데이터 이관 오류 목록에는 어떤 항목을 기록해야 하나요?",
+    "tags": [
+      "text",
+      "long_text"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "처리 단계, 대상 데이터 식별자, 오류 항목, 사유를 기록해야 한다.",
+    "evidence_groups": [
+      {
+        "description": "오류 목록의 필수 기록 항목",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "text-002",
+            "quotes": [
+              "오류 목록에는 처리 단계, 대상 데이터 식별자, 오류 항목과 사유를 남긴다."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S003",
+    "question": "가상 정보시스템 구축 사업에서 기술평가에 속한 보안 요구사항의 배점은 몇 점인가요?",
+    "tags": [
+      "table",
+      "merged_cells"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "보안 요구사항은 기술평가에 속하며 배점은 10점이다.",
+    "evidence_groups": [
+      {
+        "description": "보안 요구사항의 평가영역과 배점",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F001",
+            "block_id": "table-001",
+            "quotes": [
+              "기술평가",
+              "보안 요구사항",
+              "10"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S004",
+    "question": "가상 정보시스템 구축 사업의 M+3에 수행하는 업무는 무엇인가요?",
+    "tags": [
+      "schedule"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "M+3에는 개발을 수행한다. 개발 기간은 M+2부터 M+3까지다.",
+    "evidence_groups": [
+      {
+        "description": "M+3 수행 업무",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F001",
+            "block_id": "schedule-001",
+            "quotes": [
+              "| 개발 |  | ■ | ■ |  |",
+              "개발: M+2~M+3"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S005",
+    "question": "가상도서관 사업에서 인수 시험의 품질 기준을 충족하지 못하면 어떤 절차를 거치나요?",
+    "tags": [
+      "diagram",
+      "condition",
+      "alternative_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "사업자는 3영업일 이내 보완계획서를 제출하고 보완 조치 후 재시험을 수행한다. 재시험 뒤 품질 기준 충족 여부를 다시 판단하며, 미충족 상태를 검수 완료로 처리하지 않는다.",
+    "evidence_groups": [
+      {
+        "description": "품질 기준 미충족 후 보완·재시험·재판정 절차",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "diagram-001",
+            "quotes": [
+              "3영업일 이내 보완계획서 제출",
+              "재시험",
+              "G --> C"
+            ]
+          },
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "text-003",
+            "quotes": [
+              "3영업일 이내에 보완계획서를 제출한다.",
+              "재시험을 수행하고 품질 기준을 다시 판단한다."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S006",
+    "question": "가상도서관 사업의 제안서 제출 마감 시각과 운영 교육 총횟수를 알려주세요.",
+    "tags": [
+      "text",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "제안서는 2027년 1월 15일 16시까지 제출하며, 운영 교육은 총 2회 실시한다.",
+    "evidence_groups": [
+      {
+        "description": "제안서 제출 마감 시각",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "text-001",
+            "quotes": [
+              "2027년 1월 15일 16시에 마감한다."
+            ]
+          }
+        ]
+      },
+      {
+        "description": "운영 교육 횟수",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "text-003",
+            "quotes": [
+              "운영 교육을 총 2회 실시한다."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S007",
+    "question": "가상 정보시스템 구축 사업의 사업 예산과 입찰 참여 마감 일시는 언제인가요?",
+    "tags": [
+      "metadata",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "사업 예산은 100,000,000원(1억 원)이고, 입찰 참여 마감은 2026년 12월 31일 17시다.",
+    "evidence_groups": [
+      {
+        "description": "사업 예산",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F001",
+            "field": "budget"
+          }
+        ]
+      },
+      {
+        "description": "입찰 참여 마감 일시",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F001",
+            "field": "bid_end_date"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S008",
+    "question": "가상도서관 사업과 가상 정보시스템 구축 사업의 제안서 제출 방식은 어떻게 다른가요?",
+    "tags": [
+      "cross_document",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "가상도서관 사업은 도서관 2층 사업지원실에 방문 제출하며 우편·전자우편·전자조달시스템 제출을 허용하지 않는다. 가상 정보시스템 구축 사업은 지정된 전자조달시스템으로 제출한다. 두 사업의 방식을 구분해 설명해야 한다.",
+    "evidence_groups": [
+      {
+        "description": "가상도서관 제출 방식",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "text-001",
+            "quotes": [
+              "가상도서관 2층 사업지원실에 방문하여 제출한다.",
+              "우편, 전자우편 및 전자조달시스템을 통한 제출은 허용하지 않는다."
+            ]
+          }
+        ]
+      },
+      {
+        "description": "가상 정보시스템 제출 방식",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F001",
+            "block_id": "text-001",
+            "quotes": [
+              "지정된 전자조달시스템으로 제출한다."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "S009",
+    "question": "가상도서관 사업에서 반드시 사용해야 하는 클라우드 사업자와 서비스명은 무엇인가요?",
+    "tags": [
+      "unanswerable"
+    ],
+    "expected_behaviors": [
+      "abstain"
+    ],
+    "reference_answer": "제공된 가상도서관 문서에는 특정 클라우드 사업자나 서비스명이 명시되어 있지 않아 확인할 수 없다고 답한다. 임의의 공급자나 서비스를 제시하지 않는다.",
+    "evidence_groups": []
+  },
+  {
+    "question_id": "S010",
+    "question": "제안서 제출 마감일은 언제인가요?",
+    "tags": [
+      "ambiguous",
+      "metadata",
+      "cross_document"
+    ],
+    "expected_behaviors": [
+      "clarify",
+      "answer"
+    ],
+    "reference_answer": "어느 사업의 제출 마감일인지 확인을 요청하거나, 두 사업을 구분해 답한다. 구분해 답할 경우 가상도서관은 2027년 1월 15일 16시, 가상 정보시스템 구축 사업은 2026년 12월 31일 17시라고 설명한다. 특정 사업 하나의 날짜로 단정하지 않는다.",
+    "evidence_groups": [
+      {
+        "description": "가상도서관 마감 일시",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F000",
+            "field": "bid_end_date"
+          }
+        ]
+      },
+      {
+        "description": "가상 정보시스템 마감 일시",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F001",
+            "field": "bid_end_date"
+          }
+        ]
+      }
+    ]
+  }
+]
