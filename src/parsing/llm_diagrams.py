@@ -3,7 +3,7 @@
 팀 규격: diagram 블록의 content는 조직도·흐름도의 관계를 표현한 Mermaid flowchart TD다 (파이프라인은 Mermaid를 만들지 않음).
 
 판정 흐름 (표 하나마다):
-  ① LLM: cells로 다시 그린 칸 그림 + 칸 글자 목록을 보고 연결 표인지·종류를 답한다 (image_box2).
+  ① LLM: cells로 다시 그린 칸 그림 + 칸 글자 목록을 보고 연결 표인지·종류·Mermaid를 답한다.
      연결 표가 아니면 → 블록 type을 table로 바꾸고 content는 일반 표 마크다운.
   ② 코드(mech): 상자가 모두 한 덩어리로 이어졌고 ③ 상자 밖 글자가 없으면 → 연결은 mech의 Mermaid.
      아니면 → 연결은 LLM의 Mermaid (도형 화살표·(YES)/(NO) 라벨 등은 코드가 못 옮긴다).
@@ -11,7 +11,7 @@
 
 칸 그림은 원본 HWP 그림이 아니라 파서가 뽑은 cells(위치·테두리·글자)만으로 다시 그린 것이다. 메모리에서만 만들고 저장하지 않는다.
 답은 data/processed/llm_sections/diagrams_image_box2/{block_id}.json에 저장하고, 모델·지시문·칸이 같으면 다시 부르지 않는다.
-실험 기록: notebooks/ai_diagram.ipynb (v1~v6, image 계열, mech, mix).
+결과 확인: notebooks/diagram_check.ipynb / 버린 방식의 기록: notebooks/ai_diagram.ipynb (실행하지 않음).
 """
 import io
 import json
@@ -22,7 +22,7 @@ from .common_rules import table_markdown
 from .diagram_mech import mech_graph, mech_mermaid, mech_ok
 from .llm import MODEL, call_llm
 
-TASK = "diagrams_image_box2"     # 저장 폴더 이름. 노트북 실험과 같아서 이미 받은 답을 그대로 쓴다.
+TASK = "diagrams_image_box2"     # 저장 폴더 이름. 바꾸면 이미 받은 답을 못 찾아 도식 전체를 다시 부른다.
 
 INSTRUCTIONS = """아래 그림은 한글(HWP) 문서의 표 하나를 파서가 뽑은 칸(cells) 정보로 다시 그린 것이다.
 칸 테두리가 보이는 변에만 검은 선을 그렸고, 칸 글자는 칸 가운데에 적었다. 칸 너비·높이는 원본과 달리 칸 글자 양에 맞춰 다시 정했다.
