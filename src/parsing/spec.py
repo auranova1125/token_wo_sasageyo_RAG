@@ -4,15 +4,15 @@
 블록:  block_id · type(text/table/schedule/diagram/image/cover/toc) · content · position · attributes
   - blocks 순서 = 원본 읽기 순서: [cover] → [toc] → 본문
   - schedule: 색 막대가 있는 일정표 (content에 ■ 표시와 일정 막대 요약)
-  - image:    content와 position.image_path에 그림 경로 (data/images/{document_id}/{파일명}, docs/DATA_LAYOUT.md)
-  - position:   section(절 제목 경로), page_start, page_end(모르면 null), image_path(그림 블록의 그림 경로)
+  - image:    content에 디렉터리 없는 그림 파일명 (docs/DATA_LAYOUT.md)
+  - position:   section(절 제목 경로), page_start, page_end(모르면 null), image_path(선택)
   - attributes: 표의 칸 구조, 제목 단계 등.
                 generated_image_caption은 뒤의 LLM 캡션 단계가 채우므로 파서는 넣지 않는다.
 """
 import csv
 import re
 import unicodedata
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .common_rules import parse_toc, table_markdown, to_grid
 
@@ -110,8 +110,7 @@ def merged_block(block_id, kind, group, attributes):
 
 def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
     """공통 정리(common_rules.finalize)를 마친 블록 목록을 규격 문서로 바꾼다.
-    image_dir: 그림 폴더의 프로젝트 기준 상대 경로 (예: data/images/F034). 그림 블록의 content와
-               position.image_path에 "{image_dir}/{파일명}"으로 쓴다."""
+    image_dir은 기존 호출과의 호환을 위해 유지한다. 이미지 content에는 파일명만 기록한다."""
     parts = {p: [b for b in blocks if b["part"] == p] for p in ("cover", "toc", "body")}
     # 원본 표 번호 → 그 표가 들어간 block_id (표 안의 표가 부모를 가리키는 데 쓴다)
     table_block = {}
@@ -136,9 +135,7 @@ def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
         position = {"section": " > ".join(b.get("heading_path") or []) or None, **page_range([b])}
         content = block_content(b)
         if kind == "image":
-            path = f"{image_dir}/{b['file']}" if image_dir and b.get("file") else None
-            position["image_path"] = path
-            content = path or ""
+            content = b.get("file") or ""
         out.append({"block_id": bid, "type": kind, "content": content, "position": position,
                     "attributes": block_attributes(b, table_block)})
     return {"document_id": document_id, "source_path": source_path, "metadata": metadata, "blocks": out}
@@ -146,12 +143,12 @@ def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
 
 # ─── 검사 ────────────────────────────────────────────────────────────────
 def validate(doc, root=None):
-    """규격 위반 목록을 돌려준다 (없으면 빈 목록). root를 주면 원본·그림 파일이 실제로 있는지도 본다."""
+    """규격 위반 목록을 돌려준다. root를 주면 실제 데이터의 원본·그림 파일도 확인한다."""
     errors = []
     if set(doc) != {"document_id", "source_path", "metadata", "blocks"}:
         return [f"문서 필드가 다름: {sorted(doc)}"]
-    if not re.fullmatch(r"F[0-9]{3}", doc["document_id"]):
-        errors.append(f"document_id 형식이 F000이 아님: {doc['document_id']}")
+    if not re.fullmatch(r"F0[0-9]{2}", doc["document_id"]):
+        errors.append(f"document_id가 F000~F099 범위가 아님: {doc['document_id']}")
     if Path(doc["source_path"]).is_absolute() or "\\" in doc["source_path"]:
         errors.append("source_path가 / 구분 상대 경로가 아님")
     if root and not (Path(root) / doc["source_path"]).is_file():
@@ -185,13 +182,13 @@ def validate(doc, root=None):
         if attrs.get("parent_block_id", bid) not in ids:
             errors.append(f"{bid} 부모 표가 없음")
         if b["type"] == "image":
-            path = pos.get("image_path")
-            if not path or b["content"] != path:
-                errors.append(f"{bid} 그림 경로가 없거나 content와 position.image_path가 다름")
-            elif Path(path).is_absolute() or "\\" in path:
-                errors.append(f"{bid} 그림 경로가 / 구분 상대 경로가 아님")
-            elif root and not (Path(root) / path).is_file():
-                errors.append(f"{bid} 그림 파일이 없음")
+            filename = b.get("content")
+            if isinstance(filename, str):
+                if (not filename.strip() or filename in {".", ".."} or "\x00" in filename
+                        or Path(filename).name != filename or PureWindowsPath(filename).name != filename):
+                    errors.append(f"{bid} 그림 content가 파일명이 아님")
+                elif root and not (Path(root) / "data" / "images" / doc["document_id"] / filename).is_file():
+                    errors.append(f"{bid} 그림 파일이 없음")
     kinds = [b["type"] for b in blocks]
     front = [k for k in ("cover", "toc") if k in kinds]
     if kinds[:len(front)] != front or any(kinds.count(k) > 1 for k in front):
