@@ -5,7 +5,7 @@ HWP 도식은 표를 모눈종이처럼 쓴다: 상자 = 네 변 테두리가 �
 선이 갈라지거나 만나는 곳은 점 노드 J1((" "))로 둔다.
 
 mix(llm_diagrams.diagram_answer)는 mech_ok가 참일 때만 이 결과를 쓴다 (상자가 모두 이어지고 상자 밖 글자가 없을 때).
-실험 기록: notebooks/ai_diagram.ipynb 2-1절 (23개 표 중 11개를 mech가 맡음, 지어낸 노드 0개).
+결과 확인: notebooks/diagram_check.ipynb / 버린 방식의 기록: notebooks/ai_diagram.ipynb (실행하지 않음).
 """
 import re
 from collections import defaultdict
