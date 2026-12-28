@@ -66,7 +66,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     ]
     hwp_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
     pdf_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
-    monkeypatch.setattr(cli, "extract_hwp_rich", hwp_extract)
+    monkeypatch.setattr(cli, "extract_with_olefile", hwp_extract)
     monkeypatch.setattr(cli, "extract_pdf", pdf_extract)
     monkeypatch.setattr(headings, "bookmarks", lambda path: [])
     heading_call = Mock(

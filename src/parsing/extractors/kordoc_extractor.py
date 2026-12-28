@@ -11,6 +11,7 @@
 
 이후의 공통 정리(합친 칸 반복·표 종류·막대·표지/목차·마크다운)는 common_rules.finalize()가 맡는다.
 """
+
 import json
 import os
 import re
@@ -23,10 +24,13 @@ from pathlib import Path
 
 NODE_DIR = r"C:\Program Files\nodejs"
 NPM_DIR = os.path.expandvars(r"%APPDATA%\npm")
-JSON_FLAGS = ["--format", "json",
-              "--keep-layout-tables",     # 꾸미기용 표도 표로 받는다 (표 종류 판단은 공통 규칙이 함)
-              "--keep-empty-cols",        # 오른쪽 끝 빈 열을 지우지 않는다 (막대만 있는 열 보존)
-              "--image-refs"]             # 그림은 파일로 저장하고 JSON에는 파일 이름만
+JSON_FLAGS = [
+    "--format",
+    "json",
+    "--keep-layout-tables",  # 꾸미기용 표도 표로 받는다 (표 종류 판단은 공통 규칙이 함)
+    "--keep-empty-cols",  # 오른쪽 끝 빈 열을 지우지 않는다 (막대만 있는 열 보존)
+    "--image-refs",
+]  # 그림은 파일로 저장하고 JSON에는 파일 이름만
 
 
 def kordoc_env():
@@ -35,8 +39,16 @@ def kordoc_env():
     exe = shutil.which("kordoc", path=NPM_DIR) or shutil.which("kordoc")
     if not exe:
         raise FileNotFoundError("kordoc를 찾을 수 없음: npm install -g kordoc")
-    env = {**os.environ, "PATH": NODE_DIR + os.pathsep + NPM_DIR + os.pathsep + os.environ.get("PATH", ""),
-           "KORDOC_OFFLINE": "1", "KORDOC_NO_HANCOM": "1"}
+    env = {
+        **os.environ,
+        "PATH": NODE_DIR
+        + os.pathsep
+        + NPM_DIR
+        + os.pathsep
+        + os.environ.get("PATH", ""),
+        "KORDOC_OFFLINE": "1",
+        "KORDOC_NO_HANCOM": "1",
+    }
     return exe, env
 
 
@@ -47,7 +59,12 @@ def run_kordoc(src, raw_dir, doc_id):
     raw_dir.mkdir(parents=True, exist_ok=True)
     out = raw_dir / f"{doc_id}.json"
     t = time.time()
-    r = subprocess.run([exe, str(src), "-o", str(out), *JSON_FLAGS, "--silent"], capture_output=True, env=env)
+    r = subprocess.run(
+        [exe, str(src), "-o", str(out), *JSON_FLAGS, "--silent"],
+        check=False,
+        capture_output=True,
+        env=env,
+    )
     sec = time.time() - t
     if r.returncode != 0 or not out.exists():
         raise RuntimeError(f"kordoc 실패: {r.stderr.decode('utf-8', 'ignore')[-300:]}")
@@ -59,10 +76,17 @@ def run_to_hwpx(src, raw_dir, doc_id):
     exe, env = kordoc_env()
     out = Path(raw_dir) / f"{doc_id}.hwpx"
     t = time.time()
-    r = subprocess.run([exe, "to-hwpx", str(src), "-o", str(out)], capture_output=True, env=env)
+    r = subprocess.run(
+        [exe, "to-hwpx", str(src), "-o", str(out)],
+        check=False,
+        capture_output=True,
+        env=env,
+    )
     sec = time.time() - t
     if r.returncode != 0 or not out.exists():
-        raise RuntimeError(f"kordoc to-hwpx 실패: {r.stderr.decode('utf-8', 'ignore')[-300:]}")
+        raise RuntimeError(
+            f"kordoc to-hwpx 실패: {r.stderr.decode('utf-8', 'ignore')[-300:]}"
+        )
     return out, sec
 
 
@@ -94,8 +118,10 @@ def read_hwpx_tables(hwpx):
         fills[bf.get("id")] = {"bg": bg, "borders": borders}
 
     tables = []
-    names = sorted((n for n in z.namelist() if re.match(r"Contents/section\d+\.xml$", n)),
-                   key=lambda n: int(re.findall(r"\d+", n)[-1]))
+    names = sorted(
+        (n for n in z.namelist() if re.match(r"Contents/section\d+\.xml$", n)),
+        key=lambda n: int(re.findall(r"\d+", n)[-1]),
+    )
     for name in names:
         for tbl in ET.fromstring(z.read(name)).iter():
             if local(tbl.tag) != "tbl":
@@ -106,9 +132,18 @@ def read_hwpx_tables(hwpx):
                     addr = next((e for e in tc if local(e.tag) == "cellAddr"), None)
                     if addr is None:
                         continue
-                    cells[(int(addr.get("rowAddr")), int(addr.get("colAddr")))] = \
-                        fills.get(tc.get("borderFillIDRef"), {"bg": None, "borders": None})
-            tables.append({"rows": int(tbl.get("rowCnt", 0)), "cols": int(tbl.get("colCnt", 0)), "cells": cells})
+                    cells[(int(addr.get("rowAddr")), int(addr.get("colAddr")))] = (
+                        fills.get(
+                            tc.get("borderFillIDRef"), {"bg": None, "borders": None}
+                        )
+                    )
+            tables.append(
+                {
+                    "rows": int(tbl.get("rowCnt", 0)),
+                    "cols": int(tbl.get("colCnt", 0)),
+                    "cells": cells,
+                }
+            )
     return tables
 
 
@@ -135,7 +170,7 @@ def convert_table(tb, tid, parent, hwpx_tables, log, out):
                 log["size_remapped"].append(detail)
             else:
                 log["size_mismatch"].append(detail)
-                src = None                       # 맞출 수 없으면 색을 붙이지 않는다 (엉뚱한 칸에 붙는 것보다 낫다)
+                src = None  # 맞출 수 없으면 색을 붙이지 않는다 (엉뚱한 칸에 붙는 것보다 낫다)
     else:
         log["no_source"].append(tid)
 
@@ -160,29 +195,60 @@ def convert_table(tb, tid, parent, hwpx_tables, log, out):
                         parts.append(b["text"])
             else:
                 parts.append(c.get("text", ""))
-            style = src["cells"].get((row_map[r], col_map[k])) if src and r < len(row_map) and k < len(col_map) else None
+            style = (
+                src["cells"].get((row_map[r], col_map[k]))
+                if src and r < len(row_map) and k < len(col_map)
+                else None
+            )
             if src is not None and style is None:
                 log["cell_miss"] += 1
-            cells.append({"row": r, "col": k, "rowspan": rs, "colspan": cs,
-                          "text": " ".join(p.strip() for p in parts if p and p.strip()),
-                          "bg": (style or {}).get("bg"), "borders": (style or {}).get("borders")})
+            cells.append(
+                {
+                    "row": r,
+                    "col": k,
+                    "rowspan": rs,
+                    "colspan": cs,
+                    "text": " ".join(p.strip() for p in parts if p and p.strip()),
+                    "bg": (style or {}).get("bg"),
+                    "borders": (style or {}).get("borders"),
+                }
+            )
     log["tables"] += 1
-    out.append({"type": "table", "id": tid, "parent": parent, "rows": t["rows"], "cols": t["cols"],
-                "caption": "", "cells": cells, "has_children": bool(children),
-                "page": tb.get("pageNumber"), "source_id": t.get("sourceId")})
+    out.append(
+        {
+            "type": "table",
+            "id": tid,
+            "parent": parent,
+            "rows": t["rows"],
+            "cols": t["cols"],
+            "caption": "",
+            "cells": cells,
+            "has_children": bool(children),
+            "page": tb.get("pageNumber"),
+            "source_id": t.get("sourceId"),
+        }
+    )
     for j, child in enumerate(children, 1):
         convert_table(child, f"{tid}-{j}", tid, hwpx_tables, log, out)
 
 
-def extract_kordoc(src, doc_id, raw_dir):
+def extract_with_kordoc(src, doc_id, raw_dir):
     """[kordoc 추출] JSON + HWPX 두 번 변환해 공통 블록 목록을 만든다. 돌려주는 값: (블록 목록, 보완 기록)"""
     js, t_json = run_kordoc(src, raw_dir, doc_id)
     hwpx, t_hwpx = run_to_hwpx(src, raw_dir, doc_id)
     hwpx_tables = read_hwpx_tables(hwpx)
-    log = {"conversions": 2, "sec_json": round(t_json, 2), "sec_to_hwpx": round(t_hwpx, 2),
-           "hwpx_tables": len(hwpx_tables), "tables": 0, "no_source": [], "size_remapped": [], "size_mismatch": [],
-           "cell_miss": 0,
-           "page_count": js.get("pageCount")}
+    log = {
+        "conversions": 2,
+        "sec_json": round(t_json, 2),
+        "sec_to_hwpx": round(t_hwpx, 2),
+        "hwpx_tables": len(hwpx_tables),
+        "tables": 0,
+        "no_source": [],
+        "size_remapped": [],
+        "size_mismatch": [],
+        "cell_miss": 0,
+        "page_count": js.get("pageCount"),
+    }
     blocks, n = [], 0
     for b in js["blocks"]:
         page = b.get("pageNumber")
@@ -190,9 +256,23 @@ def extract_kordoc(src, doc_id, raw_dir):
             n += 1
             convert_table(b, str(n), None, hwpx_tables, log, blocks)
         elif b["type"] == "image":
-            blocks.append({"type": "image", "name": b.get("text", ""), "file": b.get("text"), "page": page})
+            blocks.append(
+                {
+                    "type": "image",
+                    "name": b.get("text", ""),
+                    "file": b.get("text"),
+                    "page": page,
+                }
+            )
         elif b["type"] == "heading":
-            blocks.append({"type": "text", "text": b.get("text", ""), "heading_level": b.get("level"), "page": page})
+            blocks.append(
+                {
+                    "type": "text",
+                    "text": b.get("text", ""),
+                    "heading_level": b.get("level"),
+                    "page": page,
+                }
+            )
         elif b.get("text"):
             blocks.append({"type": "text", "text": b["text"], "page": page})
     return blocks, log

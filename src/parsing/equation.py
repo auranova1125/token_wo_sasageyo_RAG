@@ -5,11 +5,26 @@
 한글은 식을 "{분자} over {분모}" 같은 글자로 저장한다. 이 프로젝트 문서에 나온 명령만 기호로 바꾸고,
 모르는 명령은 버리지 않고 그대로 남긴다.
 """
+
 import re
 
-SYMBOLS = {"TIMES": "×", "DIV": "÷", "CDOTS": "⋯", "BULLET": "•", "SUM": "∑", "SQRT": "√",
-           "LEQ": "≤", "GEQ": "≥", "NEQ": "≠", "LEFT": "", "RIGHT": "", "RM": "", "IT": "", "BOLD": ""}
-TOKEN = re.compile(r"[{}^_]|[^\s{}^_`~]+")            # `와 ~는 식 안의 빈칸
+SYMBOLS = {
+    "TIMES": "×",
+    "DIV": "÷",
+    "CDOTS": "⋯",
+    "BULLET": "•",
+    "SUM": "∑",
+    "SQRT": "√",
+    "LEQ": "≤",
+    "GEQ": "≥",
+    "NEQ": "≠",
+    "LEFT": "",
+    "RIGHT": "",
+    "RM": "",
+    "IT": "",
+    "BOLD": "",
+}
+TOKEN = re.compile(r"[{}^_]|[^\s{}^_`~]+")  # `와 ~는 식 안의 빈칸
 OPERATOR = re.compile(r"[-+=×÷/]")
 
 
@@ -63,6 +78,6 @@ def tidy(text):
 
 def equation_text(script):
     tokens, parts = TOKEN.findall(script), []
-    while tokens:                                       # 짝이 안 맞는 "}"가 있어도 뒤를 버리지 않는다
+    while tokens:  # 짝이 안 맞는 "}"가 있어도 뒤를 버리지 않는다
         parts.append(parse(tokens))
     return re.sub(r"\s+", " ", " ".join(p for p in parts if p))

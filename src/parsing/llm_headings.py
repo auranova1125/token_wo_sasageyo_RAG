@@ -6,16 +6,19 @@ LLM은 블록을 나누거나 합치지 않고 제목 정보(heading_level·head
 LLM에 주는 것: 목차(toc 블록) + 책갈피(PDF, 있을 때만) + blocks 표(block_id | type | page_start | content 앞부분).
 실험·결과: notebooks/ai_section.ipynb
 """
+
 import re
 from pathlib import Path
 
 from pydantic import BaseModel
 
-from parsing.common_rules import block_text
 from parsing.llm import call_llm
+from parsing.sections import block_text
 
-TEXT_CHARS = 80       # LLM에게 보내는 text 블록은 앞 80자 (제목을 고르는 데는 앞부분이면 충분)
-TABLE_CHARS = 60      # table·schedule·diagram 블록은 캡션 + 첫 줄 60자
+TEXT_CHARS = (
+    80  # LLM에게 보내는 text 블록은 앞 80자 (제목을 고르는 데는 앞부분이면 충분)
+)
+TABLE_CHARS = 60  # table·schedule·diagram 블록은 캡션 + 첫 줄 60자
 
 INSTRUCTIONS = """너는 공공 제안요청서(RFP)의 구조를 분석한다. 한글(HWP)·PDF 문서에서 추출한 blocks를 보고 절 제목인 블록을 고른다.
 
@@ -42,6 +45,7 @@ INSTRUCTIONS = """너는 공공 제안요청서(RFP)의 구조를 분석한다. 
 
 class Heading(BaseModel):
     """LLM 답 하나: block_id 블록이 level단계 절 제목, 제목 글자는 title."""
+
     block_id: str
     level: int
     title: str
@@ -49,6 +53,7 @@ class Heading(BaseModel):
 
 class Headings(BaseModel):
     """LLM 답 전체. responses.parse에 넘기면 이 모양의 JSON으로만 답한다."""
+
     headings: list[Heading]
 
 
@@ -62,7 +67,11 @@ def one_line(s, n):
 def toc_text(blocks):
     """LLM 입력의 목차: 목차로 분류된 블록의 글을 이어 붙인다.
     입력: blocks 블록 list / 출력: str (목차 없으면 빈 문자열)"""
-    return "\n".join(block_text(b).strip() for b in blocks if b.get("part") == "toc" and b["type"] in ("text", "table")).strip()
+    return "\n".join(
+        block_text(b).strip()
+        for b in blocks
+        if b.get("part") == "toc" and b["type"] in ("text", "table")
+    ).strip()
 
 
 def bookmarks(path):
@@ -72,8 +81,11 @@ def bookmarks(path):
     if path.suffix.lower() != ".pdf":
         return []
     import pymupdf
+
     with pymupdf.open(path) as doc:
-        return [[lv, title.strip(), page] for lv, title, page in doc.get_toc(simple=True)]
+        return [
+            [lv, title.strip(), page] for lv, title, page in doc.get_toc(simple=True)
+        ]
 
 
 def bookmark_text(path):
@@ -109,11 +121,19 @@ def blocks_table(blocks, document_id, with_page=False):
         if b["type"] == "text":
             kind, content = "text", one_line(b["text"], TEXT_CHARS)
         else:
-            kind = b["kind"] if b.get("kind") in ("diagram", "schedule") else "table"   # 도식은 서식 없이 글자만
-            first = next((line for line in block_text(b).split("\n") if line.strip()), "")
+            kind = (
+                b["kind"] if b.get("kind") in ("diagram", "schedule") else "table"
+            )  # 도식은 서식 없이 글자만
+            first = next(
+                (line for line in block_text(b).split("\n") if line.strip()), ""
+            )
             content = one_line((b.get("caption") or "") + " " + first, TABLE_CHARS)
         page = [str(b.get("page") or "")] if with_page else []
-        rows.append("| " + " | ".join([ids[i], kind] + page + [content.replace("|", "/")]) + " |")
+        rows.append(
+            "| "
+            + " | ".join([ids[i], kind] + page + [content.replace("|", "/")])
+            + " |"
+        )
     return "\n".join(rows)
 
 
@@ -135,7 +155,9 @@ WORD = re.compile(r"[가-힣A-Za-z0-9ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+")
 def grounded(title, blocks, i, guide):
     """지어낸 제목인지 검사: 제목의 낱말이 모두 그 블록·다음 두 블록·목차·책갈피에 있는가 (띄어쓰기 무시).
     입력: title 제목, blocks, i 블록 위치, guide 목차+책갈피 글 / 출력: bool (False면 버린다)"""
-    near = [blocks[i]["text"]] + [block_text(b) for b in blocks[i + 1:i + 3]] + [guide]
+    near = (
+        [blocks[i]["text"]] + [block_text(b) for b in blocks[i + 1 : i + 3]] + [guide]
+    )
     pool = re.sub(r"\s+", "", " ".join(near))
     return all(w in pool for w in WORD.findall(title))
 
@@ -144,16 +166,26 @@ def make_llm_headings(document_id, path, force=False, log=None):
     """finalize에 넘길 heading_fn을 만든다. 검사를 통과한 LLM 답으로 블록에 제목 정보를 붙인다.
     입력: document_id, path 원본 파일 경로, force True면 LLM을 다시 부름, log 기록을 받을 dict(선택)
     출력: 함수 llm_headings(blocks) → {"llm_headings": 쓴 답 수} (blocks는 제자리 수정)"""
+
     def llm_headings(blocks):
         # 1. 남아 있던 제목 정보 지우기
         for b in blocks:
             for k in ("heading_level", "heading_text", "heading_from"):
                 b.pop(k, None)
         # 2. LLM에 묻기 (저장한 답이 있으면 그것)
-        saved = call_llm("sections", document_id, INSTRUCTIONS, build_input(blocks, document_id, path), Headings, force)
+        saved = call_llm(
+            "sections",
+            document_id,
+            INSTRUCTIONS,
+            build_input(blocks, document_id, path),
+            Headings,
+            force,
+        )
         heads = saved["answer"]["headings"]
         guide = toc_text(blocks) + "\n" + bookmark_text(path)
-        where = {bid: i for i, bid in body_ids(blocks, document_id).items()}      # block_id → 블록 위치
+        where = {
+            bid: i for i, bid in body_ids(blocks, document_id).items()
+        }  # block_id → 블록 위치
         kept, dropped = 0, []
         # 3. 답 검사: 있는 text 블록인가, level ≥ 1인가, 지어내지 않았나 → 통과한 것만 붙인다
         for h in heads:
@@ -161,12 +193,29 @@ def make_llm_headings(document_id, path, force=False, log=None):
             if i >= 0 and blocks[i]["type"] == "text" and h["level"] >= 1:
                 ok = grounded(h["title"], blocks, i, guide)
             if ok:
-                blocks[i].update(heading_level=h["level"], heading_text=h["title"].strip(), heading_from="llm")
+                blocks[i].update(
+                    heading_level=h["level"],
+                    heading_text=h["title"].strip(),
+                    heading_from="llm",
+                )
                 kept += 1
             else:
-                dropped.append({**h, "블록 글": one_line(blocks[i]["text"], 60) if i >= 0 and blocks[i]["type"] == "text" else None})
+                dropped.append(
+                    {
+                        **h,
+                        "블록 글": one_line(blocks[i]["text"], 60)
+                        if i >= 0 and blocks[i]["type"] == "text"
+                        else None,
+                    }
+                )
         # 4. 토큰 수·버린 답 기록
         if log is not None:
-            log[document_id] = {**saved["usage"], "답": len(heads), "쓴 답": kept, "버린 답": dropped}
+            log[document_id] = {
+                **saved["usage"],
+                "답": len(heads),
+                "쓴 답": kept,
+                "버린 답": dropped,
+            }
         return {"llm_headings": kept}
+
     return llm_headings

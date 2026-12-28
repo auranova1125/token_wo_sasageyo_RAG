@@ -11,12 +11,15 @@
   - attributes: 표의 칸 구조, 제목 단계 등.
                 generated_image_caption은 뒤의 LLM 캡션 단계가 채우므로 파서는 넣지 않는다.
 """
+
 import csv
 import re
 import unicodedata
 from pathlib import Path
 
-from .common_rules import parse_toc, table_markdown, to_grid
+from .rendering import table_markdown
+from .sections import parse_toc
+from .tables import to_grid
 
 BLOCK_TYPES = {"text", "table", "schedule", "diagram", "image", "cover", "toc"}
 POSITION_KEYS = {"section", "page_start", "page_end", "image_path"}
@@ -26,7 +29,10 @@ METADATA_FIELDS = {
     "공고 차수": ("notice_round", int),
     "사업명": ("project_name", str),
     "사업 금액": ("budget", int),
-    "발주 기관": ("organization", list),   # 기관 이름 리스트. 중복 문서는 이름이 둘 (load_metadata)
+    "발주 기관": (
+        "organization",
+        list,
+    ),  # 기관 이름 리스트. 중복 문서는 이름이 둘 (load_metadata)
     "공개 일자": ("published_date", str),
     "입찰 참여 시작일": ("bid_start_date", str),
     "입찰 참여 마감일": ("bid_end_date", str),
@@ -69,22 +75,38 @@ def load_metadata(csv_path, duplicates=DUPLICATES):
     by_id = {}
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for i, row in enumerate(csv.DictReader(f)):
-            meta = {name: convert_value(row[col], typ) for col, (name, typ) in METADATA_FIELDS.items()}
+            meta = {
+                name: convert_value(row[col], typ)
+                for col, (name, typ) in METADATA_FIELDS.items()
+            }
             meta["budget"] = meta["budget"] or None
             by_id[f"F{i:03d}"] = meta
     for drop, keep in duplicates.items():
         if drop not in by_id or keep not in by_id:
             continue
-        names = (by_id[keep]["organization"] or []) + (by_id.pop(drop)["organization"] or [])
+        names = (by_id[keep]["organization"] or []) + (
+            by_id.pop(drop)["organization"] or []
+        )
         by_id[keep]["organization"] = list(dict.fromkeys(names)) or None
-    return {unicodedata.normalize("NFC", m["file_name"]): (did, m) for did, m in by_id.items()}
+    return {
+        unicodedata.normalize("NFC", m["file_name"]): (did, m)
+        for did, m in by_id.items()
+    }
 
 
 # ─── 블록 → 규격 ──────────────────────────────────────────────────────────
 def page_range(blocks):
     """블록들의 쪽 범위. 여러 쪽에 걸친 블록은 page_end도 갖고 있다."""
-    pages = [int(b[k]) for b in blocks for k in ("page", "page_end") if b.get(k) not in (None, "")]
-    return {"page_start": min(pages) if pages else None, "page_end": max(pages) if pages else None}
+    pages = [
+        int(b[k])
+        for b in blocks
+        for k in ("page", "page_end")
+        if b.get(k) not in (None, "")
+    ]
+    return {
+        "page_start": min(pages) if pages else None,
+        "page_end": max(pages) if pages else None,
+    }
 
 
 def block_content(b):
@@ -94,36 +116,60 @@ def block_content(b):
     if b["type"] == "image":
         return ""
     if b["kind"] == "diagram":
-        rows = [" | ".join(dict.fromkeys(t for t in row if t)) for row in to_grid(b, repeat=False)]
+        rows = [
+            " | ".join(dict.fromkeys(t for t in row if t))
+            for row in to_grid(b, repeat=False)
+        ]
         body = "\n".join(r for r in rows if r)
     else:
         body = table_markdown(b)
         if b["kind"] == "schedule":
-            body += "\n\n일정 막대 요약:\n" + "\n".join("- " + s for s in b["bars"]["summary"])
+            body += "\n\n일정 막대 요약:\n" + "\n".join(
+                "- " + s for s in b["bars"]["summary"]
+            )
     return ((b.get("caption") or "") + "\n" + body).strip()
 
 
 def block_attributes(b, table_block):
     """블록의 attributes. 값이 없는 항목은 넣지 않는다. 그림 경로는 attributes가 아니라 content·position에 둔다."""
     if b["type"] == "text":
-        a = {"heading_level": b.get("heading_level"), "heading_from": b.get("heading_from"),
-             "from_layout_table": b.get("from_table")}
+        a = {
+            "heading_level": b.get("heading_level"),
+            "heading_from": b.get("heading_from"),
+            "from_layout_table": b.get("from_table"),
+        }
     elif b["type"] == "image":
         a = {}
     else:
-        a = {"kind": b["kind"], "table_id": b["id"], "rows": b["rows"], "cols": b["cols"], "cells": b["cells"],
-             "caption": b.get("caption"), "parent_block_id": table_block.get(b.get("parent")),
-             "has_children": b.get("has_children"), "bars": b.get("bars")}
+        a = {
+            "kind": b["kind"],
+            "table_id": b["id"],
+            "rows": b["rows"],
+            "cols": b["cols"],
+            "cells": b["cells"],
+            "caption": b.get("caption"),
+            "parent_block_id": table_block.get(b.get("parent")),
+            "has_children": b.get("has_children"),
+            "bars": b.get("bars"),
+        }
     return {k: v for k, v in a.items() if v not in (None, "", [], {}, False)}
 
 
 def merged_block(block_id, kind, group, attributes):
     """표지·목차는 여러 블록을 한 블록으로 합친다. 그림은 [그림: 이름] 표시로 남긴다."""
-    text = "\n".join(f"[그림: {b.get('file') or b.get('name')}]" if b["type"] == "image" else block_content(b)
-                     for b in group)
-    return {"block_id": block_id, "type": kind, "content": text.strip(),
-            "position": {"section": None, **page_range(group)},
-            "attributes": {"merged_blocks": len(group), **attributes}}
+    text = "\n".join(
+        f"[그림: {b.get('file') or b.get('name')}]"
+        if b["type"] == "image"
+        else block_content(b)
+        for b in group
+    )
+    return {
+        "block_id": block_id,
+        "type": kind,
+        "content": text.strip(),
+        "position": {"section": None, **page_range(group)},
+        "attributes": {"merged_blocks": len(group), **attributes},
+    }
 
 
 def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
@@ -134,8 +180,11 @@ def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
     # 원본 표 번호 → 그 표가 들어간 block_id (표 안의 표가 부모를 가리키는 데 쓴다)
     table_block = {}
     ids = [f"{document_id}-b{i:04d}" for i in range(1, len(parts["body"]) + 1)]
-    for bid, group in [(f"{document_id}-cover", parts["cover"]), (f"{document_id}-toc", parts["toc"]),
-                       *((i, [b]) for i, b in zip(ids, parts["body"]))]:
+    for bid, group in [
+        (f"{document_id}-cover", parts["cover"]),
+        (f"{document_id}-toc", parts["toc"]),
+        *((i, [b]) for i, b in zip(ids, parts["body"])),
+    ]:
         for b in group:
             tid = b["id"] if b["type"] == "table" else b.get("from_table")
             if tid:
@@ -145,20 +194,43 @@ def to_spec(blocks, document_id, source_path, metadata, image_dir=None):
     if parts["cover"]:
         out.append(merged_block(f"{document_id}-cover", "cover", parts["cover"], {}))
     if parts["toc"]:
-        entries = [{k: e[k] for k in ("title", "level", "page")} for e in parse_toc(blocks)]
-        out.append(merged_block(f"{document_id}-toc", "toc", parts["toc"], {"entries": entries}))
+        entries = [
+            {k: e[k] for k in ("title", "level", "page")} for e in parse_toc(blocks)
+        ]
+        out.append(
+            merged_block(
+                f"{document_id}-toc", "toc", parts["toc"], {"entries": entries}
+            )
+        )
     for bid, b in zip(ids, parts["body"]):
         kind = b["type"]
         if kind == "table" and b["kind"] in ("diagram", "schedule"):
             kind = b["kind"]
-        position = {"section": " > ".join(b.get("heading_path") or []) or None, **page_range([b])}
+        position = {
+            "section": " > ".join(b.get("heading_path") or []) or None,
+            **page_range([b]),
+        }
         content = block_content(b)
         if kind == "image":
-            position["image_path"] = f"{image_dir}/{b['file']}" if image_dir and b.get("file") else None
+            position["image_path"] = (
+                f"{image_dir}/{b['file']}" if image_dir and b.get("file") else None
+            )
             content = b.get("file") or ""
-        out.append({"block_id": bid, "type": kind, "content": content, "position": position,
-                    "attributes": block_attributes(b, table_block)})
-    return {"document_id": document_id, "source_path": source_path, "metadata": metadata, "blocks": out}
+        out.append(
+            {
+                "block_id": bid,
+                "type": kind,
+                "content": content,
+                "position": position,
+                "attributes": block_attributes(b, table_block),
+            }
+        )
+    return {
+        "document_id": document_id,
+        "source_path": source_path,
+        "metadata": metadata,
+        "blocks": out,
+    }
 
 
 # ─── 검사 ────────────────────────────────────────────────────────────────
@@ -175,11 +247,17 @@ def validate(doc, root=None):
         errors.append("원본 파일이 없음")
     types = dict(METADATA_FIELDS.values())
     if set(doc["metadata"]) != set(types):
-        errors.append(f"metadata 필드가 다름: {sorted(set(doc['metadata']) ^ set(types))}")
+        errors.append(
+            f"metadata 필드가 다름: {sorted(set(doc['metadata']) ^ set(types))}"
+        )
     for k, v in doc["metadata"].items():
         if v is not None and k in types and type(v) is not types[k]:
             errors.append(f"metadata.{k} 자료형이 {types[k].__name__}가 아님")
-        elif types.get(k) is list and v is not None and (not v or not all(isinstance(x, str) and x for x in v)):
+        elif (
+            types.get(k) is list
+            and v is not None
+            and (not v or not all(isinstance(x, str) and x for x in v))
+        ):
             errors.append(f"metadata.{k}가 빈 리스트이거나 글자가 아닌 원소가 있음")
 
     blocks = doc["blocks"]
@@ -189,7 +267,11 @@ def validate(doc, root=None):
     if len(ids) != len(blocks):
         errors.append("block_id 중복")
     for b in blocks:
-        bid, pos, attrs = b["block_id"], b.get("position") or {}, b.get("attributes") or {}
+        bid, pos, attrs = (
+            b["block_id"],
+            b.get("position") or {},
+            b.get("attributes") or {},
+        )
         if set(b) - {"block_id", "type", "content", "position", "attributes"}:
             errors.append(f"{bid} 규격에 없는 필드")
         if b["type"] not in BLOCK_TYPES:
@@ -199,22 +281,28 @@ def validate(doc, root=None):
         if set(pos) - POSITION_KEYS:
             errors.append(f"{bid} position에 다른 키")
         start, end = pos.get("page_start"), pos.get("page_end")
-        if (start is None) != (end is None) or (start is not None and not 1 <= start <= end):
+        if (start is None) != (end is None) or (
+            start is not None and not 1 <= start <= end
+        ):
             errors.append(f"{bid} 쪽 범위 {start}~{end}")
         if attrs.get("parent_block_id", bid) not in ids:
             errors.append(f"{bid} 부모 표가 없음")
         if b["type"] == "image":
             path = pos.get("image_path")
             if not path or not b["content"] or path.rsplit("/", 1)[-1] != b["content"]:
-                errors.append(f"{bid} 그림 경로가 없거나 content가 position.image_path의 파일명과 다름")
+                errors.append(
+                    f"{bid} 그림 경로가 없거나 content가 position.image_path의 파일명과 다름"
+                )
             elif "/" in b["content"] or "\\" in b["content"]:
-                errors.append(f"{bid} 그림 content가 파일명이 아님 (경로는 position.image_path에)")
+                errors.append(
+                    f"{bid} 그림 content가 파일명이 아님 (경로는 position.image_path에)"
+                )
             elif Path(path).is_absolute() or "\\" in path:
                 errors.append(f"{bid} 그림 경로가 / 구분 상대 경로가 아님")
             elif root and not (Path(root) / path).is_file():
                 errors.append(f"{bid} 그림 파일이 없음")
     kinds = [b["type"] for b in blocks]
     front = [k for k in ("cover", "toc") if k in kinds]
-    if kinds[:len(front)] != front or any(kinds.count(k) > 1 for k in front):
+    if kinds[: len(front)] != front or any(kinds.count(k) > 1 for k in front):
         errors.append("cover·toc가 맨 앞에 한 번씩이 아님")
     return errors
