@@ -3,3 +3,4 @@ questions_path: evaluation/datasets/synthetic_questions.json
 documents_directory: data/synthetic_examples/parsed
 rag_config_path: configs/rag.yaml
 output_directory: artifacts/evaluation
+judge_model: gpt-6-luna

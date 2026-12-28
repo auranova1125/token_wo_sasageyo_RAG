@@ -65,6 +65,11 @@ def _case_record(question, capture, events, elapsed, status, error):
     usage = summarize_token_usage(
         [e.get("usage") for e in events if e["event"] == "token_usage"]
     )
+    if status != "completed":
+        usage["token_usage_complete"] = False
+        if not any(event["event"] == "token_usage" for event in events):
+            for field in ("input_tokens", "output_tokens", "total_tokens"):
+                usage[field] = None
     return {
         "question_id": question["question_id"],
         "question": question["question"],

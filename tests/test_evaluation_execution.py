@@ -215,3 +215,31 @@ def test_saved_experiment_can_be_scored_without_rag_or_api(
     path.write_text(json.dumps(changed, ensure_ascii=False))
     with pytest.raises(ValueError, match="질문 스냅샷"):
         pipeline.evaluate_experiment(directory)
+
+
+def test_experiment_query_and_retrieval_comparison(config, monkeypatch, fake_rag):
+    from src.evaluation.analysis import (
+        compare_retrieval,
+        inspect_case,
+        list_evaluations,
+        list_experiments,
+    )
+
+    monkeypatch.setattr(
+        pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
+    )
+    directory = pipeline.run_experiment(config)
+    evaluation = pipeline.evaluate_experiment(directory)
+    experiments = list_experiments(config.output_directory)
+    assert experiments.iloc[0]["experiment_id"] == directory.name
+    assert experiments.iloc[0]["total_tokens"] > 0
+    assert list_evaluations(directory).iloc[0]["kind"] == "retrieval"
+    assert (
+        inspect_case(directory, "S001")["run"]["retrieved_chunks"][0]["chunk_id"]
+        == "abc123"
+    )
+    compared = compare_retrieval([evaluation])
+    assert compared["k"].tolist() == [1, 3, 5]
+    assert (
+        compared.iloc[-1]["retrieval_samples"] == 6
+    )  # 근거 없는 질문·메타데이터 전용·검색 실패는 제외한다.

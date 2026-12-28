@@ -13,6 +13,7 @@ class EvaluationConfig:
     documents_directory: Path
     rag_config_path: Path
     output_directory: Path
+    judge_model: str = "gpt-6-luna"
 
 
 def load_config(path: str | Path, *, project_root: str | Path) -> EvaluationConfig:
@@ -56,4 +57,7 @@ def load_config(path: str | Path, *, project_root: str | Path) -> EvaluationConf
             raise ValueError(f"{field}가 프로젝트 루트 밖을 가리킵니다.")
         paths[field] = resolved
 
-    return EvaluationConfig(project_root=project_root, **paths)
+    judge_model = data.get("judge_model", "gpt-6-luna")
+    if not isinstance(judge_model, str) or not judge_model.strip():
+        raise ValueError("judge_model은 비어 있지 않은 문자열이어야 합니다.")
+    return EvaluationConfig(project_root=project_root, judge_model=judge_model, **paths)
