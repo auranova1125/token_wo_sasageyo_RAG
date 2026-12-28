@@ -202,9 +202,9 @@ def test_missing_collection_does_not_create_api_clients(config, components, open
 def test_full_pipeline_with_real_chroma_and_context(
     config, monkeypatch, open_chain, caplog
 ):
+    from src.common.schemas import DocumentMetadata
     from src.data_pipeline.chunking import chunk_document
     from src.data_pipeline.config import StorageConfig
-    from src.data_pipeline.schemas import DocumentMetadata
     from src.data_pipeline.storage import save_chunks
 
     metadata = {field: None for field in DocumentMetadata.__annotations__}

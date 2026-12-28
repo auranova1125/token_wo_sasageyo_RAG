@@ -1,15 +1,24 @@
-"""한글 수식 편집기의 식(스크립트)을 읽을 수 있는 글로 바꾼다.
+"""한글 수식 편집기의 식(스크립트)을 읽을 수 있는 글로 바꾼다."""
 
-예: 평점=입찰가격평가`배점한도 TIMES LEFT ( {최저입찰가격} over {해당입찰가격} RIGHT )
- → 평점 = 입찰가격평가 배점한도 × (최저입찰가격 / 해당입찰가격)
-한글은 식을 "{분자} over {분모}" 같은 글자로 저장한다. 이 프로젝트 문서에 나온 명령만 기호로 바꾸고,
-모르는 명령은 버리지 않고 그대로 남긴다.
-"""
 import re
 
-SYMBOLS = {"TIMES": "×", "DIV": "÷", "CDOTS": "⋯", "BULLET": "•", "SUM": "∑", "SQRT": "√",
-           "LEQ": "≤", "GEQ": "≥", "NEQ": "≠", "LEFT": "", "RIGHT": "", "RM": "", "IT": "", "BOLD": ""}
-TOKEN = re.compile(r"[{}^_]|[^\s{}^_`~]+")            # `와 ~는 식 안의 빈칸
+SYMBOLS = {
+    "TIMES": "×",
+    "DIV": "÷",
+    "CDOTS": "⋯",
+    "BULLET": "•",
+    "SUM": "∑",
+    "SQRT": "√",
+    "LEQ": "≤",
+    "GEQ": "≥",
+    "NEQ": "≠",
+    "LEFT": "",
+    "RIGHT": "",
+    "RM": "",
+    "IT": "",
+    "BOLD": "",
+}
+TOKEN = re.compile(r"[{}^_]|[^\s{}^_`~]+")  # `와 ~는 식 안의 빈칸
 OPERATOR = re.compile(r"[-+=×÷/]")
 
 
@@ -63,6 +72,23 @@ def tidy(text):
 
 def equation_text(script):
     tokens, parts = TOKEN.findall(script), []
-    while tokens:                                       # 짝이 안 맞는 "}"가 있어도 뒤를 버리지 않는다
+    while tokens:  # 짝이 안 맞는 "}"가 있어도 뒤를 버리지 않는다
         parts.append(parse(tokens))
     return re.sub(r"\s+", " ", " ".join(p for p in parts if p))
+
+
+def fill_equations(blocks, equations):
+    """글에 남겨 둔 수식 자리(\\x01번호\\x02)를 읽을 수 있는 식으로 바꾼다."""
+
+    def fill(text):
+        return re.sub(
+            r"\x01(\d+)\x02", lambda m: equations.get(int(m.group(1)), ""), text
+        )
+
+    for b in blocks:
+        if b["type"] == "text":
+            b["text"] = fill(b["text"])
+        elif b["type"] == "table":
+            b["caption"] = fill(b["caption"])
+            for c in b["cells"]:
+                c["text"] = fill(c["text"])

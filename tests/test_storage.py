@@ -9,9 +9,9 @@ import pytest
 from chromadb.api.models.Collection import Collection
 from chromadb.config import Settings
 
+from src.common.schemas import DocumentMetadata
 from src.data_pipeline import storage
 from src.data_pipeline.config import StorageConfig
-from src.data_pipeline.schemas import DocumentMetadata
 from src.data_pipeline.storage import select_storage_chunks
 
 

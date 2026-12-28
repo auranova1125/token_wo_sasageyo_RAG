@@ -37,7 +37,7 @@ LABELS = {
                 r"계\s*약\s*기\s*간", r"수\s*행\s*기\s*간"],
 }
 SUBMIT_HEAD = re.compile(r"제\s*출\s*(방\s*법|방\s*식|요\s*령|장\s*소)")
-SUBMIT_HOW = re.compile(r"전자\s*(입찰|제출|조달)|나라장터|e-?발주|직접\s*방문|방문\s*제출|직접\s*제출|우편|온라인\s*제출|이메일|e-?mail", re.I)
+SUBMIT_HOW = re.compile(r"전자\s*(입찰|제출|조달)|나라장터|e-?발주|직접\s*방문|방문\s*제출|직접\s*제출|우편|온라인\s*제출|이메일|e-?mail", re.IGNORECASE)
 
 
 def looks_empty(val):

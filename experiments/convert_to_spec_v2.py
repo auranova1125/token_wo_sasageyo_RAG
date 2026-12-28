@@ -10,7 +10,7 @@ v1(check_pipeline_spec.py)과 달라진 점
   - cover: 목차 앞 블록을 하나로 합친 것 (목차가 없는 문서는 표지도 없음, 지금 규칙과 같음)
   - toc:   목차 블록을 하나로 합친 것. attributes.entries에 목차 항목(제목·단계·인쇄 쪽 번호)을 넣는다.
            목차가 없는 문서는 넣지 않는다.
-  - 본문:  제목은 목차 + 번호 모양 규칙(common_rules.toc_headings)으로 정하고, position.section에 절 제목 경로.
+  - 본문:  제목은 목차 + 번호 모양 규칙(sections.toc_headings)으로 정하고, position.section에 절 제목 경로.
            attributes.heading_from = "toc"(목차로 찾은 제목) / "rule"(번호 규칙으로 찾은 작은 제목)
   - 쪽: olefile은 null, kordoc은 추정값 (v1과 같음)
 
@@ -34,7 +34,7 @@ sys.path.insert(0, str(ROOT / "experiments"))
 from check_pipeline_spec import META_COLS, attributes_of, block_markdown
 from run_toc_headings import apply, load
 
-from parsing.common_rules import parse_toc
+from parsing.postprocessing.document_structure import parse_toc
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "pipeline_v2"

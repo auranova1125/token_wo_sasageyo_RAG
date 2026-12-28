@@ -145,3 +145,16 @@ def test_invalid_image_filename_is_logged_without_losing_other_blocks(
     assert event["event"] == "image_validation_failed"
     assert event["reason"] == "invalid_image_filename"
     assert event["block_id"] == image["block_id"]
+
+
+@pytest.mark.parametrize(
+    ("caption", "logged"), [("", False), (" ", True), (None, True)]
+)
+def test_only_empty_string_caption_is_accepted_as_intentional(
+    document, caplog, caption, logged
+):
+    image = next(block for block in document["blocks"] if block["type"] == "image")
+    image["attributes"]["generated_image_caption"] = caption
+    assert validate_document(document) is document
+    reasons = [record.event_payload["reason"] for record in caplog.records]
+    assert reasons == (["invalid_generated_image_caption"] if logged else [])

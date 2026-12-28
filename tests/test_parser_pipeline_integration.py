@@ -12,7 +12,9 @@ from src.data_pipeline.chunking import chunk_document
 from src.data_pipeline.config import EmbeddingConfig, StorageConfig
 from src.data_pipeline.document_input import load_documents
 from src.data_pipeline.storage import read_chunks, save_chunks
-from src.parsing.spec import METADATA_FIELDS, load_metadata, to_spec, validate
+from src.parsing.document_format import build_document, collect_document_errors
+from src.parsing.document_input import METADATA_FIELDS, load_metadata
+from src.parsing.postprocessing.block_processing import assign_block_ids
 from src.rag.config import RetrievalConfig
 from src.rag.retrieval import open_collection, retrieve_chunks
 
@@ -44,13 +46,15 @@ def test_parser_metadata_survives_ingestion_and_retrieval(
     duplicates = {"F001": "F000"} if merge_duplicates else {}
     document_id, metadata = load_metadata(csv_path, duplicates=duplicates)["a.hwp"]
     expected = ["기관A", "기관B"] if merge_duplicates else ["기관A"]
-    document = to_spec(
-        [{"type": "text", "text": "제안서는 전자 제출합니다.", "part": "body"}],
+    blocks = [{"type": "text", "text": "제안서는 전자 제출합니다.", "part": "body"}]
+    assign_block_ids(blocks, document_id)
+    document = build_document(
+        blocks,
         document_id,
         "data/raw/documents/a.hwp",
         metadata,
     )
-    assert validate(document) == []
+    assert collect_document_errors(document) == []
     path = tmp_path / f"{document_id}.json"
     path.write_text(json.dumps(document), encoding="utf-8")
     chunks = chunk_document(load_documents(path)[0], chunk_size=1500, chunk_overlap=150)

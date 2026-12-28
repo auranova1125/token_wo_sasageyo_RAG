@@ -1,6 +1,12 @@
 # common 모듈 가이드
 
-데이터 준비와 RAG에서 공통으로 사용하는 임베딩 요청·로깅 기능이다. 청크 구성·검색·답변 정책은 각 처리 모듈이 담당한다.
+파싱·데이터 준비·RAG가 공유하는 문서 형식, 임베딩 요청, 로깅 기능이다. 청크 구성·검색·답변 정책은 각 처리 모듈이 담당한다.
+
+## 공유 문서 형식
+
+`schemas.py`의 `BlockType`, `PositionInfo`, `ParsedBlock`, `DocumentMetadata`, `ParsedDocument`를 세 모듈이 같은 정의로 사용한다. 문서 JSON의 필드·자료형은 유지하며 타입 정의 위치만 공유한다. `TypedDict`는 계약을 표현하고, 실제 값 검증과 실패 정책은 각 처리 모듈이 담당한다.
+
+청크·적재 결과는 `data_pipeline/schemas.py`, 검색·답변 결과는 `rag/schemas.py`, 파싱 내부 입력·실행 결과는 `parsing/schemas.py`에서 정의한다.
 
 ## 임베딩
 

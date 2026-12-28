@@ -7,8 +7,9 @@ import pandas as pd
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src.common.logging_utils import log_event
+from src.common.schemas import ParsedDocument
 
-from .schemas import Chunk, ParsedDocument
+from .schemas import Chunk
 
 
 def chunk_document(
@@ -20,7 +21,7 @@ def chunk_document(
     """검증된 ParsedDocument를 Chunk 행의 DataFrame으로 변환한다.
 
     텍스트만 글자 수로 나누고 표·일정표·도식·이미지는 한 블록을 한 청크로 유지한다.
-    표지·목차와 빈 텍스트는 제외하며 빈 결과에도 Chunk 컬럼을 유지한다.
+    표지·목차와 빈 텍스트, 캡션이 빈 문자열인 이미지는 제외하며 빈 결과에도 Chunk 컬럼을 유지한다.
     """
     if chunk_size <= 0 or not 0 <= chunk_overlap < chunk_size:
         log_event(
@@ -70,6 +71,19 @@ def chunk_document(
                 )
                 continue
             content_segments = splitter.split_text(block["content"])
+        elif (
+            block["type"] == "image"
+            and block.get("attributes", {}).get("generated_image_caption") == ""
+        ):
+            # 점·빈 여백·로고는 캡션 단계에서 일부러 비운다. 캡션 누락은 임베딩 단계의 오류로 남긴다.
+            log_event(
+                __name__,
+                "chunk_skipped",
+                context=block,
+                document_id=document["document_id"],
+                reason="empty_image_caption",
+            )
+            continue
         else:
             # 표·일정표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
             content_segments = [block["content"]]
