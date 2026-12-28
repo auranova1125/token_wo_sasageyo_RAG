@@ -1,11 +1,4 @@
-"""LLM 공통 호출. 절 제목(llm_headings)과 도식(llm_diagrams)이 함께 쓴다.
-
-- API 키는 프로젝트 루트의 .env(OPENAI_API_KEY)에서 읽는다. 코드에 키를 적지 않는다.
-- 응답은 data/processed/llm_sections/{task}/{document_id}.json에 저장한다 (data/는 Git 제외).
-  모델·지시문·입력이 같으면 저장한 답을 쓰고 API를 부르지 않는다 (비용·재현성).
-- store=False: OpenAI 쪽에 응답을 남기지 않는다 (RFP 비밀유지).
-실험 노트북: notebooks/ai_section.ipynb (같은 저장 위치·같은 열쇠라 저장한 답을 함께 쓴다)
-"""
+"""LLM 공통 호출. 절 제목(llm_headings)과 도식(llm_diagrams)이 함께 쓴다."""
 
 import base64
 import hashlib
@@ -46,14 +39,9 @@ def call_llm(
     image=None,
     key_text=None,
 ):
-    """LLM 답을 schema(pydantic) 모양으로 받아 cache/{task}/{document_id}.json에 저장한다.
-    입력: task 작업 이름("sections"/"diagrams"), document_id, instructions 지시문, text 입력, schema pydantic 클래스,
-          force True면 저장한 답을 무시하고 다시 부름,
-          image PNG bytes(또는 그것을 만드는 함수)를 주면 그림 다음에 text를 붙여 보낸다 (도식의 칸 그림).
-                함수는 저장한 답이 없어 API를 부를 때만 불린다,
-          key_text 열쇠에 text 대신 쓸 글 (그림 바이트는 환경·글꼴마다 달라 열쇠에 쓰지 않으므로, 그림의 바탕 글을 준다)
-          document_id 자리에는 저장 파일 이름이 들어간다 (도식은 block_id)
-    출력: dict {"key", "model", "usage": {input, output, reasoning}, "answer": 답}"""
+    """구조화 LLM 응답을 반환하고 모델·지시문·입력 기준 캐시에 저장한다.
+
+    캐시가 일치하면 API를 호출하지 않는다. image 함수는 새 요청에만 실행한다."""
     key = hashlib.sha256(
         (model + instructions + (text if key_text is None else key_text)).encode(
             "utf-8"

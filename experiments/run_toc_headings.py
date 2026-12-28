@@ -2,8 +2,8 @@
 
 새로 추출하지 않는다. 지금 결과물(extract/{도구}/D01~D10.json)의 제목만 세 가지 방식으로 다시 정해 본다.
   A. 지금          : olefile = 번호 모양 규칙, kordoc = kordoc 자체 판단 (지금 결과물 그대로)
-  B. 번호 규칙      : 두 도구 모두 번호 모양 규칙 (olefile_extract.detect_headings)
-  C. 목차 + 번호 규칙 : 두 도구 모두 common_rules.toc_headings
+  B. 번호 규칙      : 두 도구 모두 번호 모양 규칙 (sections.detect_headings)
+  C. 목차 + 번호 규칙 : 두 도구 모두 sections.toc_headings
                      (목차 항목을 본문에서 찾아 제목으로, 목차에 없는 작은 제목은 번호 규칙으로 그 아래 단계에)
 
 채점 기준은 문서의 목차다. 목차에 있는 제목은 그 문서가 스스로 밝힌 "정답 제목"이므로,
@@ -33,8 +33,13 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "experiments"))
 import check_pipeline_spec as cps
 
-from parsing.common_rules import add_heading_path, parse_toc, toc_headings, toc_same
-from parsing.olefile_extract import detect_headings
+from parsing.sections import (
+    add_heading_path,
+    detect_headings,
+    parse_toc,
+    toc_headings,
+    toc_same,
+)
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "toc_headings"

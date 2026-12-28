@@ -1,16 +1,4 @@
-"""파싱한 블록을 팀 공통 입출력 규격(JSON 한 개 = 원본 문서 한 건)으로 바꾸고 검사한다.
-
-문서:  document_id · source_path · metadata · blocks
-블록:  block_id · type(text/table/schedule/diagram/image/cover/toc) · content · position · attributes
-  - blocks 순서 = 원본 읽기 순서: [cover] → [toc] → 본문
-  - schedule: 색 막대가 있는 일정표 (content에 ■ 표시와 일정 막대 요약)
-  - image:    content = 그림 파일명만 (예: F034_img001.png), position.image_path = 프로젝트 기준 경로
-              (data/images/{document_id}/{파일명}). 팀 DATA_LAYOUT.md: RAG가 {image_directory}/{document_id}/{content}로 조합한다
-  - diagram:  --diagrams로 만들면 content = 캡션 + ```mermaid flowchart TD``` (llm_diagrams). 연결 표가 아니면 table로 바뀐다
-  - position:   section(절 제목 경로), page_start, page_end(모르면 null), image_path(그림 블록의 그림 경로)
-  - attributes: 표의 칸 구조, 제목 단계 등.
-                generated_image_caption은 뒤의 LLM 캡션 단계가 채우므로 파서는 넣지 않는다.
-"""
+"""파싱한 블록을 팀 공통 입출력 규격(JSON 한 개 = 원본 문서 한 건)으로 바꾸고 검사한다."""
 
 import csv
 import re
@@ -65,13 +53,9 @@ DUPLICATES = {"F015": "F053", "F046": "F021"}
 
 
 def load_metadata(csv_path, duplicates=DUPLICATES):
-    """data_list.csv를 읽어 {파일명: (document_id, metadata)}로 돌려준다.
-    document_id는 행 번호(0부터)로 만든다: 34번 행 → F034.
-    사업 금액 0원은 None(금액 모름)으로 바꾼다. 실제 금액이 아니라 기재되지 않은 값이고(F034 원본에는 예산이 있음),
-    0으로 두면 "1억 원 이하" 같은 금액 필터에 잘못 걸린다. 실제 예산은 본문 블록에서 찾을 수 있다.
-    organization은 기관 이름 리스트다. duplicates의 빠지는 행은 결과에 넣지 않고, 그 발주 기관을
-    남기는 행 리스트 뒤에 덧붙인다: ["기관A", "기관B"]. "기관A, 기관B" 한 문자열로 이으면 Chroma에서
-    organization $contains "기관B"로 거를 수 없다 (리스트 원소가 정확히 같아야 걸린다)."""
+    """CSV를 읽어 {원본 파일명: (document_id, metadata)}를 반환한다.
+
+    목록 행의 ID를 유지하며 중복 문서의 기관명을 합친다. 빈 값과 예산 0은 None이다."""
     by_id = {}
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for i, row in enumerate(csv.DictReader(f)):

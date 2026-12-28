@@ -43,12 +43,9 @@ def fill_equations(blocks, equations):
 
 
 def extract_with_olefile(path, image_dir=None, doc_id="doc"):
-    """[olefile 추출] hwp를 서식 정보까지 담은 블록 목록으로 읽는다 (공통 블록 형식: common_rules.py 참고).
+    """HWP를 서식·중첩 표·수식을 보존한 블록 목록으로 반환한다.
 
-    읽는 것: 본문 글, 수식(글로 바꿔 원래 자리에), 표(칸 위치·합침·높이·배경색·테두리·캡션), 표 안의 표(따로),
-            꾸미기용 표(표 안의 표를 나누기 전에 글로, 안의 표는 제자리에), 그림 자리(+파일 저장).
-    버리는 것: 머리말·꼬리말 (쪽마다 반복되는 장식).
-    """
+    image_dir가 있으면 본문에 쓰인 이미지를 저장한다. 파일 읽기 실패는 전달한다."""
     with olefile.OleFileIO(str(path)) as f:
         props = struct.unpack_from("<I", f.openstream("FileHeader").read(), 36)[0]
         if props & 0b110:

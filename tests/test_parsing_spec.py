@@ -1,4 +1,5 @@
 """규격 변환 테스트. RFP 내용 없이 만든 예시 블록만 쓴다."""
+
 import sys
 from pathlib import Path
 
@@ -17,26 +18,58 @@ META = {name: None for name, _ in METADATA_FIELDS.values()}
 
 
 def cell(text):
-    return {"row": 0, "col": 0, "rowspan": 1, "colspan": 1, "text": text, "bg": None, "borders": None}
+    return {
+        "row": 0,
+        "col": 0,
+        "rowspan": 1,
+        "colspan": 1,
+        "text": text,
+        "bg": None,
+        "borders": None,
+    }
 
 
 def table(tid, parent, part, kind="data"):
-    return {"type": "table", "id": tid, "parent": parent, "rows": 1, "cols": 1, "caption": "", "kind": kind,
-            "cells": [cell("값")], "part": part}
+    return {
+        "type": "table",
+        "id": tid,
+        "parent": parent,
+        "rows": 1,
+        "cols": 1,
+        "caption": "",
+        "kind": kind,
+        "cells": [cell("값")],
+        "part": part,
+    }
 
 
 def sample():
-    schedule = {**table("2", None, "body", "schedule"),
-                "bars": {"summary": ["분석: M+1 ~ M+2"]}}
-    return to_spec([
-        {"type": "text", "text": "사업명", "part": "cover"},
-        table("1", None, "cover"),
-        {"type": "text", "text": "1. 개요\t1", "part": "toc"},
-        {"type": "text", "text": "1. 개요", "part": "body", "heading_path": ["1. 개요"], "page": 3, "page_end": 4},
-        table("1-1", "1", "body"),
-        {"type": "image", "name": "a.png", "file": "a.png", "part": "body"},
-        schedule,
-    ], "F000", "data/raw/documents/x.hwp", META, "data/images/F000")
+    schedule = {
+        **table("2", None, "body", "schedule"),
+        "bars": {"summary": ["분석: M+1 ~ M+2"]},
+    }
+    return to_spec(
+        [
+            {"type": "text", "text": "사업명", "part": "cover"},
+            table("1", None, "cover"),
+            {"type": "text", "text": "1. 개요\t1", "part": "toc"},
+            {
+                "type": "text",
+                "text": "1. 개요",
+                "part": "body",
+                "heading_path": ["1. 개요"],
+                "page": 3,
+                "page_end": 4,
+            },
+            table("1-1", "1", "body"),
+            {"type": "image", "name": "a.png", "file": "a.png", "part": "body"},
+            schedule,
+        ],
+        "F000",
+        "data/raw/documents/x.hwp",
+        META,
+        "data/images/F000",
+    )
 
 
 def test_convert_value():
@@ -50,31 +83,60 @@ def test_convert_value():
 
 def test_load_metadata(tmp_path):
     f = tmp_path / "list.csv"
-    f.write_text(",".join(METADATA_FIELDS) + "\n" + "2024,1.0,이름,,기관,d,,d,요약,hwp,a.hwp\n"
-                 + ",0.0,이름,0.0,기관,d,,d,요약,hwp,b.hwp\n", encoding="utf-8")
+    f.write_text(
+        ",".join(METADATA_FIELDS)
+        + "\n"
+        + "2024,1.0,이름,,기관,d,,d,요약,hwp,a.hwp\n"
+        + ",0.0,이름,0.0,기관,d,,d,요약,hwp,b.hwp\n",
+        encoding="utf-8",
+    )
     did, meta = load_metadata(f)["a.hwp"]
     assert did == "F000"
-    assert (meta["notice_id"], meta["notice_round"], meta["budget"]) == ("2024", 1, None)
+    assert (meta["notice_id"], meta["notice_round"], meta["budget"]) == (
+        "2024",
+        1,
+        None,
+    )
     _, meta = load_metadata(f)["b.hwp"]
-    assert (meta["notice_round"], meta["budget"]) == (0, None)      # 0차는 그대로, 0원은 금액 모름
+    assert (meta["notice_round"], meta["budget"]) == (
+        0,
+        None,
+    )  # 0차는 그대로, 0원은 금액 모름
 
 
 def test_load_metadata_duplicates(tmp_path):
     f = tmp_path / "list.csv"
-    f.write_text(",".join(METADATA_FIELDS) + "\n" + ",,이름,,기관B,d,,d,요약,hwp,b.hwp\n"
-                 + "2024,0.0,이름,,기관A,d,,d,요약,hwp,a.hwp\n", encoding="utf-8")
+    f.write_text(
+        ",".join(METADATA_FIELDS)
+        + "\n"
+        + ",,이름,,기관B,d,,d,요약,hwp,b.hwp\n"
+        + "2024,0.0,이름,,기관A,d,,d,요약,hwp,a.hwp\n",
+        encoding="utf-8",
+    )
     out = load_metadata(f, duplicates={"F000": "F001"})
-    assert list(out) == ["a.hwp"]                                   # 빠지는 행은 없음, 번호는 그대로
+    assert list(out) == ["a.hwp"]  # 빠지는 행은 없음, 번호는 그대로
     did, meta = out["a.hwp"]
-    assert (did, meta["notice_id"], meta["organization"]) == ("F001", "2024", ["기관A", "기관B"])  # 따로따로
+    assert (did, meta["notice_id"], meta["organization"]) == (
+        "F001",
+        "2024",
+        ["기관A", "기관B"],
+    )  # 따로따로
 
 
 def test_organization_is_list(tmp_path):
     f = tmp_path / "list.csv"
-    f.write_text(",".join(METADATA_FIELDS) + "\n" + ",,이름,,기관,d,,d,요약,hwp,a.hwp\n"
-                 + ",,이름,,,d,,d,요약,hwp,b.hwp\n", encoding="utf-8")
+    f.write_text(
+        ",".join(METADATA_FIELDS)
+        + "\n"
+        + ",,이름,,기관,d,,d,요약,hwp,a.hwp\n"
+        + ",,이름,,,d,,d,요약,hwp,b.hwp\n",
+        encoding="utf-8",
+    )
     out = load_metadata(f)
-    assert (out["a.hwp"][1]["organization"], out["b.hwp"][1]["organization"]) == (["기관"], None)
+    assert (out["a.hwp"][1]["organization"], out["b.hwp"][1]["organization"]) == (
+        ["기관"],
+        None,
+    )
     doc = sample()
     doc["metadata"] = {**META, "organization": "기관A, 기관B"}
     assert validate(doc) == ["metadata.organization 자료형이 list가 아님"]
@@ -85,12 +147,30 @@ def test_organization_is_list(tmp_path):
 def test_to_spec():
     doc = sample()
     assert validate(doc) == []
-    assert [b["type"] for b in doc["blocks"]] == ["cover", "toc", "text", "table", "image", "schedule"]
-    assert doc["blocks"][1]["attributes"]["entries"] == [{"title": "1. 개요", "level": 1, "page": 1}]
-    assert doc["blocks"][2]["position"] == {"section": "1. 개요", "page_start": 3, "page_end": 4}
+    assert [b["type"] for b in doc["blocks"]] == [
+        "cover",
+        "toc",
+        "text",
+        "table",
+        "image",
+        "schedule",
+    ]
+    assert doc["blocks"][1]["attributes"]["entries"] == [
+        {"title": "1. 개요", "level": 1, "page": 1}
+    ]
+    assert doc["blocks"][2]["position"] == {
+        "section": "1. 개요",
+        "page_start": 3,
+        "page_end": 4,
+    }
     assert doc["blocks"][3]["attributes"]["parent_block_id"] == "F000-cover"
-    image = doc["blocks"][4]                     # 팀 DATA_LAYOUT: content는 파일명만, 경로는 position.image_path
-    assert (image["content"], image["position"]["image_path"]) == ("a.png", "data/images/F000/a.png")
+    image = doc["blocks"][
+        4
+    ]  # 팀 DATA_LAYOUT: content는 파일명만, 경로는 position.image_path
+    assert (image["content"], image["position"]["image_path"]) == (
+        "a.png",
+        "data/images/F000/a.png",
+    )
     assert image["attributes"] == {}
     assert "일정 막대 요약" in doc["blocks"][5]["content"]
 

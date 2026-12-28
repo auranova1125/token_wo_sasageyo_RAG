@@ -18,7 +18,8 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from parsing.common_rules import block_text, table_markdown, to_grid  # noqa: E402
+from parsing.rendering import table_markdown
+from parsing.tables import to_grid
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 EXTRACT = BENCH / "extract"
@@ -83,7 +84,8 @@ def merged(did, name, group):
 def convert(tool, did, file_name, meta, blocks=None):
     """blocks를 주면 그 블록으로 바꾼다 (제목 규칙만 바꿔 본 실험용, 예: run_toc_headings.py)."""
     if blocks is None:
-        blocks = json.load(open(EXTRACT / tool / f"{did}.json", encoding="utf-8"))["blocks"]
+        with (EXTRACT / tool / f"{did}.json").open(encoding="utf-8") as file:
+            blocks = json.load(file)["blocks"]
     body = [b for b in blocks if b.get("part") == "body"]
     # 표 번호 → block_id. 꾸미기용 표는 글 블록으로 바뀌었지만(from_table) 안쪽 표의 부모가 될 수 있어 함께 넣는다
     table_bid = {}
@@ -130,7 +132,7 @@ def check(doc):
     parent_is_layout = sum(1 for b in bl if b["attributes"].get("parent_block_id") in
                            {x["block_id"] for x in bl if x["attributes"].get("from_layout_table")})
     body = [b for b in bl if b["source"]["part"] == "body"]
-    rate = lambda xs: round(100 * sum(xs) / len(xs), 1) if xs else None  # noqa: E731
+    rate = lambda xs: round(100 * sum(xs) / len(xs), 1) if xs else None
     return {
         "규격 위반": len(errors), "위반 예": "; ".join(errors[:3]),
         "블록 수": len(bl),
@@ -156,7 +158,8 @@ def main():
         for tool in TOOLS:
             doc = convert(tool, d["doc_id"], fn, meta)
             (OUT / tool).mkdir(parents=True, exist_ok=True)
-            json.dump(doc, open(OUT / tool / f"{d['doc_id']}.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            with (OUT / tool / f"{d['doc_id']}.json").open("w", encoding="utf-8") as file:
+                json.dump(doc, file, ensure_ascii=False, indent=1)
             rows.append({"doc_id": d["doc_id"], "tool": tool, **check(doc)})
     df = pd.DataFrame(rows)
     df.to_csv(OUT / "spec_check.csv", index=False, encoding="utf-8-sig")

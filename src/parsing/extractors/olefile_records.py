@@ -91,9 +91,7 @@ TAG_EQUATION = 88
 
 
 def visible_borders(p):
-    """테두리 정의(BORDER_FILL 레코드) 하나 → [왼, 오, 위, 아래]가 보이는지.
-    종류 0(선 없음)과 순백색(FFFFFF) 선은 False. 흰 선은 원문에서 안 보이는데 선으로 세면 도식의 상자가 잘못 이어진다 (F065-b0088).
-    한계: 진한 배경 위의 흰 선(보이는 선)도 False가 되고, 영역 테두리(표의 zone)는 읽지 않는다 (F002-b0060은 검은 선 하나가 빠짐)."""
+    """BORDER_FILL에서 보이는 테두리 여부를 [왼, 오, 위, 아래]로 반환한다. 흰 선은 제외한다."""
     return [
         p[2 + 6 * i] != 0 and p[4 + 6 * i : 7 + 6 * i] != b"\xff\xff\xff"
         for i in range(4)
@@ -101,13 +99,7 @@ def visible_borders(p):
 
 
 def read_docinfo(f, compressed):
-    """[문서 정보 읽기] DocInfo에서 칸 배경색·테두리 정의와 그림 파일 목록을 읽는다.
-
-    - 테두리·배경 정의(BORDER_FILL): 칸마다 이 정의의 번호(1부터)를 가리킨다.
-      앞 24바이트에 왼·오·위·아래 테두리(종류 1 + 굵기 1 + 색 4바이트), 32바이트부터 채우기 정보.
-      채우기 종류에 단색(1)이 있으면 36바이트에 배경색(0x00BBGGRR). 0xFFFFFFFF는 "색 없음".
-    - 그림 파일(BIN_DATA): 번호 → 저장 이름(BIN0001.png 등)과 압축 여부.
-    """
+    """DocInfo에서 셀 서식 정의 목록과 이미지 등록 번호별 정보를 반환한다."""
     data = f.openstream("DocInfo").read()
     if compressed:
         data = zlib.decompress(data, -15)

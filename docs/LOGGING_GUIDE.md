@@ -10,12 +10,13 @@ CLI와 노트북은 같은 처리 모듈의 로그를 파일에 누적한다. �
 | --- | --- |
 | `artifacts/logs/rag.jsonl` | CLI·노트북의 검색·컨텍스트·답변 생성 |
 | `artifacts/logs/data_pipeline.jsonl` | 입력 검증·청킹·임베딩·문서별 저장 |
+| `artifacts/logs/parsing.jsonl` | 원본 탐색·문서 파싱·검증·저장·캐시·API 사용량 |
 
 파일은 이어쓰기 방식이다. 기존 로그를 지우거나 덮어쓰지 않으며 `artifacts/`는 Git 추적에서 제외한다. JSONL은 한 줄에 JSON 객체 하나를 저장한다. 긴 본문과 traceback의 줄바꿈은 문자열 안에 보존된다.
 
 | 필드 | 읽는 방법 |
 | --- | --- |
-| `run_id` | 질문 한 건의 실행 ID. 현재는 8자리 16진수. 초기화·데이터 적재 이벤트는 `null` |
+| `run_id` | RAG 질문 한 건 또는 파싱 실행 한 번의 ID. 현재는 8자리 16진수. 실행 바깥의 초기화·데이터 적재 이벤트는 `null` |
 | `timestamp` | UTC 시각. 새 기록은 `2026-12-24T03:20:11Z`처럼 초까지 표시 |
 | `module`, `event` | 발생 모듈과 처리 단계·상태 |
 | `level` | 정상 진행 `INFO`, 주의 `WARNING`, 실패 `ERROR` |
@@ -24,6 +25,19 @@ CLI와 노트북은 같은 처리 모듈의 로그를 파일에 누적한다. �
 | `elapsed_seconds` | 실행 종료 시점의 소요 시간 |
 
 정상 실행에는 `INFO`가 대부분이다. 개별 이미지·청크의 `ERROR`가 있어도 나머지 근거로 답변에 성공할 수 있으므로, 질문 전체의 종료 이벤트도 함께 확인한다. 이전의 긴 실행 ID·소수점 시각 기록도 그대로 읽을 수 있다. 짧은 실행 ID는 영구적인 전역 고유 식별자를 뜻하지 않는다.
+
+## 파싱 실행 확인
+
+`notebooks/parsing.ipynb`은 실행 직전의 로그 파일 위치부터 읽는다. 이전 실행은 같은 `read_logs()`로 조회한다.
+
+```python
+from src.common.logging_utils import read_logs
+
+events = read_logs("artifacts/logs/parsing.jsonl", run_id="실행ID")
+failures = events.loc[events["event"] == "parsing_document_failed"]
+```
+
+`parsing_summary`에서 성공·실패·중복 건너뜀 수를 확인하고, 실패 행의 `document_id`, `source_path`, `stage`, `reason`을 본다. 단계는 `discovery`, `parsing`, `validation`, `saving`이다. 문서별 실패 뒤에도 전체 순회가 끝나면 `parsing_run_completed`가 있으므로 문서 실패 수를 함께 확인한다. API를 새로 호출한 경우만 `token_usage`로 기록하고 캐시 재사용은 `parsing_llm_cache_hit`로 구분한다.
 
 ## 먼저 최근 이벤트 확인
 

@@ -1,11 +1,4 @@
-"""LLM으로 절 제목을 정한다 (A안: 목차·별지·번호 규칙 대신 LLM이 제목과 level을 모두 정함).
-
-finalize의 heading_fn 자리에 규칙(hwp_headings·pdf_headings) 대신 make_llm_headings(...)를 넣는다.
-LLM은 블록을 나누거나 합치지 않고 제목 정보(heading_level·heading_text)만 붙인다.
-그래서 청크는 규칙 방식과 같고 position.section만 달라진다.
-LLM에 주는 것: 목차(toc 블록) + 책갈피(PDF, 있을 때만) + blocks 표(block_id | type | page_start | content 앞부분).
-실험·결과: notebooks/ai_section.ipynb
-"""
+"""LLM으로 절 제목을 정한다 (A안: 목차·별지·번호 규칙 대신 LLM이 제목과 level을 모두 정함)."""
 
 import re
 from pathlib import Path
@@ -163,9 +156,7 @@ def grounded(title, blocks, i, guide):
 
 
 def make_llm_headings(document_id, path, force=False, log=None):
-    """finalize에 넘길 heading_fn을 만든다. 검사를 통과한 LLM 답으로 블록에 제목 정보를 붙인다.
-    입력: document_id, path 원본 파일 경로, force True면 LLM을 다시 부름, log 기록을 받을 dict(선택)
-    출력: 함수 llm_headings(blocks) → {"llm_headings": 쓴 답 수} (blocks는 제자리 수정)"""
+    """제목 정보를 블록에 붙이는 함수를 반환한다. 캐시 또는 LLM의 검증된 답을 사용한다."""
 
     def llm_headings(blocks):
         # 1. 남아 있던 제목 정보 지우기

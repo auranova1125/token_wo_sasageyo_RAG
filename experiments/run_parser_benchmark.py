@@ -20,9 +20,13 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from parsing.olefile_extract import detect_headings, extract_hwp_rich  # noqa: E402
-from parsing.kordoc_extract import extract_kordoc  # noqa: E402
-from parsing.common_rules import finalize, toc_headings  # noqa: E402
+from parsing.common_rules import finalize
+from parsing.extractors.kordoc_extractor import extract_with_kordoc
+from parsing.extractors.olefile_extractor import extract_with_olefile
+from parsing.sections import (
+    detect_headings,
+    toc_headings,
+)
 
 
 def heading_fn(blocks):
@@ -45,11 +49,11 @@ for _, d in docs.iterrows():
         out = OUT / tool
         t = time.time()
         if tool == "olefile":
-            blocks = extract_hwp_rich(src, out / "images", did)
+            blocks = extract_with_olefile(src, out / "images", did)
             t_extract = time.time() - t
             md, s = finalize(blocks, did, out, tool, heading_fn=heading_fn, image_dir=out / "images")
         else:
-            blocks, log = extract_kordoc(src, did, out / "raw")
+            blocks, log = extract_with_kordoc(src, did, out / "raw")
             t_extract = time.time() - t
             md, s = finalize(blocks, did, out, tool, heading_fn=heading_fn, image_dir=out / "raw" / "images" / did)
             bars = [b for b in blocks if b["type"] == "table" and b.get("kind") == "schedule"]

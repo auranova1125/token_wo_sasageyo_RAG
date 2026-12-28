@@ -257,10 +257,7 @@ def new_form(a, b):
 
 
 def append_table(a, b, page):
-    """표 b를 a 아래에 붙인다. 다시 나온 머리글 줄은 버리고, 쪽 때문에 잘린 칸은 위 칸을 늘려 이름이 비지 않게 한다.
-    - 잘린 칸: 이어진 첫 줄에서 왼쪽부터 빈 칸("요구사항 상세설명 | 세부내용"이 앞쪽에만 적힘)과, 여러 줄을 합친 빈 칸.
-      그 밖의 빈 칸은 원래 비어 있는 값일 수 있어 그대로 둔다.
-    - 첫 줄이 모두 비었으면 앞 줄의 아래쪽 여백만 넘어온 것이므로 버린다."""
+    """이어진 PDF 표를 앞 표에 붙이며 반복 머리글과 잘린 병합셀을 정리한다."""
     skip = repeated_header(a, b)
     first = sorted((c for c in b["cells"] if c["row"] == skip), key=lambda c: c["col"])
     if skip < b["rows"] and all(not c["text"] and c["rowspan"] == 1 for c in first):

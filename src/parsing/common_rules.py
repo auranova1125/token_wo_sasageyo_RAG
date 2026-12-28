@@ -10,13 +10,9 @@ from .tables import classify_table, drop_empty_grid_lines, merge_thin_rows
 
 
 def finalize(blocks, doc_id, out_dir=None, tool="", heading_fn=None, image_dir=None):
-    """두 도구가 만든 블록 목록에 공통 정리를 순서대로 적용하고 결과를 저장한다.
-    보이지 않는 얇은 줄 합치기 → 쓸모없는 행·열 지우기 → 표 종류 구분 → 꾸미기용 표는 글로 → 표지·목차 분리 → (도구별) 제목 판단 → 제목 경로
-    → 중복 그림 지우기 → 마크다운.
-    heading_fn: 블록 목록을 받아 제목에 "heading_level"을 붙이는 함수. 지금은 두 도구 모두 toc_headings(목차 + 번호 모양 규칙)를 넘긴다
-                (2026-12-18. 넘기지 않으면 도구가 붙여 온 제목을 그대로 씀).
-    image_dir: 이 문서의 그림 파일이 저장된 폴더 (olefile: out/images, kordoc: out/raw/images/{doc_id}).
-               주면 내용이 같은 그림 파일을 하나만 남긴다 (dedup_images)."""
+    """추출 블록을 제자리에서 정리하고 (마크다운, 요약 dict)를 반환한다.
+
+    image_dir의 중복 이미지를 정리하며 out_dir가 있으면 검수용 파일을 저장한다."""
     kinds, dropped, thin = {}, 0, 0
     for i, b in enumerate(blocks):
         if b["type"] == "table":

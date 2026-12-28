@@ -1,18 +1,4 @@
-"""도식(diagram) 블록을 Mermaid로 바꾼다: LLM(칸 그림) + 코드(mech)를 섞는 mix.
-
-팀 규격: diagram 블록의 content는 조직도·흐름도의 관계를 표현한 Mermaid flowchart TD다 (파이프라인은 Mermaid를 만들지 않음).
-
-판정 흐름 (표 하나마다):
-  ① LLM: cells로 다시 그린 칸 그림 + 칸 글자 목록을 보고 연결 표인지·종류·Mermaid를 답한다.
-     연결 표가 아니면 → 블록 type을 table로 바꾸고 content는 일반 표 마크다운.
-  ② 코드(mech): 상자가 모두 한 덩어리로 이어졌고 ③ 상자 밖 글자가 없으면 → 연결은 mech의 Mermaid.
-     아니면 → 연결은 LLM의 Mermaid (도형 화살표·(YES)/(NO) 라벨 등은 코드가 못 옮긴다).
-  어느 쪽이든 종류·이유는 LLM 답이고, attributes에 연결을 만든 쪽(diagram_source)을 남긴다.
-
-칸 그림은 원본 HWP 그림이 아니라 파서가 뽑은 cells(위치·테두리·글자)만으로 다시 그린 것이다. 메모리에서만 만들고 저장하지 않는다.
-답은 data/processed/llm_sections/diagrams_image_box2/{block_id}.json에 저장하고, 모델·지시문·칸이 같으면 다시 부르지 않는다.
-결과 확인: notebooks/diagram_check.ipynb / 버린 방식의 기록: notebooks/ai_diagram.ipynb (실행하지 않음).
-"""
+"""도식(diagram) 블록을 Mermaid로 바꾼다: LLM(칸 그림) + 코드(mech)를 섞는 mix."""
 
 import io
 import json
@@ -211,8 +197,7 @@ def ask_llm(block_id, cells, force=False, model=MODEL):
 
 
 def diagram_answer(block_id, cells, force=False, model=MODEL):
-    """표 하나의 mix 답. 출력: dict {connected, kind, reason, mermaid, source, usage}
-    source: "mech"(코드가 연결을 만듦) / "llm"(LLM이 만듦) / "not_connected"(연결 표 아님)"""
+    """LLM 판별과 테두리·화살표 기반 연결을 조합해 도식 답을 반환한다."""
     saved = ask_llm(block_id, cells, force, model)
     llm, usage = saved["answer"], saved.get("usage")
     if not llm["connected"]:
@@ -247,10 +232,9 @@ def _strip_fence(m):
 
 
 def apply_diagrams(doc, force=False, model=MODEL, log=None):
-    """규격 문서(spec.to_spec 결과)의 diagram 블록을 mix 답으로 바꾼다 (doc을 고쳐서 돌려준다).
-    연결 표: content = 캡션 + ```mermaid 블록, attributes에 diagram_kind·diagram_source·diagram_reason.
-    연결 표 아님: type = table, content = 캡션 + 일반 표 마크다운, attributes.kind = "data".
-    log: 표마다 결과를 받을 list (선택)."""
+    """도식 블록을 Mermaid 또는 일반 표로 제자리 변환해 문서를 반환한다.
+
+    LLM 캐시·API를 사용하며 log에 표별 변환 결과를 추가할 수 있다."""
     for b in doc["blocks"]:
         a = b.get("attributes") or {}
         if b["type"] != "diagram" or not a.get("cells"):

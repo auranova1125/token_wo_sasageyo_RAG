@@ -15,7 +15,7 @@
 
 | 위치 | 역할 | 상세 문서 |
 | --- | --- | --- |
-| `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | 아래 파싱 실행 참고 |
+| `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
 | `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
 | `src/common/` | 공통 임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
@@ -52,14 +52,20 @@ cp .env.example .env
 실제 원본과 `data_list.csv`를 데이터 경로 규격에 맞춰 배치한 뒤 실행한다.
 
 ```bash
-uv run --locked python src/parsing/parse_document.py --all --diagrams --llm
+uv run python -m src.parsing
+# 일부 문서만 처리
+uv run python -m src.parsing F024 F050
+# 입력·출력 폴더 변경
+uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/parsed
 ```
 
-팀의 표준 실행 명령은 세 옵션을 함께 사용한다. `--all`은 전체 문서를 처리하고, `--diagrams`는 조직도·흐름도를 Mermaid로 변환하며, `--llm`은 절 제목과 제목 계층을 LLM으로 판별한다. 도식·제목 판별 과정에서 OpenAI API를 호출하며 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다. 옵션은 명시적으로 지정하며, `--llm`을 생략하면 규칙 기반 제목 판별을 사용한다.
+인자 없는 실행은 기본 원본 폴더를 재귀 탐색하고 LLM 제목 판별·도식 Mermaid 변환을 적용한다. 설정은 `configs/parsing.yaml`에서 관리하며 CLI는 범위와 경로만 지정한다. `--all`도 전체 실행이며 문서 ID와 함께 지정할 수 없다. 도식·제목 판별 과정에서 OpenAI API를 호출하고 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다.
 
 목록 100건 중 중복 2건을 합친 98건을 처리한다. JSON은 `data/parsed/{document_id}.json`, 이미지는 `data/images/{document_id}/`에 저장한다. 발주 기관은 한 곳이어도 목록으로 전달하며 중복 문서의 기관명도 함께 보존한다.
 
-이미지 검색용 `generated_image_caption`은 별도 작업으로 생성해야 한다. 이미지 캡션이 없는 문서는 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다. 현재 파싱 실행은 기존 결과를 덮어쓰므로 원본 결과를 보존하려면 먼저 백업한다. 파싱 실행 진입점과 문서별 실패 처리 정리는 후속 작업으로 진행한다.
+CSV에 등록된 파일만 처리하고 미등록 파일은 실패로 기록한다. 문서별 추출·검증 실패는 기록 후 다음 문서로 진행한다. 임시 경로에서 검증한 결과만 반영하며 저장 실패 시 기존 JSON·이미지를 보호한다. 성공한 문서는 기존 결과를 교체한다. 전체 성공은 종료 코드 0, 실패 포함은 1, Ctrl+C는 130이다.
+
+[파싱 노트북](notebooks/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 이미지 검색용 `generated_image_caption`은 별도 작업으로 생성해야 한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
 
 ## 데이터 준비 실행
 
@@ -99,6 +105,7 @@ CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처�
 | --- | --- |
 | `artifacts/logs/rag.jsonl` | 질문별 실행 ID·시각·상태·검색·컨텍스트·답변·오류 |
 | `artifacts/logs/data_pipeline.jsonl` | 입력·청킹·임베딩·문서별 저장 및 실패 |
+| `artifacts/logs/parsing.jsonl` | 파싱 실행·문서별 성공·실패·캐시·API 토큰 사용량 |
 
 두 파일의 `token_usage` 이벤트에 API 응답의 토큰 사용량을 기록한다. RAG 노트북에서는 질문별 임베딩·답변 생성의 입력·출력·합계를 확인할 수 있다.
 

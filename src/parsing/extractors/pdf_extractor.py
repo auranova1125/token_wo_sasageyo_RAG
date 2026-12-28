@@ -28,7 +28,9 @@ CAPTION = re.compile(r"^\s*[<\[]?\s*표\s*\d+[.\]>:]?\s*\S")
 
 
 def extract_pdf(path, image_dir, doc_id):
-    """PDF를 읽는 순서대로 공통 블록 목록(글·표·그림)으로 바꾼다. 쪽 번호는 파일의 실제 쪽(1부터)이다."""
+    """PDF를 읽기 순서의 본문·표·이미지 블록으로 반환한다.
+
+    이미지를 image_dir에 저장하며 page·page_end는 PDF의 실제 쪽 번호다."""
     image_dir = Path(image_dir)
     image_dir.mkdir(parents=True, exist_ok=True)
     blocks, last = [], None  # last: 이어 붙일 수 있는 바로 앞 글 블록의 줄 정보

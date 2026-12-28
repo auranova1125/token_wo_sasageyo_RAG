@@ -70,10 +70,7 @@ def rich_is_layout(table):
 
 
 def layout_parts(table):
-    """[꾸미기용 표 → 글] 예전 2단계(finalize)가 꾸미기용 표를 글로 바꾸던 방식(block_text) 그대로 글을 잇는다:
-    같은 줄의 칸은 " ", 줄끼리는 "\\n". 달라진 점은 안쪽 표 자리에서 글을 끊고 그 자리에 표를 두는 것뿐이다.
-    캡션은 맨 앞 줄로 넣는다 (예전 block_text는 캡션을 빠뜨렸다).
-    돌려주는 값: [글, ("NESTED", k), 글, ...] (k: table.children의 자리)"""
+    """[꾸미기용 표 → 글] 예전 2단계(finalize)가 꾸미기용 표를 글로 바꾸던 방식(block_text) 그대로 글을 잇는다:"""
     out, lines, line, row = [], [], [], None
 
     def flush():
@@ -127,13 +124,7 @@ def dissolve_layout(table):
 
 
 def number_top_table(table, tid, out):
-    """본문 바로 아래의 표를 블록으로 꺼낸다. 순서: ① 꾸미기용 표 걷기 → ② 표 안의 표 나누기.
-    ① 모든 깊이의 표에 같은 규칙 하나: 꾸미기용 표(is_layout)는 글로 바꾸고, 그 안의 진짜 표는 글 사이 제자리에 둔다.
-       안쪽 꾸미기용 표는 부모 칸의 글이 되고(dissolve_layout), 맨 바깥 꾸미기용 표는 글 블록(from_table)이 된다.
-       예전에는 표 안의 표를 먼저 떼어 낸 뒤 2단계에서 꾸미기용 표를 글로 바꿔서, 안쪽 표가 상자 글 뒤로 몰리고
-       글에는 [표 61-1] 자리 표시만 남았다 (F084). 안쪽 표가 있는지, 목차인지 따로 보지 않는다.
-    ② 남은 진짜 표만 number_tables로 바깥 표와 안쪽 표를 나눈다.
-    표 번호는 원본 자리 그대로 쓴다: 61번 상자 안의 표는 "61-1", "61-2"."""
+    """본문 바로 아래의 표를 블록으로 꺼낸다. 순서: ① 꾸미기용 표 걷기 → ② 표 안의 표 나누기."""
     name_tables(table, tid)
     dissolve_layout(table)
     if not rich_is_layout(table):

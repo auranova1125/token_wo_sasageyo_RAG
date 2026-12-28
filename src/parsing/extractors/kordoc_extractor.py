@@ -1,16 +1,4 @@
-"""kordoc 추출 (보완판). 계획서 3-1·3-3절의 kordoc 보완점을 그대로 구현한다.
-
-- 글·표: `kordoc --format json --keep-layout-tables --keep-empty-cols` (표 구조를 최대한 그대로 받기)
-- 칸 배경색·테두리: kordoc JSON에는 없으므로 `kordoc to-hwpx`로 HWPX를 한 번 더 만들어 XML에서 읽는다
-- 두 결과의 짝짓기: kordoc 표의 sourceId("t12")가 원본 문서의 12번째 표라서, HWPX의 12번째 <hp:tbl>과 번호로 맞춘다.
-  kordoc이 쓸모없는 행·열을 지워 표 크기가 다르면, HWPX에서 칸이 시작되는 행·열로 다시 맞춘다 (size_remapped).
-  그래도 안 맞으면 색을 붙이지 않고 size_mismatch로 기록한다
-- 표 안의 표: 칸 안 blocks에 들어 있는 표를 꺼내 따로 둔다 (칸 글자에는 [표 12-1] 표시만)
-- 쪽: kordoc이 주는 pageNumber(조판 정보로 추정한 쪽)를 블록마다 남긴다. 한컴 화면 쪽과 다를 수 있다
-- 보완 과정 기록(3-3절): 변환 횟수·시간, 짝짓기 실패 수를 log로 돌려준다
-
-이후의 공통 정리(합친 칸 반복·표 종류·막대·표지/목차·마크다운)는 common_rules.finalize()가 맡는다.
-"""
+"""kordoc 추출 (보완판). 계획서 3-1·3-3절의 kordoc 보완점을 그대로 구현한다."""
 
 import json
 import os
@@ -95,13 +83,7 @@ def local(tag):
 
 
 def read_hwpx_tables(hwpx):
-    """[칸 색 읽기] HWPX에서 표마다 칸의 배경색·테두리를 읽는다.
-
-    - Contents/header.xml: <borderFill id>마다 네 방향 테두리(type="NONE"이면 안 보임)와
-      배경색(<winBrush faceColor="#0A83FE">, "none"이면 색 없음)
-    - Contents/section*.xml: 문서 순서대로 <tbl>을 모으고, 칸(<tc>)마다 borderFillIDRef와 위치(cellAddr)를 읽는다
-    돌려주는 값: [{"rows", "cols", "cells": {(행, 열): {"bg", "borders"}}}, ...]  (원본 표 순서)
-    """
+    """[칸 색 읽기] HWPX에서 표마다 칸의 배경색·테두리를 읽는다."""
     z = zipfile.ZipFile(hwpx)
     fills = {}
     head = ET.fromstring(z.read("Contents/header.xml"))
@@ -148,11 +130,7 @@ def read_hwpx_tables(hwpx):
 
 
 def convert_table(tb, tid, parent, hwpx_tables, log, out):
-    """[표 변환] kordoc 표 하나를 공통 형식으로 바꾸고, HWPX 칸 색을 붙이고, 표 안의 표를 따로 꺼낸다.
-
-    kordoc 표는 칸 격자 전체를 주고, 합친 칸은 시작 칸에만 rowSpan/colSpan이 있으며 덮인 자리는 빈 칸으로 채워져 있다.
-    → 덮인 자리를 건너뛰며 시작 칸만 모은다.
-    """
+    """[표 변환] kordoc 표 하나를 공통 형식으로 바꾸고, HWPX 칸 색을 붙이고, 표 안의 표를 따로 꺼낸다."""
     t = tb["table"]
     src, row_map, col_map = None, None, None
     m = re.fullmatch(r"t(\d+)", str(t.get("sourceId", "")))
