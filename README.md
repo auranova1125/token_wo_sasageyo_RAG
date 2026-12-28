@@ -52,14 +52,14 @@ cp .env.example .env
 실제 원본과 `data_list.csv`를 데이터 경로 규격에 맞춰 배치한 뒤 실행한다.
 
 ```bash
-uv run python -m src.parsing
+uv run python -m src.parsing --all
 # 일부 문서만 처리
 uv run python -m src.parsing F024 F050
 # 입력·출력 폴더 변경
-uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/parsed
+uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir data/parsed
 ```
 
-인자 없는 실행은 기본 원본 폴더를 재귀 탐색하고 LLM 제목 판별·도식 Mermaid 변환을 적용한다. 설정은 `configs/parsing.yaml`에서 관리하며 CLI는 범위와 경로만 지정한다. `--all`도 전체 실행이며 문서 ID와 함께 지정할 수 없다. 도식·제목 판별 과정에서 OpenAI API를 호출하고 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다.
+`--all`은 기본 원본 폴더를 재귀 탐색하고 LLM 제목 판별·도식 Mermaid 변환을 적용한다. 설정은 `configs/parsing.yaml`에서 관리하며 CLI는 범위와 경로만 지정한다. 문서 ID 또는 `--all` 중 하나를 반드시 지정해야 한다. 도식·제목 판별 과정에서 OpenAI API를 호출하고 저장된 응답은 재사용한다. 도식 변환에는 matplotlib와 한글 폰트가 필요하다.
 
 목록 100건 중 중복 2건을 합친 98건을 처리한다. JSON은 `data/parsed/{document_id}.json`, 이미지는 `data/images/{document_id}/`에 저장한다. 발주 기관은 한 곳이어도 목록으로 전달하며 중복 문서의 기관명도 함께 보존한다.
 

@@ -4,16 +4,15 @@ HWP·PDF와 목록 CSV에서 문서별 규격 JSON과 이미지를 만든다. HW
 
 ## 실행과 설정
 
-프로젝트 루트에서 실행한다. 인자가 없으면 입력 폴더를 재귀 탐색하고 모델 제목 판단과 도식 변환을 적용한다.
+프로젝트 루트에서 실행한다. `--all`을 지정하면 입력 폴더를 재귀 탐색하고 모델 제목 판단과 도식 변환을 적용한다.
 
 ```bash
-uv run python -m src.parsing
-uv run python -m src.parsing F024 F050
 uv run python -m src.parsing --all
-uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/parsed
+uv run python -m src.parsing F024 F050
+uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir data/parsed
 ```
 
-`--all`은 인자 생략과 같으며 문서 ID와 함께 사용할 수 없다. CLI는 실행 범위와 경로를 지정한다. 알고리즘 선택은 고정 설정 파일 `configs/parsing.yaml`에서 관리한다.
+문서 ID 또는 `--all` 중 하나를 반드시 지정한다. 둘을 함께 지정할 수 없다. CLI는 실행 범위와 경로를 지정한다. 알고리즘 선택은 고정 설정 파일 `configs/parsing.yaml`에서 관리한다.
 
 | 설정 | 기본값·의미 |
 | --- | --- |
@@ -26,7 +25,7 @@ uv run python -m src.parsing --input-dir data/raw/documents --output-dir data/pa
 
 경로 설정과 CLI 경로는 프로젝트 기준 상대 경로다. 입력·JSON·이미지 폴더는 서로 겹칠 수 없다. `config.py`는 파싱 설정만 읽고 검증한다. 모델은 `model_requests.py`의 `MODEL`을 사용하며, 새 API 요청에는 `.env`의 `OPENAI_API_KEY`가 필요하다.
 
-`notebooks/parsing.ipynb`는 같은 설정과 `run_pipeline()`을 직접 사용하는 독립 실행 진입점이다. 기본 예시는 F024·F050이며 ID 목록을 비우면 전체 범위를 처리한다. 도식 시각 검수는 `notebooks/diagram_check.ipynb`에서 한다.
+`notebooks/parsing.ipynb`는 같은 설정과 `run_pipeline()`을 직접 사용하는 독립 실행 진입점이다. 기본 예시는 F024·F050이며 `run_all = True`와 빈 ID 목록으로 전체 범위를 명시한다. 도식 시각 검수는 `notebooks/diagram_check.ipynb`에서 한다.
 
 ## 실행 흐름
 
