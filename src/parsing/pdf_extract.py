@@ -14,6 +14,7 @@ import pymupdf
 
 from .common_rules import attachment_match, title_key, toc_core, toc_headings, toc_shape
 from .olefile_extract import detect_headings
+from .pdf_image_exclusions import load_exclusions, exclusion_reason
 
 
 def pdf_lines(page):
@@ -301,13 +302,17 @@ def extract_pdf(path, image_dir, doc_id, *, trace=None):
         pages = [(pdf_lines(p), p.rect.height) for p in pdf]
         all_tables = [page_tables(p, lines) for p, (lines, _) in zip(pdf, pages)]
         repeated = find_repeated(pages, all_tables)
-        images = [[i for i in p.get_image_info(xrefs=True) if i["xref"]] for p in pdf]
+        exclusions = load_exclusions(path, doc_id, pdf)
+        # 원래 get_image_info의 배치 번호를 보존해야 제외 목록과 정확히 맞는다.
+        images = [[{**item, "_placement": index} for index, item in enumerate(p.get_image_info(xrefs=True), 1)
+                   if item["xref"]] for p in pdf]
         def image_key(i):
             return i["xref"], tuple(round(v / 3) for v in i["bbox"])
         image_count = Counter(image_key(i) for infos in images for i in infos)
 
         for page, (lines, _), rep, tables, infos in zip(pdf, pages, repeated, all_tables, images):
             no = page.number + 1
+            listed = {i["_placement"]: exclusion_reason(exclusions, no, i["_placement"], i) for i in infos}
             # 머리말로만 된 표는 버리고, 표의 칸에 들어가지 않은 줄은 글로 남긴다
             tables = [(box, t) for box, t in tables
                       if not all(r for l, r in zip(lines, rep) if center(l["box"]) in box)]
@@ -320,8 +325,11 @@ def extract_pdf(path, image_dir, doc_id, *, trace=None):
                     "areas": [tuple(rect) for rect in columns],
                     "lines": [{"bbox": tuple(line["box"]), "excluded": bool(flag)}
                               for line, flag in zip(lines, rep)],
-                    "images": [{"xref": info["xref"], "bbox": tuple(info["bbox"]),
-                                "excluded": image_count[image_key(info)] >= 3} for info in infos],
+                    "images": [{"xref": info["xref"], "bbox": tuple(info["bbox"]), "placement": info["_placement"],
+                                "excluded": image_count[image_key(info)] >= 3 or bool(listed[info["_placement"]]),
+                                "excluded_repeated": image_count[image_key(info)] >= 3,
+                                "excluded_by_rule": bool(listed[info["_placement"]]),
+                                "exclusion_reason": listed[info["_placement"]]} for info in infos],
                 }
             for column in columns:
                 rows = join_rows([l for l in body if center(l["box"]) in column])
@@ -344,6 +352,10 @@ def extract_pdf(path, image_dir, doc_id, *, trace=None):
                     continue
                 last = None
                 if kind == "image":
+                    if listed[item["_placement"]]:
+                        # 원래 이미지 블록이 문단·표 사이 경계였던 효과는 유지한다.
+                        blocks.append({"type": "_excluded_image"})
+                        continue
                     raw = pdf.extract_image(item["xref"])
                     name = f"{doc_id}_p{no:03d}_{item['xref']}.{raw['ext']}"
                     (image_dir / name).write_bytes(raw["image"])
@@ -364,6 +376,8 @@ def extract_pdf(path, image_dir, doc_id, *, trace=None):
                 if prev and prev["type"] == "text" and CAPTION.match(prev["text"]) and len(prev["text"]) <= 60:
                     item["caption"] = blocks.pop()["text"].strip()
                 blocks += [{**item, "page": no, "page_end": no}, *rest]
+    # 처리 순서용 임시 경계는 사용자에게 전달하지 않는다.
+    blocks = [b for b in blocks if b["type"] != "_excluded_image"]
     n = 0
     for b in blocks:
         if b["type"] == "text":
