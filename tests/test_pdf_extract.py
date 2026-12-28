@@ -94,3 +94,27 @@ def test_only_thin_empty_rows_are_dropped():
              (2, 1, 1, 1, ""), (3, 1, 1, 1, "b"), (4, 0, 1, 1, ""), (4, 1, 1, 1, ""))
     t["rows"] = drop_spacer_rows(t["cells"], [0, 5, 25, 30, 50, 70])      # 5pt 빈 줄 2개, 20pt 빈 줄 1개
     assert to_grid(t) == [["A", "a"], ["A", "b"], ["", ""]]
+
+
+def test_split_columns_handles_one_sided_and_crossing_objects():
+    from parsing.pdf_extract import split_columns
+
+    class Page:
+        rect = pymupdf.Rect(0, 0, 200, 100)
+        def __init__(self, images=(), drawings=()):
+            self.images, self.drawings = images, drawings
+        def get_image_info(self, xrefs=True):
+            return [{"bbox": b} for b in self.images]
+        def get_drawings(self):
+            return [{"rect": pymupdf.Rect(b)} for b in self.drawings]
+
+    left = [{"box": pymupdf.Rect(10, 10, 90, 30)}]
+    assert len(split_columns(Page(), left, [])) == 2
+    assert len(split_columns(Page(), [], [])) == 2
+    assert len(split_columns(Page(), [{"box": pymupdf.Rect(90, 10, 110, 30)}], [])) == 1
+    assert len(split_columns(Page(), left, [(pymupdf.Rect(90, 10, 110, 30), {})])) == 1
+    assert len(split_columns(Page(images=[(90, 10, 110, 30)]), left, [])) == 1
+    assert len(split_columns(Page(drawings=[(90, 10, 110, 30)]), left, [])) == 1
+    portrait = Page()
+    portrait.rect = pymupdf.Rect(0, 0, 100, 200)
+    assert len(split_columns(portrait, left, [])) == 1

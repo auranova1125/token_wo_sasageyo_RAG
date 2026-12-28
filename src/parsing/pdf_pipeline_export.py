@@ -9,6 +9,7 @@ from pathlib import Path
 
 from parsing.pdf_bookmark_review import parse_pdf_with_bookmarks
 from parsing.spec import load_metadata, to_spec
+from parsing.pdf_page_numbers import printed_page_range
 from data_pipeline.document_input import validate_document
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -16,7 +17,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def convert_pdf_result(result, document_id, source_path, metadata):
     image_base = f"data/images/{document_id}"
-    doc = to_spec(result['blocks'], document_id, source_path, metadata, image_base)
+    if 'printed_pages' not in result:
+        raise ValueError('인쇄 쪽번호 연결표가 없습니다. PDF를 다시 파싱해 주세요.')
+    doc = to_spec(result['blocks'], document_id, source_path, metadata, image_base,
+                  page_range_fn=printed_page_range(result['printed_pages']))
     validate_document(doc)
     return doc
 
