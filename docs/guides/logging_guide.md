@@ -1,8 +1,8 @@
-# 로그 조회·분석 가이드
+# 실행 로그 조회와 분석
 
 CLI와 노트북은 같은 처리 모듈의 로그를 파일에 누적한다. 질문에 어떤 근거가 검색됐고, 모델에 무엇을 전달했으며, 어느 단계에서 실패했는지 확인하는 방법을 정리한다. 조회 예제는 API를 호출하거나 DB를 갱신하지 않는다.
 
-로그 함수와 저장 형식은 [common 모듈 가이드](../src/common/MODULE_GUIDE.md), 질의응답 구조는 [rag 가이드](../src/rag/MODULE_GUIDE.md), 적재 구조는 [data_pipeline 가이드](../src/data_pipeline/MODULE_GUIDE.md)를 참고한다.
+로그 함수와 저장 형식은 [common 모듈 가이드](../../src/common/MODULE_GUIDE.md), 질의응답 구조는 [rag 가이드](../../src/rag/MODULE_GUIDE.md), 적재 구조는 [data_pipeline 가이드](../../src/data_pipeline/MODULE_GUIDE.md)를 참고한다.
 
 ## 파일과 공통 필드
 
@@ -41,7 +41,7 @@ failures = events.loc[events["event"] == "parsing_document_failed"]
 
 이미지 변환 결과는 `parsing_image_converted`와 `parsing_image_conversion_failed`, 중복 제거는 `parsing_image_duplicate`, 빈 파일은 `parsing_image_empty`로 확인한다. 캡션 생성은 `parsing_image_caption_completed`의 `result`로 검색용 설명(`caption`)과 의도적인 제외(`empty`)를 구분한다. 실패한 블록은 `parsing_image_caption_failed`에서 찾는다. 병렬 요청의 토큰도 같은 실행 ID로 합산한다.
 
-## 먼저 최근 이벤트 확인
+## 최근 실행 이벤트 확인
 
 프로젝트 루트에서 다음 명령으로 최근 행이나 추가되는 이벤트를 볼 수 있다. 원본 파일은 변경하지 않는다.
 
@@ -54,7 +54,7 @@ tail -f artifacts/logs/rag.jsonl
 
 ## 노트북에서 질문 선택
 
-[notebooks/baseline/rag.ipynb](../notebooks/baseline/rag.ipynb)의 **저장된 실행 선택** 셀을 사용한다.
+[notebooks/baseline/rag.ipynb](../../notebooks/baseline/rag.ipynb)의 **저장된 실행 선택** 셀을 사용한다.
 
 1. 실행 환경·로그 경로를 준비한다. 저장 로그 분석만 할 때는 모델 준비·직접 질답·예시 질문 실행 셀을 건너뛸 수 있다.
 2. 저장된 실행 선택 셀을 실행해 질문과 실행 ID 목록을 확인한다.
@@ -63,7 +63,7 @@ tail -f artifacts/logs/rag.jsonl
 
 이 경로는 CLI로 실행했던 질문도 확인하며 API를 다시 호출하지 않는다. `selected_run_id=None`이면 직전 실행 결과를 유지한다. 실패·중단한 실행에는 답변이 없을 수 있다. 이미지 표시는 로그에 기록된 경로의 현재 파일을 다시 읽는다. 폴더를 옮겼거나 파일을 바꾼 경우 당시 이미지가 그대로 표시된다고 보장하지 않는다.
 
-## Python으로 실행 목록과 질문 한 건 읽기
+## python으로 실행 목록과 질문 기록 조회
 
 다음 예제는 프로젝트 루트를 작업 디렉터리로 둔 노트북이나 같은 Python 세션에서 순서대로 실행한다. 터미널에서 Python을 열려면 `uv run --locked python`을 사용한다.
 
@@ -100,7 +100,7 @@ local_time = pd.to_datetime(run["timestamp"], format="ISO8601", utc=True).dt.tz_
 print(local_time)
 ```
 
-## 검색 → 컨텍스트 → 답변 추적
+## 검색 결과부터 답변까지 추적
 
 | 순서 | 이벤트 | 확인할 내용 |
 | --- | --- | --- |
@@ -141,13 +141,13 @@ if not answers.empty:
     print(pd.DataFrame(answer["sources"]).to_string(index=False))
 ```
 
-`C1`, `C2` 등의 인용 ID는 검색 순위와 별개다. 문서 메타데이터에도 인용 ID를 부여하므로 문서 출처와 블록 출처를 구분한다. `sources`는 모델에 제공한 전체 근거이며 실제 답변이 인용한 항목만 추린 목록은 아니다.
+`rfp-rag-baseline-v4`부터 문서 메타데이터는 `D1`, `D2`로, 검색 청크는 순위에 맞춰 `C1`, `C2`로 표시한다. 이전 로그의 인용 ID는 같은 실행의 `sources`와 대조한다. `sources`는 모델에 제공한 전체 근거를 담는다.
 
 `model_used=False`는 근거 없음 분기로 API 호출 없이 안내했다는 의미다. `True`는 모델을 거쳐 정상 반환한 경우이며, 실제 요청 횟수나 재시도 횟수 계측값은 아니다. 이미지 Base64와 임베딩 벡터는 로그에 기록하지 않는다.
 
 ## 토큰 사용량 확인
 
-`token_usage` 이벤트는 로컬 추정치 대신 API 응답의 사용량을 기록한다. 질문 임베딩과 답변 생성은 같은 `run_id`로 묶이며, [RAG 노트북](../notebooks/baseline/rag.ipynb)의 **토큰 사용량** 셀에서 선택한 질문의 상세값과 API·모델별 합계를 확인한다. 데이터 적재의 임베딩 사용량은 `data_pipeline.jsonl`에 배치별로 기록한다.
+`token_usage` 이벤트는 로컬 추정치 대신 API 응답의 사용량을 기록한다. 질문 임베딩과 답변 생성은 같은 `run_id`로 묶이며, [RAG 노트북](../../notebooks/baseline/rag.ipynb)의 **토큰 사용량** 셀에서 선택한 질문의 상세값과 API·모델별 합계를 확인한다. 데이터 적재의 임베딩 사용량은 `data_pipeline.jsonl`에 배치별로 기록한다.
 
 질문 전체의 합계만 보려면 `rag_run_completed`의 `input_tokens`, `output_tokens`, `total_tokens`를 확인한다. 질문 임베딩 12토큰, 생성 입력 100토큰·출력 30토큰이면 완료 이벤트에 입력 112·출력 30·합계 142가 기록된다. `token_usage_complete=True`는 기록된 모든 사용량 응답을 합산했다는 뜻이다. 일부 응답의 사용량이 누락되면 확인된 값만 합산하고 `False`로 표시하며, 모두 누락되면 합계는 `null`이다. 사용량 이벤트가 없는 실행은 0이다. 실패·중단 실행은 개별 사용량 이벤트에서 확인한다.
 
@@ -249,9 +249,9 @@ else:
 
 `document_load_failed`는 문제가 있는 JSON의 경로를, `embedding_failed`는 실패한 청크와 사유를 기록한다. `storage_document_saved`는 저장 완료, `storage_document_deferred`는 불완전한 임베딩 등으로 교체 보류, `storage_document_restored`는 쓰기 실패 후 기존 저장본 복구다. `pipeline_completed`가 있어도 모든 문서가 저장됐다는 뜻은 아니므로 문서별 저장 이벤트를 확인한다.
 
-[데이터 파이프라인 노트북](../notebooks/baseline/data_pipeline.ipynb)은 실행 전 파일 크기를 `offset`으로 저장해 이번 실행 이후의 로그만 읽는다. `offset`은 문자 수가 아닌 바이트 위치이며 완전한 행 경계에서 지정한다.
+[데이터 파이프라인 노트북](../../notebooks/baseline/data_pipeline.ipynb)은 실행 전 파일 크기를 `offset`으로 저장해 이번 실행 이후의 로그만 읽는다. `offset`은 문자 수가 아닌 바이트 위치이며 완전한 행 경계에서 지정한다.
 
-## 보관
+## 로그 백업
 
 기존 로그는 새 형식으로 일괄 수정할 필요가 없다. 별도 사본이 필요하면 실행을 마친 뒤 복사한다.
 

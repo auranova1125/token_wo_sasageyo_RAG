@@ -1,6 +1,8 @@
-# RAG 베이스라인 평가 보고서
+# rag 베이스라인 평가
 
 2026년 12월 29일 15시 42분(KST) 실행 · 실험 `261229_1542_c054f2bb` · 평가 `d867d9c4`
+
+[검색 개수별 평가와 청크 크기 실험의 기준](rag_top_k_evaluation.md)
 
 ## 1. 결과 요약
 
@@ -15,16 +17,16 @@
 
 | 항목 | 설정 |
 | --- | --- |
-| 문서와 질문 | 파싱된 RFP 98개, [평가 질문 30개](../evaluation/questions.md) |
+| 문서와 질문 | 파싱된 RFP 98개, [평가 질문 30개](../../evaluation/questions.md) |
 | 인덱스 | Chroma, 56,312개 청크, 코사인 유사도 |
 | 검색 | `text-embedding-3-small`, 전체 블록 유형 통합 검색, 상위 5개 |
 | 청킹 | 텍스트는 최대 1,500자, 중첩 150자. 표·일정표·도식·이미지는 블록당 하나 |
 | 긴 표 | 임베딩 입력 한도를 넘으면 구간별 벡터를 토큰 수로 가중 평균하고 정규화 |
 | 컨텍스트 | 검색 청크의 원문과 문서별 메타데이터, 이미지 청크의 원본 이미지 |
 | 답변 | `gpt-6-luna`, `rfp-rag-baseline-v3` |
-| 평가 | `gpt-6-luna`, `judge-v2`, [답변 평가 기준](../evaluation/rubrics.md) |
+| 평가 | `gpt-6-luna`, `judge-v2`, [답변 평가 기준](../../evaluation/rubrics.md) |
 
-[베이스라인 분석 노트북](../notebooks/baseline/baseline_evaluation.ipynb)에서 저장된 원본·질문·답변·평가 결과를 불러와 집계했다. 검색 지표는 같은 검색 결과를 k=1·3·5로 잘라 계산했다. 실제 컨텍스트와 답변은 문항마다 한 번만 평가했다. 필수 근거 그룹은 모두 충족해야 하고, 한 그룹 안의 대안 출처는 하나만 충족해도 된다.
+[베이스라인 분석 노트북](../../notebooks/baseline/baseline_evaluation.ipynb)에서 저장된 원본·질문·답변·평가 결과를 불러와 집계했다. 검색 지표는 같은 검색 결과를 k=1·3·5로 잘라 계산했다. 실제 컨텍스트와 답변은 문항마다 한 번만 평가했다. 필수 근거 그룹은 모두 충족해야 하고, 한 그룹 안의 대안 출처는 하나만 충족해도 된다.
 
 ## 3. 핵심 지표와 점수 분포
 
@@ -166,43 +168,43 @@ Q08에서는 사회보험료 지원 시스템의 요구사항 표에서 SFR-016�
 
 문항별 기록에 누락된 토큰 사용량은 없었다. 합계는 질문 30건에 대한 RAG 실행 시간과 평가 시간의 합이다. 문서 적재, 인덱스 검사, 스냅샷 생성, 보고서 파일 저장 시간은 제외했다. 평가 토큰이 전체의 67.7%를 차지했다.
 
-## 부록. 문항별 평가 결과
+## 9. 문항별 결과
 
 기대 행동과 실제 행동은 핵심 정보에 대한 분류다. 답변 점수는 2점 만점이며 `—`는 미적용이다. 문항 ID를 누르면 해당 질문과 기대 답변, 정답 근거를 볼 수 있다.
 
 | 문항 | 리콜 | 프리시전 | 전체 확보 | 기대 행동 | 실제 행동 | 일치 여부 | 정확성 | 완전성 | 충실성 | 인용 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Q01](../evaluation/questions.md#q01) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q02](../evaluation/questions.md#q02) | 50.0% | 14.3% | 아니요 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 1 |
-| [Q03](../evaluation/questions.md#q03) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q04](../evaluation/questions.md#q04) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q05](../evaluation/questions.md#q05) | 50.0% | 14.3% | 아니요 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 1 |
-| [Q06](../evaluation/questions.md#q06) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 1 |
-| [Q07](../evaluation/questions.md#q07) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q08](../evaluation/questions.md#q08) | 100.0% | 12.5% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
-| [Q09](../evaluation/questions.md#q09) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q10](../evaluation/questions.md#q10) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q11](../evaluation/questions.md#q11) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q12](../evaluation/questions.md#q12) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q13](../evaluation/questions.md#q13) | 100.0% | 22.2% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
-| [Q14](../evaluation/questions.md#q14) | 50.0% | 16.7% | 아니요 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
-| [Q15](../evaluation/questions.md#q15) | 100.0% | 28.6% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
-| [Q16](../evaluation/questions.md#q16) | 0.0% | 0.0% | 아니요 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 2 |
-| [Q17](../evaluation/questions.md#q17) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q18](../evaluation/questions.md#q18) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 1 |
-| [Q19](../evaluation/questions.md#q19) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q20](../evaluation/questions.md#q20) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q21](../evaluation/questions.md#q21) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q22](../evaluation/questions.md#q22) | 100.0% | 16.7% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
-| [Q23](../evaluation/questions.md#q23) | 50.0% | 11.1% | 아니요 | 답변 | 답변 | 일치 | 2 | 1 | 2 | 1 |
-| [Q24](../evaluation/questions.md#q24) | 100.0% | 14.3% | 예 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 2 |
-| [Q25](../evaluation/questions.md#q25) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
-| [Q26](../evaluation/questions.md#q26) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 1 |
-| [Q27](../evaluation/questions.md#q27) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 1 | 1 |
-| [Q28](../evaluation/questions.md#q28) | — | — | — | 보류 | 보류 | 일치 | 2 | 2 | 2 | 2 |
-| [Q29](../evaluation/questions.md#q29) | 50.0% | 16.7% | 아니요 | 확인 질문 / 답변 | 답변 | 일치 | 1 | 1 | 1 | 1 |
-| [Q30](../evaluation/questions.md#q30) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q01](../../evaluation/questions.md#q01) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q02](../../evaluation/questions.md#q02) | 50.0% | 14.3% | 아니요 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 1 |
+| [Q03](../../evaluation/questions.md#q03) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q04](../../evaluation/questions.md#q04) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q05](../../evaluation/questions.md#q05) | 50.0% | 14.3% | 아니요 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 1 |
+| [Q06](../../evaluation/questions.md#q06) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 1 |
+| [Q07](../../evaluation/questions.md#q07) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q08](../../evaluation/questions.md#q08) | 100.0% | 12.5% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
+| [Q09](../../evaluation/questions.md#q09) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q10](../../evaluation/questions.md#q10) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q11](../../evaluation/questions.md#q11) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q12](../../evaluation/questions.md#q12) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q13](../../evaluation/questions.md#q13) | 100.0% | 22.2% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
+| [Q14](../../evaluation/questions.md#q14) | 50.0% | 16.7% | 아니요 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
+| [Q15](../../evaluation/questions.md#q15) | 100.0% | 28.6% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
+| [Q16](../../evaluation/questions.md#q16) | 0.0% | 0.0% | 아니요 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 2 |
+| [Q17](../../evaluation/questions.md#q17) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q18](../../evaluation/questions.md#q18) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 1 |
+| [Q19](../../evaluation/questions.md#q19) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q20](../../evaluation/questions.md#q20) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q21](../../evaluation/questions.md#q21) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q22](../../evaluation/questions.md#q22) | 100.0% | 16.7% | 예 | 답변 | 답변 | 일치 | 2 | 2 | 2 | 2 |
+| [Q23](../../evaluation/questions.md#q23) | 50.0% | 11.1% | 아니요 | 답변 | 답변 | 일치 | 2 | 1 | 2 | 1 |
+| [Q24](../../evaluation/questions.md#q24) | 100.0% | 14.3% | 예 | 답변 | 답변 | 일치 | 1 | 1 | 2 | 2 |
+| [Q25](../../evaluation/questions.md#q25) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
+| [Q26](../../evaluation/questions.md#q26) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 1 |
+| [Q27](../../evaluation/questions.md#q27) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 1 | 1 |
+| [Q28](../../evaluation/questions.md#q28) | — | — | — | 보류 | 보류 | 일치 | 2 | 2 | 2 | 2 |
+| [Q29](../../evaluation/questions.md#q29) | 50.0% | 16.7% | 아니요 | 확인 질문 / 답변 | 답변 | 일치 | 1 | 1 | 1 | 1 |
+| [Q30](../../evaluation/questions.md#q30) | 0.0% | 0.0% | 아니요 | 답변 | 보류 | 불일치 | — | 0 | 2 | 2 |
 
-## 재현 방법
+## 10. 재현 방법
 
-[평가 노트북](../notebooks/baseline/evaluation.ipynb)에서 `existing_experiment_id`와 `existing_evaluation_id`를 지정하면 답변과 판정 이유를 조회할 수 있다. [베이스라인 분석 노트북](../notebooks/baseline/baseline_evaluation.ipynb)은 이 보고서의 두 ID를 기본값으로 사용한다. 저장된 결과는 `artifacts/experiments/261229_1542_c054f2bb/` 아래에 있다. 세부 지표 정의는 [검색·컨텍스트 평가 기준](../evaluation/METRICS_GUIDE.md)에서 확인한다.
+[평가 노트북](../../notebooks/baseline/evaluation.ipynb)에서 `existing_experiment_id`와 `existing_evaluation_id`를 지정하면 답변과 판정 이유를 조회할 수 있다. [베이스라인 분석 노트북](../../notebooks/baseline/baseline_evaluation.ipynb)은 이 보고서의 두 ID를 기본값으로 사용한다. 저장된 결과는 `artifacts/experiments/261229_1542_c054f2bb/` 아래에 있다. 세부 지표 정의는 [검색·컨텍스트 평가 기준](../../evaluation/METRICS_GUIDE.md)에서 확인한다.
