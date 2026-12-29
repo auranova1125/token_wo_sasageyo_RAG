@@ -152,7 +152,7 @@ def test_metadata_is_once_per_document_and_distinct_from_block_evidence(
     )
     assert "컨텍스트에 포함하지 않을" not in text
     ids = [source["citation_id"] for source in context.sources]
-    assert ids == [f"C{index + 1}" for index in range(7)]
+    assert ids == ["D1", "D2", "C1", "C2", "C3", "C4", "C5"]
     for citation_id in ids:
         assert f"[{citation_id}]" in text
 
@@ -248,6 +248,15 @@ def test_missing_caption_keeps_valid_original_image(chunks, tmp_path, caplog):
     assert caplog.records[-1].event_payload["event"] == "context_image_caption_missing"
 
 
+def test_skipped_image_does_not_renumber_later_chunks(chunks, tmp_path, image_path):
+    image_path.unlink()
+    hits = chunks.iloc[[0, 4, 1]].copy()
+    hits["rank"] = [1, 2, 3]
+    context = build_context(hits, CONFIG, project_root=tmp_path)
+    assert [s["citation_id"] for s in context.sources] == ["D1", "D2", "C1", "C3"]
+    assert context.content[-1]["text"].startswith("[C3] 청크 원문")
+
+
 def test_no_usable_evidence_returns_no_sources(chunks, tmp_path, image_path):
     chunks.at[4, "metadata"] = {
         field: None for field in DocumentMetadata.__annotations__
@@ -321,7 +330,7 @@ def test_image_root_comes_from_config_and_position_path_is_not_used(
     assert "data/synthetic_examples/images" not in model_text
     assert "data/images/unused.png" not in model_text
     assert '"image_path"' not in model_text
-    assert "C7" in model_text
+    assert "[C5] 원본 이미지" in model_text
 
 
 def test_position_image_paths_stay_in_sources_for_non_image_blocks(chunks, tmp_path):
