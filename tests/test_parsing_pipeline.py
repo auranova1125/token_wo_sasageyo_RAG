@@ -3,6 +3,7 @@
 import builtins
 import csv
 import json
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
@@ -11,9 +12,11 @@ import pytest
 from PIL import Image
 
 from src.common.logging_utils import log_event
-from src.parsing import document_input, document_parser, image_captions, pipeline
+from src.parsing import document_input, document_parser, pipeline
 from src.parsing.config import ParsingConfig, load_config
 from src.parsing.document_input import DUPLICATES, METADATA_FIELDS
+from src.parsing.extractors.pdf.source import PdfSource
+from src.parsing.images import captions as image_captions
 
 
 @pytest.fixture
@@ -318,13 +321,16 @@ def test_image_conversion_and_caption_share_document_commit(
         }
 
     monkeypatch.setattr(document_parser, "extract_olefile", extract)
-    monkeypatch.setattr(document_parser, "extract_pdf", extract)
-    monkeypatch.setattr(document_parser, "prepare_pdf_blocks", lambda path, folder, did: {"blocks": extract(path, folder, did), "printed_pages": {}, "crops": [], "review": []})
-    monkeypatch.setattr(document_parser, "pdf_bookmarks", lambda path: [])
+    monkeypatch.setattr(
+        "src.parsing.document_parser.read_pdf",
+        lambda path, folder, did: nullcontext(
+            PdfSource([], extract(path, folder, did), {}, [])
+        ),
+    )
     monkeypatch.setattr(image_captions, "request_structured_response", request)
     if failure == "wmf":
         monkeypatch.setattr(
-            "src.parsing.images_to_png.draw_wmf",
+            "src.parsing.images.conversion.draw_wmf",
             Mock(side_effect=RuntimeError("Windows 필요")),
         )
     caplog.set_level("INFO", logger="src.parsing")

@@ -1,15 +1,12 @@
 """수식 읽기와 보이지 않는 얇은 줄 합치기 테스트. RFP 내용 없이 만든 예시만 쓴다."""
 
 import struct
-import sys
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.extractors.olefile_equations import equation_text, fill_equations
-from parsing.extractors.olefile_records import decode_text, equation_script
-from parsing.postprocessing.table_processing import merge_thin_rows, to_grid
+from src.parsing.extractors.olefile.equations import equation_text, fill_equations
+from src.parsing.extractors.olefile.records import decode_text, equation_script
+from src.parsing.postprocessing.table_processing import merge_thin_rows, to_grid
 
 
 @pytest.mark.parametrize(

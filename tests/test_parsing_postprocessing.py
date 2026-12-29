@@ -3,9 +3,9 @@
 from copy import deepcopy
 from unittest.mock import Mock
 
-from src.parsing import inspection_output
 from src.parsing.document_format import build_document
 from src.parsing.document_input import METADATA_FIELDS
+from src.parsing.inspection import output as inspection_output
 from src.parsing.postprocessing import heading_detection
 from src.parsing.postprocessing.pipeline import process_blocks
 

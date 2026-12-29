@@ -1,12 +1,11 @@
 """별지·붙임·별첨 줄을 제목으로 잡는 규칙 테스트. RFP 내용 없이 만든 예시만 쓴다."""
 
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.postprocessing.heading_rules import attachment_headings, attachment_match
+from src.parsing.postprocessing.heading_rules import (
+    attachment_headings,
+    attachment_match,
+)
 
 
 def body(text, level=None):

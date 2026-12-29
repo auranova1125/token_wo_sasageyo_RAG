@@ -1,13 +1,8 @@
 """제목 판단의 모델 입력과 응답 적용 (API는 부르지 않는다)."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from parsing.postprocessing import heading_detection
-from parsing.postprocessing.block_processing import assign_block_ids
-from parsing.postprocessing.heading_detection import (
+from src.parsing.postprocessing import heading_detection
+from src.parsing.postprocessing.block_processing import assign_block_ids
+from src.parsing.postprocessing.heading_detection import (
     assign_model_headings,
     blocks_table,
     build_input,

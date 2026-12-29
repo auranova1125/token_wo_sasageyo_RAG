@@ -4,6 +4,7 @@ import csv
 import importlib
 import subprocess
 import sys
+from contextlib import nullcontext
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import Mock
@@ -12,6 +13,7 @@ import pytest
 
 from src.data_pipeline.chunking import chunk_document
 from src.data_pipeline.document_input import load_documents
+from src.parsing.extractors.pdf.source import PdfSource
 
 
 def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
@@ -66,9 +68,14 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
         },
     ]
     hwp_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
-    pdf_extract = Mock(side_effect=lambda *args: deepcopy(blocks))
+
+    def prepare_pdf(path, image_dir, document_id):
+        image_dir.mkdir(parents=True)
+        return nullcontext(PdfSource([], deepcopy(blocks), {}, []))
+
+    pdf_extract = Mock(side_effect=prepare_pdf)
     monkeypatch.setattr(parser, "extract_olefile", hwp_extract)
-    monkeypatch.setattr(parser, "extract_pdf", pdf_extract)
+    monkeypatch.setattr("src.parsing.document_parser.read_pdf", pdf_extract)
     monkeypatch.setattr(headings, "bookmarks", lambda path: [])
     heading_call = Mock(
         side_effect=lambda task, did, *args: {

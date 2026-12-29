@@ -1,13 +1,12 @@
 import hashlib
 import io
-from pathlib import Path
 
 import pymupdf
 import pytest
 from PIL import Image
 
-from parsing import pdf_image_exclusions as exclusions
-from parsing.pdf_extract import extract_pdf
+from src.parsing.extractors.pdf import image_exclusions as exclusions
+from src.parsing.extractors.pdf.extractor import extract_pdf
 
 
 def _sha(data):
@@ -31,21 +30,33 @@ def _sample(tmp_path):
         assert len(imgs) == 2 and imgs[0]["xref"] == imgs[1]["xref"]
         xref = imgs[0]["xref"]
         raw = pdf.extract_image(xref)["image"]
-        entry = {"page": 1, "placement": 1, "xref": xref,
-                 "bbox": tuple(imgs[0]["bbox"]), "reason": "검증된 실험 배치"}
-        group = {"pdf_sha256": _sha(path.read_bytes()),
-                 "objects": {xref: {"image_sha256": _sha(raw)}}, "placements": [entry]}
+        entry = {
+            "page": 1,
+            "placement": 1,
+            "xref": xref,
+            "bbox": tuple(imgs[0]["bbox"]),
+            "reason": "검증된 실험 배치",
+        }
+        group = {
+            "pdf_sha256": _sha(path.read_bytes()),
+            "objects": {xref: {"image_sha256": _sha(raw)}},
+            "placements": [entry],
+        }
     return path, group
 
 
-def test_only_selected_placement_is_excluded_and_text_is_preserved(tmp_path, monkeypatch):
+def test_only_selected_placement_is_excluded_and_text_is_preserved(
+    tmp_path, monkeypatch
+):
     path, group = _sample(tmp_path)
     monkeypatch.setattr(exclusions, "EXCLUSIONS", {})
     before = extract_pdf(path, tmp_path / "before", "F001")
     monkeypatch.setattr(exclusions, "EXCLUSIONS", {"F001": group})
     trace = {}
     after = extract_pdf(path, tmp_path / "after", "F001", trace=trace)
-    assert [b for b in before if b["type"] != "image"] == [b for b in after if b["type"] != "image"]
+    assert [b for b in before if b["type"] != "image"] == [
+        b for b in after if b["type"] != "image"
+    ]
     assert sum(b["type"] == "image" for b in before) == 2
     assert sum(b["type"] == "image" for b in after) == 1
     assert [x["excluded_by_rule"] for x in trace[1]["images"]] == [True, False]

@@ -49,21 +49,21 @@ def raw_files():
 def worker(tool, src, doc_id, out_dir):
     """자식 프로세스에서 문서 하나를 추출하고 결과를 JSON 한 줄로 출력한다.
     run_parser_benchmark.py와 같은 순서(추출 → inspect_blocks)다."""
-    sys.path.insert(0, str(ROOT / "src"))
+    sys.path.insert(0, str(ROOT))
     t0 = time.perf_counter()
-    from parsing.inspection_output import inspect_blocks
-    from parsing.postprocessing.heading_rules import detect_headings, toc_headings
+    from src.parsing.inspection.output import inspect_blocks
+    from src.parsing.postprocessing.heading_rules import detect_headings, toc_headings
 
     def heading_fn(blocks):   # 두 도구 모두 목차 + 번호 모양 규칙 (2026-12-18 회의 결정)
         return toc_headings(blocks, detect_headings)
 
     out = Path(out_dir) / tool
     if tool == "olefile":
-        from parsing.extractors.olefile_extractor import extract_olefile
+        from src.parsing.extractors.olefile.extractor import extract_olefile
         blocks = extract_olefile(Path(src), out / "images", doc_id)
         md, s = inspect_blocks(blocks, doc_id, out, tool, heading_fn=heading_fn, image_dir=out / "images")
     else:
-        from parsing.extractors.kordoc_extractor import extract_with_kordoc
+        from src.parsing.extractors.kordoc_extractor import extract_with_kordoc
         blocks, _ = extract_with_kordoc(Path(src), doc_id, out / "raw")
         md, s = inspect_blocks(blocks, doc_id, out, tool, heading_fn=heading_fn, image_dir=out / "raw" / "images" / doc_id)
     print(json.dumps({"sec_inside": round(time.perf_counter() - t0, 3), "md_chars": len(md),

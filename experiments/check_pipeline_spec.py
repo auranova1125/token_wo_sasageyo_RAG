@@ -17,9 +17,9 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from parsing.block_text_conversion import table_markdown
-from parsing.postprocessing.table_processing import to_grid
+sys.path.insert(0, str(ROOT))
+from src.parsing.block_text_conversion import table_markdown
+from src.parsing.postprocessing.table_processing import to_grid
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 EXTRACT = BENCH / "extract"

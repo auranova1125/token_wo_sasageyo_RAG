@@ -65,9 +65,15 @@ def run_pipeline(
                     save_document(document, work / "images" / did, staged_json, config)
                 succeeded += 1
                 for item in pdf_log:
-                    log_event(__name__, "pdf_review_needed", document_id=did,
-                              candidate_id=item.get("candidate"), page=item.get("page"),
-                              block=item.get("block"), reason=item.get("reason", "부분 겹침 검토"))
+                    log_event(
+                        __name__,
+                        "pdf_review_needed",
+                        document_id=did,
+                        candidate_id=item.get("candidate"),
+                        page=item.get("page"),
+                        block=item.get("block"),
+                        reason=item.get("reason", "부분 겹침 검토"),
+                    )
                 log_event(
                     __name__,
                     "parsing_document_completed",
