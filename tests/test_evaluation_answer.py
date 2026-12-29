@@ -32,7 +32,7 @@ def judgment():
 
 @pytest.fixture
 def experiment(tmp_path):
-    questions = load_json(ROOT / "evaluation/datasets/synthetic_questions.json")
+    questions = load_json(ROOT / "tests/fixtures/evaluation/questions.json")
     docs = [
         load_json(ROOT / f"data/synthetic_examples/parsed/{did}.json")
         for did in ("F000", "F001")

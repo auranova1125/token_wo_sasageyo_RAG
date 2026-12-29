@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def config(tmp_path):
     for relative in (
         "configs/evaluation_rag.yaml",
-        "evaluation/datasets/synthetic_questions.json",
+        "tests/fixtures/evaluation/questions.json",
         "data/synthetic_examples/parsed/F000.json",
         "data/synthetic_examples/parsed/F001.json",
     ):
@@ -32,7 +32,7 @@ def config(tmp_path):
         target.write_bytes((ROOT / relative).read_bytes())
     return EvaluationConfig(
         tmp_path,
-        tmp_path / "evaluation/datasets/synthetic_questions.json",
+        tmp_path / "tests/fixtures/evaluation/questions.json",
         tmp_path / "data/synthetic_examples/parsed",
         tmp_path / "configs/evaluation_rag.yaml",
         tmp_path / "artifacts/evaluation",

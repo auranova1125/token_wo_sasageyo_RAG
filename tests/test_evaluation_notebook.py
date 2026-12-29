@@ -3,10 +3,12 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
 
+import pandas as pd
 import pytest
 
 from src.data_pipeline.config import load_config as load_data_config
 from src.evaluation.config import load_config
+from src.evaluation.dataset import validate_questions
 from src.evaluation.pipeline import run_experiment
 from src.rag.config import load_config as load_rag_config
 
@@ -25,6 +27,16 @@ def test_notebook_inspects_question_set_without_api_or_database(
     database = Mock(side_effect=AssertionError("질문 검토 중 DB 연결"))
     monkeypatch.setattr("openai.OpenAI", api)
     monkeypatch.setattr("chromadb.PersistentClient", database)
+    # 원본을 공유하지 않는 환경에서도 질문 JSON과 노트북 진입점을 검증한다.
+    if not (PROJECT_ROOT / "data/parsed/F034.json").is_file():
+
+        def load_without_corpus(path, *, documents_directory):
+            assert documents_directory == PROJECT_ROOT / "data/parsed"
+            return pd.DataFrame(validate_questions(json.loads(path.read_text())))
+
+        monkeypatch.setattr(
+            "src.evaluation.dataset.load_questions", load_without_corpus
+        )
     notebook = json.loads((PROJECT_ROOT / "notebooks/evaluation.ipynb").read_text())
     namespace = {}
     for cell in notebook["cells"]:
@@ -35,16 +47,20 @@ def test_notebook_inspects_question_set_without_api_or_database(
                 compile("".join(cell["source"]), "evaluation.ipynb", "exec"), namespace
             )
     assert namespace["project_root"] == PROJECT_ROOT
-    assert len(namespace["questions"]) == 10
-    assert namespace["selected"].iloc[0]["question_id"] == "S001"
+    assert len(namespace["questions"]) == 30
+    assert namespace["selected"].iloc[0]["question_id"] == "Q01"
     assert namespace["experiment_directory"] is None
     config = namespace["config"]
+    assert config.questions_path == PROJECT_ROOT / "evaluation/datasets/questions.json"
     data = load_data_config(
-        PROJECT_ROOT / "configs/evaluation_data_pipeline.yaml",
+        PROJECT_ROOT / "configs/data_pipeline.yaml",
         project_root=PROJECT_ROOT,
     )
     rag = load_rag_config(config.rag_config_path, project_root=PROJECT_ROOT)
     assert data.input_path == config.documents_directory
+    assert (
+        rag.project_root / rag.context.image_directory == PROJECT_ROOT / "data/images"
+    )
     assert data.storage.persist_directory == rag.retrieval.persist_directory
     assert (
         data.storage.persist_directory
@@ -59,8 +75,13 @@ def test_notebook_inspects_question_set_without_api_or_database(
 
 def test_experiment_checks_questions_before_opening_index(tmp_path, monkeypatch):
     config = load_config("configs/evaluation.yaml", project_root=PROJECT_ROOT)
-    config = replace(config, output_directory=tmp_path / "results")
-    index = Mock(side_effect=ValueError("합성 DB 미준비"))
+    config = replace(
+        config,
+        questions_path=PROJECT_ROOT / "tests/fixtures/evaluation/questions.json",
+        documents_directory=PROJECT_ROOT / "data/synthetic_examples/parsed",
+        output_directory=tmp_path / "results",
+    )
+    index = Mock(side_effect=ValueError("DB 미준비"))
     monkeypatch.setattr("src.evaluation.pipeline.inspect_index", index)
     with pytest.raises(ValueError, match="DB 미준비"):
         run_experiment(config)

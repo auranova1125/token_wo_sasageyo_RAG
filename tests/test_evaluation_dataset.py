@@ -9,7 +9,7 @@ from src.evaluation.dataset import load_questions, validate_questions
 from src.evaluation.schemas import EvaluationQuestion
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DATASET_PATH = PROJECT_ROOT / "evaluation/datasets/synthetic_questions.json"
+DATASET_PATH = PROJECT_ROOT / "tests/fixtures/evaluation/questions.json"
 DOCUMENTS_DIRECTORY = PROJECT_ROOT / "data/synthetic_examples/parsed"
 
 
