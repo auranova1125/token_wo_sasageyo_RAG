@@ -16,7 +16,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
-    "working_directory", [PROJECT_ROOT, PROJECT_ROOT / "notebooks"]
+    "working_directory",
+    [PROJECT_ROOT, PROJECT_ROOT / "notebooks", PROJECT_ROOT / "notebooks/baseline"],
 )
 def test_notebook_inspects_question_set_without_api_or_database(
     monkeypatch, working_directory
@@ -37,7 +38,9 @@ def test_notebook_inspects_question_set_without_api_or_database(
         monkeypatch.setattr(
             "src.evaluation.dataset.load_questions", load_without_corpus
         )
-    notebook = json.loads((PROJECT_ROOT / "notebooks/evaluation.ipynb").read_text())
+    notebook = json.loads(
+        (PROJECT_ROOT / "notebooks/baseline/evaluation.ipynb").read_text()
+    )
     namespace = {}
     for cell in notebook["cells"]:
         if cell["cell_type"] == "code":
@@ -51,7 +54,7 @@ def test_notebook_inspects_question_set_without_api_or_database(
     assert namespace["selected"].iloc[0]["question_id"] == "Q01"
     assert namespace["experiment_directory"] is None
     config = namespace["config"]
-    assert config.questions_path == PROJECT_ROOT / "evaluation/datasets/questions.json"
+    assert config.questions_path == PROJECT_ROOT / "evaluation/questions.json"
     data = load_data_config(
         PROJECT_ROOT / "configs/data_pipeline.yaml",
         project_root=PROJECT_ROOT,

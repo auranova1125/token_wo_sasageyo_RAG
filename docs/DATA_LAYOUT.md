@@ -136,7 +136,7 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 F000은 F001과 기관·예산·제출 기한·제출 방식·검수 조건이 다르므로 여러 문서가 함께 검색될 때 근거를 구분하는지 확인하는 데 사용할 수 있다. 각 HTML은 같은 ID의 JSON을 읽기 쉽게 재구성한 열람용 문서다. HTML은 파이프라인 입력으로 사용하지 않는다.
 
 `data/synthetic_examples/questions.json`은 예시 질문 문자열을 나열한 JSON 배열이다.
-`notebooks/rag.ipynb`는 `data/questions.json` 또는 셀의 기본 질문 목록에서 0부터 시작하는 `question_index`로 질문을 선택한다.
+`notebooks/baseline/rag.ipynb`는 `data/questions.json` 또는 셀의 기본 질문 목록에서 0부터 시작하는 `question_index`로 질문을 선택한다.
 이 파일은 합성 예시 JSON·HTML과 함께 Git으로 공유한다.
 
 합성 예시를 따로 실행할 때는 `configs/data_pipeline.yaml`에서 다음 경로를 사용한다.

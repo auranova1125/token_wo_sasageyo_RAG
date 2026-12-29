@@ -42,7 +42,7 @@ def rag_logger():
 def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
     tmp_path, monkeypatch, fails, rag_logger
 ):
-    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    notebook = json.loads((PROJECT_ROOT / "notebooks/baseline/rag.ipynb").read_text())
     (tmp_path / "src/rag").mkdir(parents=True)
     (tmp_path / "configs").mkdir()
     (tmp_path / "configs/rag.yaml").write_text(
@@ -54,8 +54,8 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
     questions_path.write_text(
         json.dumps(questions, ensure_ascii=False), encoding="utf-8"
     )
-    notebook_directory = tmp_path / "notebooks"
-    notebook_directory.mkdir()
+    notebook_directory = tmp_path / "notebooks/baseline"
+    notebook_directory.mkdir(parents=True)
     monkeypatch.chdir(notebook_directory)
     monkeypatch.syspath_prepend(str(tmp_path))
     display = Mock()
@@ -135,7 +135,7 @@ def test_notebook_runs_modules_and_inspects_logs_without_repeating_requests(
 
 @pytest.fixture
 def chat_environment(tmp_path, rag_logger):
-    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    notebook = json.loads((PROJECT_ROOT / "notebooks/baseline/rag.ipynb").read_text())
     cell = next(
         cell
         for cell in notebook["cells"]
@@ -269,7 +269,7 @@ def test_notebook_selects_saved_cli_run_without_api_calls(tmp_path, rag_logger):
     with log_run("src.rag.pipeline", "rag_run", question="다음 질문"):
         log_event("src.rag.pipeline", "rag_answer", answer="다른 답변", sources=[])
 
-    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    notebook = json.loads((PROJECT_ROOT / "notebooks/baseline/rag.ipynb").read_text())
     cell = next(
         c for c in notebook["cells"] if "run-history" in c["metadata"].get("tags", [])
     )
@@ -292,7 +292,7 @@ def test_notebook_selects_saved_cli_run_without_api_calls(tmp_path, rag_logger):
 
 
 def test_notebook_reinitialization_closes_previous_connection():
-    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    notebook = json.loads((PROJECT_ROOT / "notebooks/baseline/rag.ipynb").read_text())
     cell = next(
         c
         for c in notebook["cells"]
@@ -327,7 +327,7 @@ def test_notebook_reinitialization_closes_previous_connection():
 
 
 def test_token_usage_view_keeps_missing_usage_and_sums_only_known_responses(capsys):
-    notebook = json.loads((PROJECT_ROOT / "notebooks/rag.ipynb").read_text())
+    notebook = json.loads((PROJECT_ROOT / "notebooks/baseline/rag.ipynb").read_text())
     cell = next(
         c for c in notebook["cells"] if "token-usage" in c["metadata"].get("tags", [])
     )

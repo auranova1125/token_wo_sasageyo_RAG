@@ -1,4 +1,4 @@
-questions_path: evaluation/datasets/questions.json
+questions_path: evaluation/questions.json
 documents_directory: data/parsed
 rag_config_path: configs/rag.yaml
 output_directory: artifacts/evaluation

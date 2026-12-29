@@ -22,7 +22,7 @@
 
 `PipelineConfig`는 입력 경로와 `ChunkingConfig`, `EmbeddingConfig`, `StorageConfig`로 구성한다.
 각 처리 모듈은 전달받은 설정을 사용한다.
-`src/data_pipeline/__main__.py`와 `notebooks/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
+`src/data_pipeline/__main__.py`와 `notebooks/baseline/data_pipeline.ipynb`는 독립 실행 진입점으로서 같은 모듈 함수를 호출한다.
 데이터 준비는 별도 사전 작업이며, 루트 `main.py`는 RAG용으로 둔다.
 문자열 목록의 임베딩 요청은 `src/common/embedding.py`의 `embed_texts()`를 사용한다.
 로그 설정·기록·조회는 `src/common/logging_utils.py`를 사용한다.
@@ -31,7 +31,7 @@
 ## 실행과 설정
 
 ```text
-src/data_pipeline/__main__.py run / notebooks/data_pipeline.ipynb
+src/data_pipeline/__main__.py run / notebooks/baseline/data_pipeline.ipynb
   ├─ load_dotenv(project_root / ".env", override=False)
   ├─ configure_logging(log_path, logger_name="src.data_pipeline")
   ├─ load_config(config_path, project_root=project_root)
@@ -281,7 +281,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 ## 노트북에서 결과 확인
 
-`notebooks/data_pipeline.ipynb`는 `main.py`에 의존하지 않고 모듈의 공개 함수를 직접 호출한다.
+`notebooks/baseline/data_pipeline.ipynb`는 `main.py`에 의존하지 않고 모듈의 공개 함수를 직접 호출한다.
 프로젝트 가상환경의 커널에서 위부터 실행한다.
 
 1. 프로젝트 루트와 `.env`를 읽고 로그 출력을 설정한다.

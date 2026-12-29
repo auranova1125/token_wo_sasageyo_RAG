@@ -1,10 +1,10 @@
 # evaluation 모듈 가이드
 
-**답변 자동 평가는 LLM-as-a-Judge로 구현되어 있다.** [평가 노트북](../../notebooks/evaluation.ipynb)의 **자동 답변 평가**에서 실행한다. [answer.py](answer.py)의 `evaluate_answers()`가 저장된 답변을 채점하고, [prompts.py](prompts.py)의 지시문과 [답변 평가 기준](../../evaluation/rubrics/answer.md)을 함께 사용한다. 현재 답변 생성과 채점 모델은 모두 `gpt-6-luna`다.
+**답변 자동 평가는 LLM-as-a-Judge로 구현되어 있다.** [평가 노트북](../../notebooks/baseline/evaluation.ipynb)의 **자동 답변 평가**에서 실행한다. [answer.py](answer.py)의 `evaluate_answers()`가 저장된 답변을 채점하고, [prompts.py](prompts.py)의 지시문과 [답변 평가 기준](../../evaluation/rubrics.md)을 함께 사용한다. 현재 답변 생성과 채점 모델은 모두 `gpt-6-luna`다.
 
 ## 노트북 사용법
 
-프로젝트 루트 또는 `notebooks/`에서 [evaluation.ipynb](../../notebooks/evaluation.ipynb)를 연다. 아래 표에서 **실험**은 질문을 RAG에 보내 저장한 결과이고, **평가**는 그 결과를 채점한 기록이다. 한 실험에 검색·사람·자동 평가를 여러 번 저장할 수 있다.
+프로젝트 루트 또는 `notebooks/baseline/`에서 [evaluation.ipynb](../../notebooks/baseline/evaluation.ipynb)를 연다. 아래 표에서 **실험**은 질문을 RAG에 보내 저장한 결과이고, **평가**는 그 결과를 채점한 기록이다. 한 실험에 검색·사람·자동 평가를 여러 번 저장할 수 있다.
 
 | 하려는 작업 | 노트북에서 설정할 값 | API 호출 |
 | --- | --- | --- |
@@ -72,8 +72,8 @@ automatic_question_ids = ["Q01", "Q05", "Q09"]  # None이면 실험의 모든 �
 | `answer.py` | 사람 평가 입력표·저장, 저장 답변의 명시적 API 채점 |
 | `prompts.py` | 자동 채점 지시문과 프롬프트 버전, 공통 기준 읽기 |
 | `analysis.py` | 사례 조회, 실험 비교, 사람·자동 판정 대조 |
-| `evaluation/datasets/` | Git으로 공유할 질문·기대 답변·정답 근거 |
-| `evaluation/rubrics/answer.md` | 사람과 모델이 함께 사용하는 답변 기준 |
+| `evaluation/questions.json` | 평가기가 읽는 질문·기대 답변·정답 근거 |
+| `evaluation/rubrics.md` | 사람과 모델이 함께 사용하는 답변 기준 |
 | `artifacts/evaluation/` | Git에서 제외하는 실제 실행·채점 결과 |
 
 모듈별 config를 유지한다. RAG 설정은 `src.rag.config`로 읽으며 검색·생성 구현을 평가 모듈에 복제하지 않는다. 공통 로깅·이벤트 수집·사용량 집계는 `src.common.logging_utils`를 사용한다.
@@ -90,14 +90,14 @@ automatic_question_ids = ["Q01", "Q05", "Q09"]  # None이면 실험의 모든 �
 | output_directory | 실험별 결과 상위 폴더 |
 | judge_model | 자동 채점 모델. 기본 gpt-6-luna |
 
-기본 평가 질문은 `evaluation/datasets/questions.json`의 Q01~Q30이다. `data/parsed/`의 전체 문서를 `configs/data_pipeline.yaml`로 적재하고, `configs/rag.yaml`의 `data/vector_store/`와 `data/images/`를 사용한다.
+기본 평가 질문은 `evaluation/questions.json`의 Q01~Q30이다. `data/parsed/`의 전체 문서를 `configs/data_pipeline.yaml`로 적재하고, `configs/rag.yaml`의 `data/vector_store/`와 `data/images/`를 사용한다.
 
 경로는 프로젝트 기준 상대 경로다. 설정 로더는 DB·API를 열지 않는다. 평가 질문에는 정답과 근거가 포함되며, 질답용 예시 문자열 배열과 별도로 관리한다.
 
 ## 실행과 함수 연결
 
 ```text
-notebooks/evaluation.ipynb
+notebooks/baseline/evaluation.ipynb
   ├ load_config() → load_questions()                 질문·정답 근거 검토
   ├ run_experiment(config)                           기존 RAG 실행·기록
   ├ evaluate_experiment(experiment_directory)         저장 검색·컨텍스트 채점
@@ -169,7 +169,7 @@ context는 실제 RagContext.content와 sources다. 이미지 입력 바이트�
 
 ### 답변 평가 항목 구분
 
-사람과 자동 채점 모델은 [답변 평가 기준](../../evaluation/rubrics/answer.md)에 따라 각 항목에 0·1·2점 또는 `null`을 기록한다. 항목별 판정 이유, 근거 구절이나 인용 ID, 오류 유형을 함께 남긴다.
+사람과 자동 채점 모델은 [답변 평가 기준](../../evaluation/rubrics.md)에 따라 각 항목에 0·1·2점 또는 `null`을 기록한다. 항목별 판정 이유, 근거 구절이나 인용 ID, 오류 유형을 함께 남긴다.
 
 | 항목 | 확인할 내용 | 비교 대상 |
 | --- | --- | --- |
@@ -207,7 +207,7 @@ context는 실제 RagContext.content와 sources다. 이미지 입력 바이트�
 
 ```bash
 uv run python -m pytest -q
-uv run ruff check src/evaluation notebooks/evaluation.ipynb tests
+uv run ruff check src/evaluation notebooks/baseline/evaluation.ipynb tests
 ```
 
 자동 검증은 `tests/fixtures/evaluation/questions.json`의 합성 질문, 가짜 API 응답과 실제 임시 Chroma DB를 사용한다. 실제 문서의 30문항은 [질문 세트 규격](../../evaluation/DATASET_GUIDE.md)에 따라 검증하고 별도 실험에서 답변 품질을 측정한다.

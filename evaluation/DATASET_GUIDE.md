@@ -2,7 +2,7 @@
 
 평가 JSON은 질문 객체의 배열이다. 질문·기대 답변·정답 근거는 Git으로 관리하고
 RAG 실행·채점 결과는 `artifacts/evaluation/`에 따로 저장한다.
-기본 평가 질문은 `evaluation/datasets/questions.json`에 두고, 실제 원본은 `data/parsed/`와 `data/images/`에서 읽는다.
+기본 평가 질문은 `evaluation/questions.json`에 두고, 실제 원본은 `data/parsed/`와 `data/images/`에서 읽는다.
 
 ## 질문 필드
 
@@ -89,4 +89,4 @@ RAG 실행·채점 결과는 `artifacts/evaluation/`에 따로 저장한다.
 Q28은 근거 그룹이 없어 검색 지표를 적용하지 않는다. Q29는 기관의 역할을 되묻거나 역할별로 구분한 답변을 허용한다.
 Q30은 선행 발화와 후속질문을 하나의 입력으로 전달하고 후속질문에 대한 답변을 평가한다.
 
-검색 지표의 적용·미적용과 근거 구절 검사 방식은 `METRICS_GUIDE.md`, 사람·자동 답변 점수 기준은 `rubrics/answer.md`를 따른다.
+검색 지표의 적용·미적용과 근거 구절 검사 방식은 `METRICS_GUIDE.md`, 사람·자동 답변 점수 기준은 `rubrics.md`를 따른다.

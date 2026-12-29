@@ -26,7 +26,7 @@ uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir d
 
 경로 설정과 CLI 경로는 프로젝트 기준 상대 경로다. 입력·JSON·이미지 폴더는 서로 겹칠 수 없다. `config.py`는 파싱 설정만 읽고 검증한다. 모델은 `model_requests.py`의 `MODEL`을 사용하며, 새 API 요청에는 `.env`의 `OPENAI_API_KEY`가 필요하다.
 
-`notebooks/parsing.ipynb`는 같은 설정과 `run_pipeline()`을 직접 사용하는 독립 실행 진입점이다. 기본 예시는 F024·F050이며 `run_all = True`와 빈 ID 목록으로 전체 범위를 명시한다. 도식 시각 검수는 `notebooks/diagram_check.ipynb`에서 한다.
+`notebooks/baseline/parsing.ipynb`는 같은 설정과 `run_pipeline()`을 직접 사용하는 독립 실행 진입점이다. 기본 예시는 F024·F050이며 `run_all = True`와 빈 ID 목록으로 전체 범위를 명시한다. 도식 시각 검수는 `notebooks/diagram_check.ipynb`에서 한다.
 
 ## 실행 흐름
 
@@ -159,7 +159,7 @@ PDF 중간 결과는 `uv run python -m src.parsing.inspection.intermediate_expor
 
 ```bash
 uv run python -m pytest -q
-uv run ruff check src/parsing tests experiments notebooks/parsing.ipynb
+uv run ruff check src/parsing tests experiments notebooks/baseline/parsing.ipynb
 ```
 
 자동 검증은 합성 입력·가짜 모델 응답으로 실행 경로, 실패 보호, 블록 ID, 책갈피 재사용, 캐시와 토큰 집계를 확인한다. 실제 문서 비교는 동일 원본의 규칙 제목 모드·도식 변환·캡션 비활성 상태에서 JSON과 이미지 해시를 비교한다. 새 API 응답의 품질은 별도 검수가 필요하다.
