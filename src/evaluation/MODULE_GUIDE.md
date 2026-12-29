@@ -73,6 +73,7 @@ automatic_question_ids = ["Q01", "Q05", "Q09"]  # None이면 실험의 모든 �
 | `prompts.py` | 자동 채점 지시문과 프롬프트 버전, 공통 기준 읽기 |
 | `analysis.py` | 사례 조회, 실험 비교, 사람·자동 판정 대조 |
 | `evaluation/questions.json` | 평가기가 읽는 질문·기대 답변·정답 근거 |
+| `evaluation/questions.md` | 문항별 질문·기대 답변·근거를 읽는 문서 |
 | `evaluation/rubrics.md` | 사람과 모델이 함께 사용하는 답변 기준 |
 | `artifacts/evaluation/` | Git에서 제외하는 실제 실행·채점 결과 |
 
