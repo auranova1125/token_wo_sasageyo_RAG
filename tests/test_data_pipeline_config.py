@@ -18,6 +18,7 @@ def config_file(tmp_path):
 def test_storage_metric_is_explicit_without_creating_database(config_file, tmp_path):
     config = load_config(config_file, project_root=tmp_path)
     assert config.storage.distance_metric == "cosine"
+    assert (config.chunking.chunk_size, config.chunking.chunk_overlap) == (500, 50)
     assert not config.storage.persist_directory.exists()
 
 

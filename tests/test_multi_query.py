@@ -32,7 +32,8 @@ def test_multi_query_uses_four_searches_top10_and_rrf60(monkeypatch):
     events = []
     cfg = RetrievalConfig(Path("/tmp"), "collection", "embedding", 5)
 
-    def search(query, *, config, collection, client):
+    def search(query, *, config, collection, client, document_ids):
+        assert document_ids == ("F001",)
         calls.append((query, config.top_k))
         ids = {"원본": ["a", "b"], "질문 하나": ["b", "c"], "질문 둘": ["b"], "질문 셋": ["c"]}[query]
         return pd.DataFrame(
@@ -43,7 +44,8 @@ def test_multi_query_uses_four_searches_top10_and_rrf60(monkeypatch):
     monkeypatch.setattr(multi_query, "retrieve_chunks", search)
     monkeypatch.setattr(multi_query, "log_event", lambda *a, **kw: events.append((a, kw)))
     result = multi_query.retrieve_multi_query_chunks(
-        "원본", config=cfg, collection=object(), client=object(), model=model
+        "원본", config=cfg, collection=object(), client=object(), model=model,
+        document_ids=("F001",),
     )
     assert calls == [(q, 10) for q in ["원본", "질문 하나", "질문 둘", "질문 셋"]]
     assert result["chunk_id"].tolist() == ["b", "c", "a"]

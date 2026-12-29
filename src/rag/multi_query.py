@@ -1,7 +1,7 @@
 """타입 유도 Multi-query와 RRF를 기존 RAG 단계에 연결한다."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
@@ -72,15 +72,22 @@ def retrieve_multi_query_chunks(
     collection: Any,
     client: OpenAI,
     model: Any,
+    document_ids: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """원본과 재표현 질문별 상위 10개를 검색해 RRF 상위 10개를 반환한다."""
+    """선택한 문서에서 질문별 상위 k개를 검색해 RRF로 합친다."""
     queries = generate_search_queries(question, model=model)
-    search_config = replace(config, top_k=TOP_K)
+    # 독립 멀티쿼리 실험은 기존의 고정 k=10을 사용한다.
+    k = config.top_k if config.multi_query else TOP_K
+    search_config = replace(config, top_k=k)
     rankings = []
     searches = []
     for query in queries:
         found = retrieve_chunks(
-            query, config=search_config, collection=collection, client=client
+            query,
+            config=search_config,
+            collection=collection,
+            client=client,
+            document_ids=document_ids,
         )
         rankings.append(found)
         entries = [
@@ -88,11 +95,13 @@ def retrieve_multi_query_chunks(
             for row in found.to_dict(orient="records")
         ]
         searches.append({"query": query, "results": entries})
-    chunks, fused = fuse_rankings(rankings, constant=RRF_C, top_k=TOP_K)
+    chunks, fused = fuse_rankings(rankings, constant=RRF_C, top_k=k)
     log_event(
         __name__,
         "multi_query_details",
         prompt_version=TYPE_PROMPT_VERSION,
+        document_ids=document_ids,
+        rrf_constant=RRF_C,
         model=getattr(model, "model_name", None),
         searches=searches,
         fused=fused,
