@@ -31,12 +31,6 @@ def run_pipeline(
         for index, (path, did, metadata) in enumerate(tasks, 1):
             stage = "parsing"
             try:
-                # PDF 기존 결과를 사전 승인 없이 덮어쓰지 않는다.
-                if path.suffix.lower() == ".pdf" and (
-                    (config.output_directory / f"{did}.json").exists()
-                    or (config.image_directory / did).exists()
-                ):
-                    raise FileExistsError(f"기존 PDF 결과가 있습니다: {did}")
                 pdf_log = []
                 with TemporaryDirectory(
                     prefix=f".{did}-", dir=config.output_directory

@@ -61,7 +61,7 @@ def parser(config, monkeypatch):
                         .relative_to(config.project_root)
                         .as_posix(),
                     },
-                    "attributes": {},
+                    "attributes": {"generated_image_caption": ""},
                 }
             ],
         }
@@ -361,13 +361,15 @@ def test_image_conversion_and_caption_share_document_commit(
     )
 
 
-def test_pdf_existing_result_is_not_replaced(config, parser):
-    config.output_directory.mkdir(parents=True)
-    old_json=config.output_directory/'F001.json'
-    old_json.write_text('old pdf json',encoding='utf-8')
-    old_images=config.image_directory/'F001';old_images.mkdir(parents=True)
-    old_image=old_images/'old.png';old_image.write_bytes(b'old pdf image')
-    result=pipeline.run_pipeline(config)
-    assert (result.succeeded,result.failed)==(1,1)
-    assert old_json.read_text(encoding='utf-8')=='old pdf json'
-    assert old_image.read_bytes()==b'old pdf image'
+def test_pdf_rerun_replaces_only_validated_results(config, parser):
+    target = config.output_directory / "F001.json"
+    images = config.image_directory / "F001"
+    assert pipeline.run_pipeline(config, ["F001"]).succeeded == 1
+    (images / "old.png").write_bytes(b"old image")
+    assert pipeline.run_pipeline(config, ["F001"]).succeeded == 1
+    assert not (images / "old.png").exists()
+    previous = target.read_bytes()
+    parser.side_effect = ValueError("추출 실패")
+    assert pipeline.run_pipeline(config, ["F001"]).failed == 1
+    assert target.read_bytes() == previous
+    assert (images / "image.png").read_bytes() == b"new image"
