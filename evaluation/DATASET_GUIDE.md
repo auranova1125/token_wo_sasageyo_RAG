@@ -90,3 +90,13 @@ Q28은 근거 그룹이 없어 검색 지표를 적용하지 않는다. Q29는 �
 Q30은 선행 발화와 후속질문을 하나의 입력으로 전달하고 후속질문에 대한 답변을 평가한다.
 
 검색 지표의 적용·미적용과 근거 구절 검사 방식은 `METRICS_GUIDE.md`, 답변 점수 기준은 `rubrics.md`를 따른다.
+
+## 질문 생성 예시
+
+[독립 스크립트](generate_questions.py)와 [프롬프트](QUESTION_PROMPT.md)는 파싱 JSON에서 유형별 평가 문항을 작성하는 예시다. 현재 30문항의 생성 기록은 아니다.
+
+```bash
+uv run python evaluation/generate_questions.py data/parsed/F034.json --types text table schedule
+```
+
+지정한 JSON의 메타데이터·본문·표·일정표·도식과 요청한 유형을 OpenAI Responses API에 보내 유형당 한 문항을 생성한다. 여러 JSON을 지정하면 `cross_document`도 요청할 수 있다. 출력은 `artifacts/question_generation/{ID}/questions.json`에 따로 저장한다. 원문 인용, 정답과 근거의 일치 여부는 사용 전에 검수한다.
