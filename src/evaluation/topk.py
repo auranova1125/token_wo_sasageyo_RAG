@@ -183,7 +183,8 @@ def run_topk_candidate(
     }
     if len(ranked) != len(records):
         raise ValueError("질문 내용이 중복되어 검색 기록을 구분할 수 없습니다.")
-    rag = replace(rag, retrieval=replace(rag.retrieval, top_k=k))
+    # 고정 순위는 전체 문서에서 얻었으므로 실험 설정에도 같은 조건을 기록한다.
+    rag = replace(rag, retrieval=replace(rag.retrieval, top_k=k), metadata_filter=None)
     return run_prepared_experiment(
         config,
         rag,

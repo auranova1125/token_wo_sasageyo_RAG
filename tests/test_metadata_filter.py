@@ -278,6 +278,7 @@ def rag(tmp_path, documents_directory, monkeypatch):
             retrieve=retrieve,
             respond=respond,
             capture=capture,
+            config=config,
             open=lambda **options: resources.enter_context(
                 pipeline.open_rag_chain(config(**options), capture=capture)
             ),
@@ -304,6 +305,17 @@ def test_disabled_filter_does_not_call_llm(rag):
     pipeline.run_rag("제출 서류는?", rag.open(enabled=False))
     rag.client.responses.parse.assert_not_called()
     assert rag.retrieve.call_args.kwargs["document_ids"] is None
+
+
+def test_saved_rankings_bypass_filter_and_database(rag, monkeypatch):
+    monkeypatch.setattr(pipeline, "open_collection", Mock(side_effect=AssertionError))
+    saved = Mock(return_value=pd.DataFrame({"chunk_id": ["c1"]}))
+    with pipeline.open_rag_chain(rag.config(), retriever=saved) as chain:
+        result = pipeline.run_rag("제출 서류는?", chain)
+    assert result.answer == "답변 [C1]"
+    saved.assert_called_once_with("제출 서류는?")
+    rag.client.responses.parse.assert_not_called()
+    rag.retrieve.assert_not_called()
 
 
 def test_stopped_question_skips_search_and_answer_and_is_logged(rag, caplog):

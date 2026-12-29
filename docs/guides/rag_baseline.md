@@ -25,7 +25,7 @@
 
 설정은 [configs/rag.yaml](../../configs/rag.yaml)에서 읽는다. 저장과 검색 설정의 모델·차원·거리 기준이 일치해야 한다. 벡터 생성은 거리 기준과 독립적이며 Chroma 검색은 생성된 컬렉션의 HNSW `space`를 따른다.
 
-기본 설정은 상위 5개 청크를 사용한다. 후속 실험에서는 본문 500자, 중첩 50자, 검색 상위 10개를 기준으로 비교한다. [검색 개수 비교](../experiments/rag_top_k_evaluation.md) · [청크 크기 비교](../experiments/rag_chunk_size_evaluation.md)
+위 표는 베이스라인 평가 당시 설정이다. 현재 `configs/rag.yaml`은 메타데이터 필터를 켜고 상위 10개 청크를 검색한다. 후속 실험에서는 본문 500자, 중첩 50자, 검색 상위 10개를 기준으로 비교한다. [검색 개수 비교](../experiments/rag_top_k_evaluation.md) · [청크 크기 비교](../experiments/rag_chunk_size_evaluation.md)
 
 별도 요약·절단·예산 최적화는 후속 작업이다. 제목·절을 답변에 제공하는 것만으로 기존 임베딩이나 검색 순위가 달라지지는 않는다.
 
