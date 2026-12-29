@@ -41,8 +41,6 @@ DOCUMENTS = {
         "bid_start_date": "2024-06-01 10:00:00",
         "notice_id": "A-001",
         "notice_round": 0,
-        "file_format": "hwp",
-        "file_name": "기관 가_학사 정보시스템.hwp",
         "summary": "학사 관리 화면을 새로 만든다.",
         "body": ["시범 운영 후 GPT 기반 고정학습 챗봇을 연다.", "공통 약칭 ZETA"],
     },
@@ -55,8 +53,6 @@ DOCUMENTS = {
         "bid_start_date": None,
         "notice_id": "A-002",
         "notice_round": 1,
-        "file_format": "pdf",
-        "file_name": "누리집.pdf",
         "summary": "누리집 장애를 점검한다.",
         "body": ["월 1회 점검한다.", "공통 약칭 ZETA"],
     },
@@ -69,8 +65,6 @@ DOCUMENTS = {
         "bid_start_date": None,
         "notice_id": None,
         "notice_round": None,
-        "file_format": "hwp",
-        "file_name": "하천.hwp",
         "summary": "CCTV로 홍수를 감시한다.",
         "body": ["내부 약칭은 OMEGA로 한다."],
     },
@@ -145,8 +139,6 @@ HAKSA = "학사 정보시스템 구축 용역"
         ({"notice_id": "A-002"}, ("F002",)),
         ({"notice_round": 1}, ("F002",)),
         ({"notice_round": 0}, ("F001",)),
-        ({"file_format": "pdf"}, ("F002",)),
-        ({"file_name": "누리집"}, ("F002",)),
         ({"summary_keywords": ["CCTV", "홍수"]}, ("F003",)),
         # 문서 값이 비어 있으면 다르다고 보지 않는다.
         ({"project_names": ["하천 감시 시스템"], "budget": 900}, ("F003",)),
@@ -188,7 +180,7 @@ def test_conditions_select_documents(catalog, values, expected):
         ),
         ({"notice_id": "없는 번호"}, NOT_FOUND, ()),
         ({"unmatched_names": ["ZETA"]}, AMBIGUOUS, ("F001", "F002")),
-        ({"file_format": "hwp"}, AMBIGUOUS, ("F001", "F003")),
+        ({"summary_keywords": ["한다"]}, AMBIGUOUS, ("F002", "F003")),
     ],
 )
 def test_conflicts_and_unknown_names_return_guidance(
@@ -211,7 +203,7 @@ def test_question_without_conditions_searches_all_documents(catalog, values):
 
 
 def test_guidance_shows_unknown_budget_instead_of_placeholder(catalog):
-    selection = select_documents(conditions(file_format="hwp"), catalog)
+    selection = select_documents(conditions(summary_keywords=["한다"]), catalog)
     assert "하천 감시 시스템 (기관 다, 금액 모름)" in selection.message
 
 
@@ -222,6 +214,17 @@ def test_instructions_do_not_pair_projects_with_organizations(catalog):
     )
     assert projects.split("\n")[:3] == ["누리집 유지보수", "하천 감시 시스템", HAKSA]
     assert organizations.split("\n") == ["기관 가", "기관 나", "기관 다"]
+
+
+def test_file_fields_are_not_asked():
+    """문서 안의 표 이름을 파일명으로 적는 일이 있어 두 칸을 뺐다."""
+    assert not {"file_name", "file_format"} & set(QueryConditions.model_fields)
+    assert "file_" not in metadata_filter.FILTER_PROMPT
+
+
+def test_every_field_is_explained_in_prompt():
+    for name in QueryConditions.model_fields:
+        assert name in metadata_filter.FILTER_PROMPT
 
 
 def test_missing_documents_are_reported(tmp_path):

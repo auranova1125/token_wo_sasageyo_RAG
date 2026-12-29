@@ -7,7 +7,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from openai import OpenAI
 from pydantic import BaseModel
@@ -16,30 +16,41 @@ from src.common.logging_utils import log_event
 
 from .config import MetadataFilterConfig
 
-FILTER_PROMPT_VERSION = "metadata-filter-v4"
+FILTER_PROMPT_VERSION = "metadata-filter-v7"
 
 FILTER_PROMPT = """사용자의 질문을 읽고, 어느 사업이나 기관의 문서를 묻는지 찾아 양식을 채운다.
 질문에 답하지 않는다.
 
-- project_names: 질문이 가리키는 사업명. [사업명 목록]에 있는 이름을 글자 그대로 쓴다.
-- organizations: 질문이 문서를 찾는 단서로 말한 발주 기관명. [기관명 목록]에 있는 이름을 글자 그대로 쓴다.
-- budget: 질문이 말한 사업 금액. 원 단위 정수로 쓴다.
-- unmatched_names: 질문이 문서를 찾는 단서로 말했지만 목록에서 찾을 수 없는 사업명이나 기관명. 질문에 나온 그대로 쓴다.
-- 질문에 없는 조건은 null로 둔다. 사업명을 보고 기관명이나 금액을 짐작해서 채우지 않는다.
-- 사용자가 이름을 줄여 말해도 목록에서 하나로 정해지면 그 이름을 쓴다.
-- 조건이 서로 맞지 않아 보여도 고치지 않는다. 질문에 나온 대로 적는다.
-- budget_min, budget_max: 질문이 "10억 이상", "5억 이하"처럼 범위로 말한 사업 금액. 이때 budget은 null로 둔다.
-- deadline_from, deadline_to: 질문이 문서를 찾는 단서로 말한 입찰 마감일의 범위. "2024년 6월에 마감한"이면 2024-06-01과 2024-06-30이다. 하루를 말하면 둘 다 그날을 쓴다.
-- published_from, published_to: 질문이 문서를 찾는 단서로 말한 공고일의 범위. 쓰는 방법은 마감일과 같다.
-- 금액, 마감일, 공고일이 얼마인지 언제인지 알려 달라는 질문은 단서가 아니므로 null로 둔다.
-- 사업명에 들어 있는 연도는 공고일이나 마감일로 옮겨 적지 않는다. 연도를 알 수 없는 날짜는 null로 둔다.
-- notice_id: 질문이 문서를 찾는 단서로 말한 공고 번호. 질문에 나온 그대로 쓴다.
-- notice_round: 질문이 문서를 찾는 단서로 말한 공고 차수.
-- bid_start_from, bid_start_to: 질문이 문서를 찾는 단서로 말한 입찰 시작일의 범위. 쓰는 방법은 마감일과 같다.
-- file_format: 질문이 찾는 RFP 파일 자체의 형식. 제출할 파일의 형식을 묻는 말은 적지 않는다.
-- file_name: 질문이 문서를 찾는 단서로 말한 파일명.
-- summary_keywords: 질문이 이름 대신 내용으로 사업을 가리킬 때, 그 사업의 내용을 나타내는 핵심 단어. 사업명을 찾았으면 null로 둔다. 답으로 알고 싶은 내용은 적지 않는다.
-- 공고 번호, 공고 차수, 입찰 시작일, 파일명이 무엇인지 알려 달라는 질문은 단서가 아니므로 null로 둔다."""
+[채우기 전에 확인할 것]
+모든 칸은 null에서 시작한다. 아래 세 가지를 모두 만족하는 값만 적는다. 하나라도 확실하지 않으면 null로 둔다.
+1. 질문에 직접 나온 값이다. 다른 칸이나 알고 있는 지식으로 짐작한 값이 아니다.
+2. 질문이 그 칸의 뜻으로 말한 값이다. 모양이 비슷하다는 이유만으로 적지 않는다.
+3. 어느 문서인지 고르는 단서다. 알고 싶은 답이나, 문서 안에서 찾아볼 위치가 아니다.
+빈칸은 틀린 것이 아니다. 잘못 채운 칸 하나가 맞는 문서를 돌려보내게 한다.
+
+[어느 칸에도 적지 않는 것]
+- 문서 안의 번호: 요구사항 번호, 표·서식·별지·조항·쪽 번호, 법령이나 고시의 번호
+- 문서 안의 이름: 표, 서식, 제출 서류, 기능, 화면, 부서의 이름
+- 문서 안의 금액과 날짜: 보증금, 벌금, 하도급 기준 금액, 사업 기간, 제출 기한
+- 질문이 뜻을 물어본 단어
+
+[칸마다 적는 기준]
+- project_names: 질문이 사업명이나 그 일부를 말했을 때만 적는다. [사업명 목록]에 있는 이름을 처음부터 끝까지 글자 그대로 쓴다. 줄여 말해도 목록에서 하나로 정해지면 적는다. 기관명, 금액, 날짜만 말한 질문에서 사업명을 골라 적지 않는다.
+- organizations: 질문이 발주 기관으로 말한 이름. 줄여 말했거나 목록의 이름에 괄호가 더 붙어 있어도, [기관명 목록]에서 하나로 정해지면 목록에 있는 이름을 글자 그대로 쓴다. 사업명을 보고 기관명을 채우지 않는다.
+- unmatched_names: 질문이 사업이나 기관으로 부른 이름인데, 줄여 말한 것까지 따져 봐도 두 목록에 없는 것. "○○ 사업"처럼 이름으로 불렀으면 summary_keywords가 아니라 여기에 적는다. 질문에 나온 그대로 쓴다.
+- budget: 질문이 사업 전체의 금액으로 말한 값. "50억짜리 사업"처럼 하나로 말했을 때 원 단위 정수로 쓴다.
+- budget_min, budget_max: "10억 이상", "5억 이하"처럼 범위로 말한 사업 전체의 금액. 이때 budget은 null로 둔다.
+- deadline_from, deadline_to: 질문이 입찰 마감일이라고 말한 날짜의 범위. "2024년 6월에 마감한"이면 2024-06-01과 2024-06-30이다. 하루를 말하면 둘 다 그날을 쓴다.
+- published_from, published_to: 질문이 공고일이라고 말한 날짜의 범위. 쓰는 방법은 마감일과 같다.
+- bid_start_from, bid_start_to: 질문이 입찰 시작일이라고 말한 날짜의 범위. 쓰는 방법은 마감일과 같다.
+- notice_id: 질문이 "공고번호"나 "공고"라고 부른 번호. 질문에 나온 그대로 쓴다.
+- notice_round: 질문이 "공고 차수"나 "차수"라고 부른 숫자.
+- summary_keywords: 질문이 사업명 대신 하는 일로 사업을 가리킬 때, 그 일을 나타내는 핵심 단어. 사업명을 적었으면 null로 둔다.
+
+[헷갈릴 때]
+- 금액, 날짜, 번호가 무엇인지 알려 달라는 질문은 단서가 아니므로 null로 둔다.
+- 사업명에 들어 있는 연도는 날짜 칸에 적지 않는다. 연도를 알 수 없는 날짜는 null로 둔다.
+- 문서를 고르는 조건들이 서로 맞지 않아 보여도 고치지 않는다. 질문에 나온 대로 적는다."""
 
 
 class QueryConditions(BaseModel):
@@ -59,8 +70,6 @@ class QueryConditions(BaseModel):
     notice_round: int | None  # 공고 차수
     bid_start_from: date | None  # 입찰 시작일이 이날부터
     bid_start_to: date | None  # 입찰 시작일이 이날까지
-    file_format: Literal["hwp", "pdf"] | None  # RFP 파일의 형식
-    file_name: str | None  # 파일명
     summary_keywords: list[str] | None  # 사업 내용을 가리키는 핵심 단어
 
 
@@ -76,8 +85,6 @@ class DocumentInfo:
     bid_start: str
     notice_id: str | None
     notice_round: int | None
-    file_format: str | None
-    file_name: str
     summary: str
     body: tuple[str, ...]  # 문단·표·그림 설명. 메타데이터에 없는 이름을 찾을 때 쓴다.
 
@@ -116,8 +123,6 @@ _EXACT_FIELDS = (
     "notice_round",
     "bid_start_from",
     "bid_start_to",
-    "file_format",
-    "file_name",
 )
 
 
@@ -159,8 +164,6 @@ def load_catalog(directory: Path) -> Catalog:
             bid_start=(metadata.get("bid_start_date") or "")[:10],
             notice_id=metadata.get("notice_id"),
             notice_round=metadata.get("notice_round"),
-            file_format=metadata.get("file_format"),
-            file_name=_clean(metadata.get("file_name") or ""),
             summary=_clean(metadata.get("summary") or "").lower(),
             body=tuple(_block_text(block) for block in document["blocks"]),
         )
@@ -221,13 +224,11 @@ def _fits(document: DocumentInfo, conditions: QueryConditions) -> bool | None:
         _inside(document.published, *days("published")),
         _inside(document.bid_start, *days("bid_start")),
     ]
-    for field in ("notice_id", "notice_round", "file_format"):
+    for field in ("notice_id", "notice_round"):
         wanted, value = getattr(conditions, field), getattr(document, field)
         if wanted is not None:
             same = str(value) == str(wanted).strip()
             answers.append(None if value is None else same)
-    if conditions.file_name:
-        answers.append(_clean(conditions.file_name) in document.file_name)
     if False in answers:
         return False
     return None if None in answers else True
