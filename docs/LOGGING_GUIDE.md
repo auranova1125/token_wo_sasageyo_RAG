@@ -17,7 +17,7 @@ CLI와 노트북은 같은 처리 모듈의 로그를 파일에 누적한다. �
 | 필드 | 읽는 방법 |
 | --- | --- |
 | `run_id` | RAG 질문 한 건 또는 파싱 실행 한 번의 ID. 현재는 8자리 16진수. 실행 바깥의 초기화·데이터 적재 이벤트는 `null` |
-| `timestamp` | UTC 시각. 새 기록은 `2026-12-24T03:20:11Z`처럼 초까지 표시 |
+| `timestamp` | 한국 시각(Asia/Seoul). 새 기록은 `2026-12-24T12:20:11+09:00`처럼 초까지 표시 |
 | `module`, `event` | 발생 모듈과 처리 단계·상태 |
 | `level` | 정상 진행 `INFO`, 주의 `WARNING`, 실패 `ERROR` |
 | `document_id`, `block_id`, `chunk_id` | 문제가 생긴 데이터나 검색 근거의 식별자 |
@@ -93,7 +93,7 @@ print(
 
 `run`이 비어 있으면 ID와 로그 파일 경로를 확인한다. 실행 ID 도입 전 기록은 ID로 묶을 수 없으므로 시각·행 범위와 질문 내용으로 찾는다. 손상된 JSONL 행은 자동으로 건너뛰지 않고 파싱 예외를 알린다.
 
-UTC 시각을 한국 시각으로 보고 싶으면 조회 결과에서 변환한다. 원본 로그는 유지한다.
+`read_logs()`는 이전 UTC 기록(`Z`, `+00:00`)도 한국 시각으로 표시한다. 변환은 조회 결과에만 적용한다. 아래 코드는 날짜별 집계에 사용할 시각 열을 만든다.
 
 ```python
 local_time = pd.to_datetime(run["timestamp"], format="ISO8601", utc=True).dt.tz_convert("Asia/Seoul")
@@ -225,11 +225,11 @@ uv run --locked python -m src.data_pipeline show-chunk <청크ID>
 
 청크 ID는 SHA-256의 앞 16자리다. 기존 64자리 ID를 새 형식으로 이관한 DB에서는 앞 16자리로 조회한다. 원래 내용이 교체·삭제된 경우에는 ID를 줄여도 찾을 수 없다. 과거 로그 자체는 변경하지 않는다.
 
-조회 출력에는 공백·줄바꿈을 포함한 원문·임베딩 입력의 글자 수와 저장된 모델 기준 임베딩 토큰 수가 나온다. 두 본문이 같으면 한 번만 표시한다. 글자 수는 현재 텍스트 스플리터의 크기 기준과 같고, 토큰 수는 임베딩 API 입력 크기를 확인하는 별도 값이다.
+조회 출력에는 공백·줄바꿈을 포함한 원문·임베딩 입력의 글자 수와 저장된 모델 기준 임베딩 토큰 수가 나온다. 두 본문이 같으면 한 번만 표시한다. 긴 표의 토큰 수는 분할 전 본문 기준이다. 요청별 입력 한도는 아래의 구간별 토큰 수로 확인한다.
 
 ## 데이터 파이프라인 로그
 
-현재 데이터 적재에는 질문별 `run_id`가 없으므로 `pipeline_started`부터 `pipeline_completed` 또는 `pipeline_failed`까지를 실행 범위로 본다. 최근 실행은 다음처럼 읽는다.
+기본 데이터 적재는 `pipeline_started`부터 `pipeline_completed` 또는 `pipeline_failed`까지를 실행 범위로 본다. `log_run()`으로 감싼 실행은 `read_logs(path, run_id=...)`로 조회할 수 있다. 최근 실행은 다음처럼 읽는다.
 
 ```python
 data_logs = read_logs("artifacts/logs/data_pipeline.jsonl").reset_index(drop=True)
@@ -244,6 +244,8 @@ if len(starts):
 else:
     print("파이프라인 실행 기록이 없습니다.")
 ```
+
+`embedding_table_split`은 긴 표의 분할 전 토큰 수(`token_count`)와 구간별 토큰 수(`segment_token_counts`)를 순서대로 기록한다. API 요청이 실패하면 `embedding_failed`의 `segment_index`(0부터 시작), `token_count`, `reason`으로 실패 구간을 확인한다.
 
 `document_load_failed`는 문제가 있는 JSON의 경로를, `embedding_failed`는 실패한 청크와 사유를 기록한다. `storage_document_saved`는 저장 완료, `storage_document_deferred`는 불완전한 임베딩 등으로 교체 보류, `storage_document_restored`는 쓰기 실패 후 기존 저장본 복구다. `pipeline_completed`가 있어도 모든 문서가 저장됐다는 뜻은 아니므로 문서별 저장 이벤트를 확인한다.
 

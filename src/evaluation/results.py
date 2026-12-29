@@ -3,13 +3,15 @@
 import hashlib
 import json
 from dataclasses import asdict, is_dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import numpy as np
 import pandas as pd
+
+from src.common.logging_utils import KST
 
 
 def _json_default(value):
@@ -65,7 +67,8 @@ def create_experiment(
     """고유 실험 폴더를 만들고 실제 질문·원본·설정·프롬프트 사본을 저장한다."""
     from src.rag.prompts import PROMPT_VERSION, SYSTEM_PROMPT
 
-    identifier = datetime.now(UTC).strftime("%y%m%d_%H%M") + "_" + uuid4().hex[:8]
+    created_at = datetime.now(KST)
+    identifier = created_at.strftime("%y%m%d_%H%M") + "_" + uuid4().hex[:8]
     directory = config.output_directory / identifier
     directory.mkdir(parents=True, exist_ok=False)
     question_records = questions.to_dict(orient="records")
@@ -107,7 +110,7 @@ def create_experiment(
         {
             "schema_version": 1,
             "experiment_id": identifier,
-            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "created_at": created_at.isoformat(timespec="seconds"),
             "status": "running",
             "question_count": len(questions),
             "dataset_sha256": fingerprint(question_records),

@@ -1,0 +1,1011 @@
+[
+  {
+    "question_id": "Q01",
+    "question": "한국철도공사 모바일오피스 고도화 사업의 요구사항 목록에서 PSR-002는 어느 분류에 속하고, 요구사항 명칭은 무엇인가요?",
+    "tags": [
+      "table",
+      "merged_cells",
+      "requirements",
+      "proper_noun"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "프로젝트 지원 요구사항에 속하며, 명칭은 하자보수 수행이다.",
+    "evidence_groups": [
+      {
+        "description": "PSR-002의 분류와 명칭",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F034",
+            "block_id": "F034-b0074",
+            "quotes": [
+              "12) 프로젝트 지원 요구사항 | PSR-002 | 하자보수 수행"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q02",
+    "question": "한국철도공사 모바일오피스 사업에서 서버 장애가 나면 어떤 업무지원 앱을 쓸 수 없나요? 이를 방지하기 위한 서버 이중화는 언제 진행하나요?",
+    "tags": [
+      "text",
+      "schedule",
+      "condition",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "모바일사원증, 모바일오피스, 업무전용앱 등을 사용할 수 없다. 서버 이중화는 착수월(M)에 진행한다.",
+    "evidence_groups": [
+      {
+        "description": "서버 장애의 영향",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F034",
+            "block_id": "F034-b0031",
+            "quotes": [
+              "서버 장애가 발생할 경우 업무지원 앱(모바일사원증, 모바일오피스, 업무전용앱 등) 사용불가"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "서버 이중화 일정",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F034",
+            "block_id": "F034-b0066",
+            "quotes": [
+              "서버 이중화: M"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q03",
+    "question": "한국철도공사 모바일오피스 용역의 안전개선지도서에 이의를 제기하려면 언제까지 어디에 제출해야 하나요? 심의 결과에도 이의가 있으면 다음 절차는 무엇인가요?",
+    "tags": [
+      "table",
+      "diagram",
+      "date",
+      "condition",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "발행일로부터 7일 이내에 이의신청서를 작성해 사업부서에 제출한다. 심의 결과에 이의가 있으면 계약상대자가 사업부서를 거쳐 안전부서에 이의신청을 하고, 재심의 및 결과 통보를 거쳐 심의 결과를 확정하고 페널티를 부과한다.",
+    "evidence_groups": [
+      {
+        "description": "이의신청서 제출처와 기한",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F034",
+            "block_id": "F034-b0687",
+            "quotes": [
+              "이의신청서 작성 및 사업부서 제출 (발행일로부터 7일 이내)"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "심의 결과에 대한 이의신청과 재심의 절차",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F034",
+            "block_id": "F034-b0709",
+            "quotes": [
+              "⑦ 계약상대자 이의신청 (계약상대자 → 사업부서 → 안전부서)",
+              "⑧ 재심의 및 결과통보",
+              "⑨ 심의결과 확정 및 페널티 부과"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q04",
+    "question": "한국철도공사 모바일오피스 과업심의 결과서에서 승인과 조건부 승인에 각각 몇 명이 표를 던졌나요? 최종 결과도 알려주세요.",
+    "tags": [
+      "image",
+      "section"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "승인 1명, 조건부 승인 4명이며 최종 결과는 조건부 승인이다.",
+    "evidence_groups": [
+      {
+        "description": "붙임 제2호 과업내용 종합 심의 결과서의 심의 집계 및 결과",
+        "alternatives": [
+          {
+            "kind": "image",
+            "document_id": "F034",
+            "block_id": "F034-b0865"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q05",
+    "question": "고려대 기관 조직도에서 연구감사팀은 어느 부서에 속하나요? 차세대 포털·학사 사업 추진 조직도에서 차세대정보화추진단의 부단장은 누구인가요? 두 조직도의 PDF 페이지도 알려주세요.",
+    "tags": [
+      "image",
+      "section",
+      "proper_noun",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "연구감사팀은 감사실 소속이며 기관 조직도는 PDF 10페이지에 있다. 차세대정보화추진단 부단장은 디지털정보처장이며 사업 추진 조직도는 PDF 36페이지에 있다.",
+    "evidence_groups": [
+      {
+        "description": "기관 조직도에서 연구감사팀의 소속과 PDF 페이지",
+        "alternatives": [
+          {
+            "kind": "image",
+            "document_id": "F007",
+            "block_id": "F007-b0042"
+          }
+        ]
+      },
+      {
+        "description": "사업 추진 조직도에서 부단장의 직책과 PDF 페이지",
+        "alternatives": [
+          {
+            "kind": "image",
+            "document_id": "F007",
+            "block_id": "F007-b0254"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q06",
+    "question": "고려대의 GPT 기반 챗봇을 시범 운영한 뒤 만족도가 높지 않으면 어떻게 되나요?",
+    "tags": [
+      "image",
+      "condition"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "만족도가 높지 않으면 시범 운영한 GPT 기반 챗봇 서비스를 종료한다.",
+    "evidence_groups": [
+      {
+        "description": "1차 챗봇 사업 흐름도에서 만족도가 높지 않은 경우의 분기",
+        "alternatives": [
+          {
+            "kind": "image",
+            "document_id": "F007",
+            "block_id": "F007-b0219"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q07",
+    "question": "고려대 차세대 포털·학사 정보시스템 사업의 입찰 시와 계약체결 시 하도급 비율의 기준 금액은 각각 무엇인가요? 계약체결 때 추가로 제출할 서류는 무엇인가요?",
+    "tags": [
+      "table",
+      "requirements",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "입찰 시에는 입찰자의 입찰 금액, 계약체결 시에는 수급인의 총 계약 금액이 기준이다. 두 단계 모두 물품 공급확약서를 각 1부 제출한다. 계약체결 시에는 하도급 금액 산출내역서와 사업추진 일정표를 포함한 하도급 사업수행 계획서를 각 1부 추가로 제출한다.",
+    "evidence_groups": [
+      {
+        "description": "입찰 시 하도급 비율 산정 기준과 제출서류",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F007",
+            "block_id": "F007-b0818",
+            "quotes": [
+              "입찰자의 입찰 금액 대비 하도급 금액 합계의 비율",
+              "물품 공급확약서 각 1부"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "계약체결 시 하도급 비율 산정 기준과 추가 제출서류",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F007",
+            "block_id": "F007-b0938",
+            "quotes": [
+              "수급인의 계약 금액 대비 하도급 예정금액 합계의 비율",
+              "하도급 사업수행 계획서(하도급 금액 산출내역서 및 사업추진 일정표 포함) 각 1부"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q08",
+    "question": "국민연금공단 사회보험료 지원 시스템의 SFR-016에서 공공데이터를 개방할 때 파일과 OpenAPI를 어디에 연계해야 하나요?",
+    "tags": [
+      "table",
+      "proper_noun",
+      "condition",
+      "requirements"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "생성한 파일데이터와 오픈 API를 공공데이터포털(data.go.kr)에 연계해 제공해야 한다.",
+    "evidence_groups": [
+      {
+        "description": "SFR-016의 공공데이터 제공처",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F049",
+            "block_id": "F049-b0106",
+            "quotes": [
+              "SFR-016",
+              "생성한 파일데이터와 오픈 API는 공공데이터포털(data.go.kr)과 연계하여 제공하여야 함"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q09",
+    "question": "네팔 수자원관리 시스템 사업에서 인력교체로 인수인계하는 동안 교체 인력의 인건비는 누가 부담하나요? 투입공수에는 포함하나요?",
+    "tags": [
+      "table",
+      "merged_cells",
+      "condition"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "교체 인력의 인건비는 사업자가 부담하며 인계·인수 기간의 해당 인력은 투입공수에서 제외한다.",
+    "evidence_groups": [
+      {
+        "description": "인력교체 시 인건비 부담과 투입공수 산정",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F064",
+            "block_id": "F064-b0179",
+            "quotes": [
+              "인계·인수 기간 동안 교체인력에 대한 인건비는 사업자 부담으로 처리하여야 하며, 투입공수에서 제외함"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q10",
+    "question": "광주문화예술통합플랫폼 유지보수 사업의 SER-002에서 내부정보 보안을 위해 누구 명의로 어떤 서류를 제출해야 하나요?",
+    "tags": [
+      "table",
+      "requirements",
+      "proper_noun"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "사업 수행 중 알게 되는 내부정보에 대한 보안관리 책임을 지기 위해 대표자 명의의 보안서약서를 제출해야 한다.",
+    "evidence_groups": [
+      {
+        "description": "SER-002의 보안서약서 제출 조건",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F098",
+            "block_id": "F098-b0128",
+            "quotes": [
+              "SER-002",
+              "대표자 명의 보안서약서 제출"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q11",
+    "question": "한국어촌어항공단 ERP·GW 용역의 계약체결 시 하도급 계획서에서 별지양식 8 관련 증빙은 어떤 용도로 몇 부 제출하나요?",
+    "tags": [
+      "table",
+      "section",
+      "requirements"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "하도급계약의 적정성 판단 세부기준에 따른 평가를 위한 증빙자료를 각 1부 제출한다.",
+    "evidence_groups": [
+      {
+        "description": "계약체결 시 하도급 계획서의 별지양식 8 증빙 용도와 부수",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F054",
+            "block_id": "F054-b0368",
+            "quotes": [
+              "[별지양식 8] 하도급계약의 적정성 판단 세부기준 평가를 위한 증빙자료 각 1부"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q12",
+    "question": "IP-NAVI 개발·전개 보안점검표에서 1.1의 자체보안교육 주기와 9.4의 보안 로그 보관 기간은 각각 얼마인가요?",
+    "tags": [
+      "table",
+      "merged_cells",
+      "requirements"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "자체보안교육은 월 1회 실시하고, 보안 관련 로그는 무결성을 유지하며 6개월 이상 보관한다.",
+    "evidence_groups": [
+      {
+        "description": "보안점검표 1.1 교육 주기와 9.4 로그 보관 기간",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F078",
+            "block_id": "F078-b0198",
+            "quotes": [
+              "1.1 | - 행정자치부의 ‘웹 응용프로그램 개발보안 가이드’ 활용 - 월 1회 자체보안교육 실시",
+              "9.4 | 보안 관련 로그는 6개월 이상 보관(무결성 유지)한다."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q13",
+    "question": "우즈베키스탄 국회 방송시스템 사업에서 협상적격자가 되려면 입찰가격과 기술평가 점수가 어떤 조건을 충족해야 하나요?",
+    "tags": [
+      "text",
+      "condition",
+      "alternative_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "입찰가격은 사업예산 이하이며 예정가격을 작성한 경우에는 예정가격 이하여야 한다. 기술능력 평가점수는 해당 분야 배점 한도의 85% 이상이어야 한다.",
+    "evidence_groups": [
+      {
+        "description": "협상적격자 선정에 필요한 가격과 기술평가 조건",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F026",
+            "block_id": "F026-b0378",
+            "quotes": [
+              "입찰가격이 해당 사업예산(예정가격을 작성한 경우에는 예정가격) 이하인 자로서 기술능력 평가점수가 기술능력평가분야 배점 한도의 85% 이상"
+            ]
+          },
+          {
+            "kind": "block",
+            "document_id": "F026",
+            "block_id": "F026-b0571",
+            "quotes": [
+              "입찰가격이 해당 사업예산(예정가격을 작성한 경우에는 예정가격) 이하인 자로서 기술능력 평가점수가 기술능력평가분야 배점 한도의 85% 이상"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q14",
+    "question": "체육특기자 경기기록 관리시스템 사업에서 KUSF의 정식 기관명과 입찰 참여 마감 일시를 알려주세요.",
+    "tags": [
+      "text",
+      "metadata",
+      "agency_abbreviation",
+      "date",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "KUSF는 한국대학스포츠협의회이며 입찰 참여 마감은 2024년 9월 6일 10시다.",
+    "evidence_groups": [
+      {
+        "description": "KUSF의 정식 기관명",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F010",
+            "block_id": "F010-b0007",
+            "quotes": [
+              "한국대학스포츠협의회(이하 “KUSF”)"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "입찰 참여 마감 일시",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F010",
+            "field": "bid_end_date"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q15",
+    "question": "중이온가속기 극저온시스템 운전 과업지시서에서 ‘연구원’은 어느 조직을 뜻하나요? 발주기관명도 알려주세요.",
+    "tags": [
+      "text",
+      "metadata",
+      "agency_abbreviation",
+      "proper_noun",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "과업지시서의 ‘연구원’은 기초과학연구원 중이온가속기연구소를 가리키며, 발주기관은 기초과학연구원이다.",
+    "evidence_groups": [
+      {
+        "description": "과업지시서의 연구원 약칭 정의",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F050",
+            "block_id": "F050-b0003",
+            "quotes": [
+              "기초과학연구원 중이온가속기연구소(이하 “연구원”)"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "발주기관명",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F050",
+            "field": "organization"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q16",
+    "question": "남서울대 학사행정 암호화 용역에서 사업 자료를 이메일로 보낼 때 지켜야 할 규칙은 무엇인가요? 대외비도 같은 방식으로 보낼 수 있나요?",
+    "tags": [
+      "text",
+      "condition",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "발주기관과 사업수행업체 간 자료 전송에는 자사 전자우편을 사용하고 메일 확인 즉시 삭제해야 한다. 대외비 이상의 비밀은 전자우편으로 송수신할 수 없다.",
+    "evidence_groups": [
+      {
+        "description": "일반 자료의 전송 및 삭제 규칙",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F076",
+            "block_id": "F076-b0301",
+            "quotes": [
+              "자사 전자우편을 이용하여 송‧수신하고 메일을 확인하는 즉시 삭제하여야 한다"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "대외비 이상 자료의 전자우편 전송 금지",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F076",
+            "block_id": "F076-b0302",
+            "quotes": [
+              "대외비 이상의 비밀은 전자우편으로 송수신 금지"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q17",
+    "question": "서울 디지털성범죄 안심지원센터 사업에서 추적시스템 연계 대상 기관은 어디인가요? 업무시스템과 AI 시스템의 연계 일정은 언제인가요?",
+    "tags": [
+      "diagram",
+      "schedule",
+      "date",
+      "proper_noun",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "추적시스템 연계 대상은 경찰서와 한국여성인권진흥원이다. 업무시스템과 AI 시스템 연계는 5월부터 8~9월까지로 계획되어 있다.",
+    "evidence_groups": [
+      {
+        "description": "추진조직도에 표시된 추적시스템 연계 대상",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F068",
+            "block_id": "F068-b0067",
+            "quotes": [
+              "경찰서, 한국여성인권진흥원<br>추적시스템 연계"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "업무시스템 및 AI 시스템 연계 일정",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F068",
+            "block_id": "F068-b0071",
+            "quotes": [
+              "업무시스템 및 AI 시스템 연계: 5 ~ 8~9"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q18",
+    "question": "축산물이력관리시스템 개선 사업에서 기술평가·추가협상은 어느 분기에 진행하고, 검수와 기술이전은 언제 하나요?",
+    "tags": [
+      "schedule",
+      "date"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "기술평가와 추가협상은 2분기부터 3분기까지, 검수와 기술이전은 4분기에 진행한다.",
+    "evidence_groups": [
+      {
+        "description": "기술평가·추가협상·검수·기술이전 일정",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F032",
+            "block_id": "F032-b0118",
+            "quotes": [
+              "기술평가 및 추가협상: 2분기 ~ 3분기",
+              "검수: 4분기",
+              "기술이전 및 안정화: 4분기"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q19",
+    "question": "호계체육관 예약시스템 입찰가격제안서 봉투는 앞면에 무엇을 적고, 뒷면 어디에 몇 번 날인해야 하나요?",
+    "tags": [
+      "image",
+      "requirements",
+      "section"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "앞면에 ‘가격제안서 재중’, 회사명, 대표이사 이름을 쓰고 날인한다. 뒷면은 봉투 접합부의 왼쪽·가운데·오른쪽 세 곳에 날인한다.",
+    "evidence_groups": [
+      {
+        "description": "입찰가격제안서 봉투 작성 방법의 앞면과 뒷면",
+        "alternatives": [
+          {
+            "kind": "image",
+            "document_id": "F075",
+            "block_id": "F075-b0338"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q20",
+    "question": "용인 첨단 시스템반도체 국가산단 용수공급사업에서 밀폐공간 작업 중 화기작업이 있다면 어떤 장비를 추가로 준비하고, 허가서에는 무엇을 포함해야 하나요?",
+    "tags": [
+      "diagram",
+      "condition",
+      "requirements"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "방폭전등과 소방장비 등을 준비하고, 화기작업 허가를 밀폐공간보건작업 허가 내용에 포함해야 한다.",
+    "evidence_groups": [
+      {
+        "description": "밀폐공간 기본 작업절차의 화기작업 장비와 허가 조건",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F024",
+            "block_id": "F024-b0203",
+            "quotes": [
+              "화기작업이 있을 경우 방폭전등, 소방장비 등",
+              "화기작업 허가는 밀폐공간보건작업 허가내용에 포함"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q21",
+    "question": "대학재정정보시스템 고도화 사업의 계약 후 사업기간은 얼마인가요?",
+    "tags": [
+      "text",
+      "alternative_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "계약일로부터 6개월이다.",
+    "evidence_groups": [
+      {
+        "description": "계약일 기준 사업기간",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F011",
+            "block_id": "F011-b0004",
+            "quotes": [
+              "사업기간 : 계약일로부터 6개월"
+            ]
+          },
+          {
+            "kind": "block",
+            "document_id": "F011",
+            "block_id": "F011-b0045",
+            "quotes": [
+              "추진일정 : 계약일로부터 6개월"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q22",
+    "question": "서울시교육청 2차 ISP 수립 용역의 공고 번호와 입찰 마감 일시는 무엇인가요?",
+    "tags": [
+      "metadata",
+      "proper_noun",
+      "date",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "공고 번호는 20240615212이고 입찰 참여 마감은 2024년 6월 24일 11시다.",
+    "evidence_groups": [
+      {
+        "description": "공고 번호",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F084",
+            "field": "notice_id"
+          }
+        ]
+      },
+      {
+        "description": "입찰 참여 마감 일시",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F084",
+            "field": "bid_end_date"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q23",
+    "question": "한영대학교 학사정보시스템 사업에서 제안서 방문 접수는 몇 시까지이고, 입찰 참여는 몇 시까지인가요?",
+    "tags": [
+      "text",
+      "metadata",
+      "date",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "2024년 10월 15일 제안서 방문 접수는 16시까지이고, 입찰 참여 마감은 같은 날 17시다.",
+    "evidence_groups": [
+      {
+        "description": "제안서 접수 시간",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F000",
+            "block_id": "F000-b0210",
+            "quotes": [
+              "제안서 제출 일자 : 2024.10.15.(화) 10:00~16:00"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "입찰 참여 마감 시각",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F000",
+            "field": "bid_end_date"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q24",
+    "question": "서울시립대 학업성취도 분석 시스템의 GPA 대시보드에서 메뉴는 화면 어느 쪽에 있나요? 해당 화면이 실린 PDF 페이지도 알려주세요.",
+    "tags": [
+      "image",
+      "section"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "메뉴는 화면 오른쪽에 있고 해당 화면은 PDF 8페이지에 있다.",
+    "evidence_groups": [
+      {
+        "description": "GPA 분석 대시보드의 메뉴 위치와 PDF 페이지",
+        "alternatives": [
+          {
+            "kind": "image",
+            "document_id": "F012",
+            "block_id": "F012-b0109"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q25",
+    "question": "캄보디아 AFSIS 협력사업과 우즈벡·키르기즈스탄 스마트 관개사업의 제출자료 목록에서 공통 서류는 무엇이고, 어느 쪽에만 가격제안서가 명시돼 있나요?",
+    "tags": [
+      "text",
+      "cross_document",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "두 목록에 공통으로 정성제안서, 정량제안서, 발표자료, 기타자료가 각 1부씩 명시돼 있다. 가격제안서는 캄보디아 AFSIS 협력사업의 목록에만 명시돼 있다.",
+    "evidence_groups": [
+      {
+        "description": "캄보디아 AFSIS 협력사업의 제출자료 목록",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F025",
+            "block_id": "F025-b0353",
+            "quotes": [
+              "정성제안서, 정량제안서, 발표자료, 기타자료, 가격제안서 각 1부"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "우즈벡·키르기즈스탄 스마트 관개사업의 제출자료 목록",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F072",
+            "block_id": "F072-b0219",
+            "quotes": [
+              "정성제안서, 정량제안서, 발표자료, 기타자료 각 1부"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q26",
+    "question": "국립민속박물관 민속아카이브 기능개선과 산단 안전정보시스템 1차 구축은 사업 종료 시점을 각각 어떻게 정했나요?",
+    "tags": [
+      "text",
+      "date",
+      "cross_document",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "민속아카이브 기능개선은 계약 후 2024년 12월 20일까지이고, 산단 안전정보시스템 1차 구축은 계약 체결일로부터 6개월이다.",
+    "evidence_groups": [
+      {
+        "description": "국립민속박물관 민속아카이브 기능개선의 종료일",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F090",
+            "block_id": "F090-b0005",
+            "quotes": [
+              "계약 후 2024.12.20.(금)까지"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "산단 안전정보시스템 1차 구축의 계약 기준 기간",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F094",
+            "block_id": "F094-b0004",
+            "quotes": [
+              "계약 체결일로부터 6개월"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q27",
+    "question": "e나라도움 웹 접근성 컨설팅과 인천일자리플랫폼 ISP 용역의 제안서 제출 형식을 비교해 주세요. 전자는 제본 방식과 부수, 후자는 파일 형식과 용량 제한을 알려주세요.",
+    "tags": [
+      "text",
+      "requirements",
+      "cross_document",
+      "multi_evidence"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "e나라도움은 A4 3공 바인더 형식으로 원본 1부와 사본 9부를 제출한다. 인천일자리플랫폼은 전자문서 PDF로 제출하며 용량은 10MB 이내다.",
+    "evidence_groups": [
+      {
+        "description": "e나라도움 웹 접근성 컨설팅의 제본 형식과 제출 부수",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F035",
+            "block_id": "F035-b0098",
+            "quotes": [
+              "A4 사이즈, 3공 바인더 형태",
+              "원본 1부 사본 9부"
+            ]
+          }
+        ]
+      },
+      {
+        "description": "인천일자리플랫폼 ISP의 파일 형식과 용량 제한",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F029",
+            "block_id": "F029-b0121",
+            "quotes": [
+              "전자문서형태(PDF)로 제출하며 10MB 이내로 용량 준수"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q28",
+    "question": "중앙선거관리위원회의 2025년도 행정정보시스템 위탁운영사업에서 실제 낙찰된 업체와 최종 계약금액은 얼마인가요?",
+    "tags": [
+      "unanswerable"
+    ],
+    "expected_behaviors": [
+      "abstain"
+    ],
+    "reference_answer": "F051 제안요청서만으로는 실제 낙찰업체와 최종 계약금액을 확인할 수 없다. 사업예산을 확정된 계약금액으로 제시하지 않아야 한다.",
+    "evidence_groups": []
+  },
+  {
+    "question_id": "Q29",
+    "question": "의료기기산업 종합정보시스템 기능개선 사업은 어느 기관이 담당하나요?",
+    "tags": [
+      "ambiguous",
+      "diagram",
+      "metadata"
+    ],
+    "expected_behaviors": [
+      "clarify",
+      "answer"
+    ],
+    "reference_answer": "발주기관·주관기관·지원기관 중 어느 역할을 묻는지 확인한다. 또는 발주기관은 한국보건산업진흥원과 BioIN, 주관기관은 한국보건산업진흥원 의료기기화장품산업단, 지원기관은 한국보건산업진흥원 경영지원실로 구분해 설명한다.",
+    "evidence_groups": [
+      {
+        "description": "문서 메타데이터의 발주기관",
+        "alternatives": [
+          {
+            "kind": "metadata",
+            "document_id": "F021",
+            "field": "organization"
+          }
+        ]
+      },
+      {
+        "description": "추진체계의 주관기관과 지원기관",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F021",
+            "block_id": "F021-b0038",
+            "quotes": [
+              "주관기관<br>한국보건산업진흥원 의료기기화장품산업단",
+              "지원기관<br>한국보건산업진흥원 경영지원실"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "question_id": "Q30",
+    "question": "앞선 질문: 서민금융 채팅 상담시스템 구축 사업의 예산은 얼마인가요?\n후속 질문: 그럼 구축 기간은요?",
+    "tags": [
+      "follow_up",
+      "text"
+    ],
+    "expected_behaviors": [
+      "answer"
+    ],
+    "reference_answer": "후속 질문의 대상은 서민금융 채팅 상담시스템 구축 사업이다. 사업기간은 계약 체결일로부터 4개월 이내다.",
+    "evidence_groups": [
+      {
+        "description": "서민금융 채팅 상담시스템 구축 사업기간",
+        "alternatives": [
+          {
+            "kind": "block",
+            "document_id": "F056",
+            "block_id": "F056-b0003",
+            "quotes": [
+              "사업기간: 계약 체결일로부터 4개월 이내"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

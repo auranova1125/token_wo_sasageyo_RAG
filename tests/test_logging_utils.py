@@ -117,11 +117,27 @@ def test_configuration_appends_jsonl_without_duplicate_handlers(
     assert events[1]["level"] == "ERROR"
     assert events[1]["module"] == "src.data_pipeline.storage"
     assert all(
-        re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", event["timestamp"])
+        re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+09:00", event["timestamp"])
         for event in events
     )
     assert logging.getLogger().handlers == root_handlers
     assert "document_loaded" not in capsys.readouterr().err
+
+
+def test_read_logs_displays_mixed_timezones_in_kst_without_rewriting_file(tmp_path):
+    path = tmp_path / "events.jsonl"
+    original = (
+        '{"timestamp":"2026-12-28T15:00:00Z"}\n'
+        '{"timestamp":"2026-12-29T00:00:01+09:00"}\n'
+        '{"timestamp":"2026-12-28T15:00:02.123456+00:00"}\n'
+    )
+    path.write_text(original, encoding="utf-8")
+    assert read_logs(path)["timestamp"].tolist() == [
+        "2026-12-29T00:00:00+09:00",
+        "2026-12-29T00:00:01+09:00",
+        "2026-12-29T00:00:02.123456+09:00",
+    ]
+    assert path.read_text(encoding="utf-8") == original
 
 
 def test_traceback_is_saved_on_one_jsonl_line(tmp_path, app_loggers):

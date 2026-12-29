@@ -2,6 +2,7 @@
 
 import json
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -22,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def config(tmp_path):
     for relative in (
         "configs/evaluation_rag.yaml",
-        "evaluation/datasets/synthetic_questions.json",
+        "tests/fixtures/evaluation/questions.json",
         "data/synthetic_examples/parsed/F000.json",
         "data/synthetic_examples/parsed/F001.json",
     ):
@@ -31,7 +32,7 @@ def config(tmp_path):
         target.write_bytes((ROOT / relative).read_bytes())
     return EvaluationConfig(
         tmp_path,
-        tmp_path / "evaluation/datasets/synthetic_questions.json",
+        tmp_path / "tests/fixtures/evaluation/questions.json",
         tmp_path / "data/synthetic_examples/parsed",
         tmp_path / "configs/evaluation_rag.yaml",
         tmp_path / "artifacts/evaluation",
@@ -134,6 +135,9 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
     assert (first / "questions.json").read_bytes() == original
     manifest = load_json(first / "manifest.json")
     assert manifest["status"] == "completed"
+    created_at = datetime.fromisoformat(manifest["created_at"])
+    assert created_at.isoformat().endswith("+09:00")
+    assert first.name.startswith(created_at.strftime("%y%m%d_%H%M_"))
     assert manifest["question_count"] == 10
     assert manifest["settings"]["rag"]["project_root"] == "."
     assert load_json(first / "documents/F000.json")["metadata"]["organization"] == [
@@ -148,21 +152,24 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
 
 def test_index_checks_corpus_and_hash_before_api(config, monkeypatch):
     documents = execution.load_corpus(config.documents_directory)
+    rows = [
+        {
+            "document_id": doc["document_id"],
+            "parsed_document_sha256": fingerprint(doc),
+        }
+        for doc in documents
+    ]
     collection = SimpleNamespace(
         metadata={},
         configuration={},
+        count=Mock(return_value=len(rows)),
         get=Mock(
-            return_value={
-                "metadatas": [
-                    {
-                        "document_id": doc["document_id"],
-                        "parsed_document_sha256": fingerprint(doc),
-                    }
-                    for doc in documents
-                ]
-            }
+            side_effect=lambda *, include, limit, offset: {
+                "metadatas": rows[offset : offset + limit]
+            },
         ),
     )
+    monkeypatch.setattr(execution, "_INDEX_PAGE_SIZE", 1)
     monkeypatch.setattr(execution, "open_collection", lambda config: collection)
     assert (
         execution.inspect_index(SimpleNamespace(retrieval=None), documents)[
@@ -170,7 +177,8 @@ def test_index_checks_corpus_and_hash_before_api(config, monkeypatch):
         ]
         == 2
     )
-    collection.get.return_value["metadatas"][0]["parsed_document_sha256"] = "stale"
+    assert [call.kwargs["offset"] for call in collection.get.call_args_list] == [0, 1]
+    rows[-1]["parsed_document_sha256"] = "stale"
     with pytest.raises(ValueError, match="원본 내용"):
         execution.inspect_index(SimpleNamespace(retrieval=None), documents)
 

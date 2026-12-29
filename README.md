@@ -110,7 +110,7 @@ CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처�
 
 두 파일의 `token_usage` 이벤트에 API 응답의 토큰 사용량을 기록한다. RAG 노트북에서는 질문별 임베딩·답변 생성의 입력·출력·합계를 확인할 수 있다.
 
-상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 UTC다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/LOGGING_GUIDE.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
+상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 한국 시간(Asia/Seoul, UTC+09:00)이다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/LOGGING_GUIDE.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
 
 ## 개발과 검증
 
@@ -158,9 +158,9 @@ nbstripout --status
 
 ## RAG 평가
 
-[평가 노트북](notebooks/evaluation.ipynb)에서 질문 검토 → 기존 RAG 실행·기록 → 검색 채점 → 사람·자동 답변 평가 → 실험 비교 순서로 진행한다. 설정은 `configs/evaluation.yaml`이다. 합성 질문의 인덱스는 `configs/evaluation_data_pipeline.yaml`로 준비하고 `configs/evaluation_rag.yaml`로 검색한다. 두 설정은 `data/synthetic_examples/vector_store/`를 함께 사용한다. 기본 실행은 API·DB를 열지 않으며 인덱스 준비·실험 실행·자동 채점은 해당 플래그를 켠다.
+[평가 노트북](notebooks/evaluation.ipynb)에서 질문 검토 → 기존 RAG 실행·기록 → 검색 채점 → 사람·자동 답변 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/datasets/questions.json`의 30문항과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·자동 채점은 해당 플래그를 켠다.
 
-질문·정답 근거와 [채점 기준](evaluation/rubrics/answer.md)은 evaluation 아래에, 실제 결과는 Git에서 제외하는 artifacts/evaluation 아래에 보관한다. 같은 저장 결과를 API 재호출 없이 검색 채점할 수 있다. 자동 답변 채점은 별도 API 요청이다. 함수 연결과 사용법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
+검색 평가는 저장된 결과를 코드로 채점한다. **답변 자동 평가는 LLM-as-a-Judge** 방식이며, 노트북에서 `RUN_AUTOMATIC_EVALUATION = True`로 설정하면 저장된 답변을 채점 모델에 보낸다. 결과는 `artifacts/evaluation/`에 저장한다. 실행 순서, 기존 결과 조회, 사람 평가와의 비교 방법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
 
 ## kordoc 파싱 환경
 

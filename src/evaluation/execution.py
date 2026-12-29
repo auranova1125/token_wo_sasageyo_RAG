@@ -1,6 +1,7 @@
 """기존 RAG를 실행하고 질문별 검색·컨텍스트·답변·실패를 수집한다."""
 
 import logging
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 from time import perf_counter
@@ -14,6 +15,8 @@ from src.rag.retrieval import open_collection
 
 from .results import fingerprint, save_case
 
+_INDEX_PAGE_SIZE = 1000
+
 
 def load_corpus(directory: Path) -> list[dict]:
     """평가에 사용할 파싱 문서를 검증해 읽는다. API·벡터 DB는 사용하지 않는다."""
@@ -23,32 +26,44 @@ def load_corpus(directory: Path) -> list[dict]:
 def inspect_index(rag_config, documents: list[dict]) -> dict:
     """평가 원본과 DB의 문서·내용 해시가 같은지 검사하고 인덱스 조건을 반환한다."""
     collection = open_collection(rag_config.retrieval)
-    stored = collection.get(include=["metadatas"])
-    rows = pd.DataFrame(stored["metadatas"])
-    if rows.empty or not {"document_id", "parsed_document_sha256"}.issubset(
-        rows.columns
-    ):
+    expected = {doc["document_id"]: fingerprint(doc) for doc in documents}
+    counts = Counter()
+    mismatched = set()
+    chunk_count = collection.count()
+    # 대형 컬렉션을 한 번에 읽으면 SQLite의 SQL 변수 수 한도를 넘을 수 있다.
+    for offset in range(0, chunk_count, _INDEX_PAGE_SIZE):
+        page = collection.get(
+            include=["metadatas"], limit=_INDEX_PAGE_SIZE, offset=offset
+        )
+        for metadata in page["metadatas"]:
+            if (
+                not metadata
+                or not {"document_id", "parsed_document_sha256"} <= metadata.keys()
+            ):
+                raise ValueError("평가 DB에 문서 해시가 있는 청크가 필요합니다.")
+            document_id = metadata["document_id"]
+            counts[document_id] += 1
+            if metadata["parsed_document_sha256"] != expected.get(document_id):
+                mismatched.add(document_id)
+    if not counts:
         raise ValueError(
             "평가 DB에 문서 해시가 있는 청크가 필요합니다. 데이터 파이프라인으로 적재해주세요."
         )
-    expected = {doc["document_id"]: fingerprint(doc) for doc in documents}
-    if set(rows["document_id"]) != set(expected):
+    if sum(counts.values()) != chunk_count:
+        raise ValueError("평가 DB의 청크 수가 조회 중 변경되었습니다.")
+    if counts.keys() != expected.keys():
         raise ValueError(
             "평가 원본 폴더와 DB의 문서 목록이 다릅니다. 같은 원본으로 별도 DB를 준비해주세요."
         )
-    expected_hashes = rows["document_id"].map(expected)
-    mismatched = rows.loc[
-        rows["parsed_document_sha256"].ne(expected_hashes), "document_id"
-    ].unique()
-    if len(mismatched):
+    if mismatched:
         raise ValueError(
             f"DB와 평가 원본 내용이 다릅니다. 다시 적재할 문서: {sorted(mismatched)}"
         )
     return {
         "metadata": collection.metadata,
         "configuration": collection.configuration,
-        "chunk_count": len(rows),
-        "document_counts": rows["document_id"].value_counts().to_dict(),
+        "chunk_count": chunk_count,
+        "document_counts": dict(counts),
     }
 
 
