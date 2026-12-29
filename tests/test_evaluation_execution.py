@@ -152,21 +152,24 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
 
 def test_index_checks_corpus_and_hash_before_api(config, monkeypatch):
     documents = execution.load_corpus(config.documents_directory)
+    rows = [
+        {
+            "document_id": doc["document_id"],
+            "parsed_document_sha256": fingerprint(doc),
+        }
+        for doc in documents
+    ]
     collection = SimpleNamespace(
         metadata={},
         configuration={},
+        count=Mock(return_value=len(rows)),
         get=Mock(
-            return_value={
-                "metadatas": [
-                    {
-                        "document_id": doc["document_id"],
-                        "parsed_document_sha256": fingerprint(doc),
-                    }
-                    for doc in documents
-                ]
-            }
+            side_effect=lambda *, include, limit, offset: {
+                "metadatas": rows[offset : offset + limit]
+            },
         ),
     )
+    monkeypatch.setattr(execution, "_INDEX_PAGE_SIZE", 1)
     monkeypatch.setattr(execution, "open_collection", lambda config: collection)
     assert (
         execution.inspect_index(SimpleNamespace(retrieval=None), documents)[
@@ -174,7 +177,8 @@ def test_index_checks_corpus_and_hash_before_api(config, monkeypatch):
         ]
         == 2
     )
-    collection.get.return_value["metadatas"][0]["parsed_document_sha256"] = "stale"
+    assert [call.kwargs["offset"] for call in collection.get.call_args_list] == [0, 1]
+    rows[-1]["parsed_document_sha256"] = "stale"
     with pytest.raises(ValueError, match="원본 내용"):
         execution.inspect_index(SimpleNamespace(retrieval=None), documents)
 
