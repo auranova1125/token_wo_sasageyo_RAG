@@ -1,8 +1,13 @@
 import json
 import logging
+from collections.abc import Iterator
+from dataclasses import dataclass
 from importlib.metadata import version
+from itertools import groupby
+from operator import attrgetter
 from platform import python_version
 
+import numpy as np
 import pandas as pd
 import tiktoken
 from openai import APIError, OpenAI
@@ -15,6 +20,17 @@ from .document_input import validate_image_filename
 
 MAX_REQUEST_TOKENS = 300_000
 MAX_REQUEST_INPUTS = 2048
+
+
+@dataclass
+class _EmbeddingInput:
+    """배치 경계를 넘어도 원래 청크와 연결되는 API 입력 한 건."""
+
+    row_index: int
+    segment_index: int
+    text: str
+    token_count: int
+    vector: list[float] | None = None
 
 
 def _library_versions() -> str:
@@ -49,11 +65,129 @@ def build_embedding_text(chunk: pd.Series) -> str:
     return content
 
 
-def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
-    """Chunk DataFrame의 복사본에 임베딩 입력·벡터·모델·라이브러리 정보를 추가한다.
+def _token_count(text: str, encoding: tiktoken.Encoding) -> int:
+    return len(encoding.encode(text, disallowed_special=()))
 
-    입력 길이·배치 한도를 검사하며 행 또는 API 배치 실패는 로그 후 계속한다.
-    실패한 행의 embedding은 None이다. 클라이언트는 이 호출 안에서 열고 닫는다.
+
+def _split_table(text: str, encoding: tiktoken.Encoding) -> list[str]:
+    """행을 순서대로 묶고 한 행이 한도를 넘을 때만 문자 경계에서 나눈다."""
+    segments = []
+    current = ""
+    for row in text.splitlines(keepends=True):
+        if current and _token_count(current + row, encoding) > MAX_INPUT_TOKENS:
+            segments.append(current)
+            current = ""
+
+        # 토큰을 직접 잘라 디코딩하면 한글이나 이모지의 바이트가 끊길 수 있다.
+        while _token_count(row, encoding) > MAX_INPUT_TOKENS:
+            low, high = 0, len(row)
+            while high - low > 1:
+                middle = (low + high) // 2
+                if _token_count(row[:middle], encoding) <= MAX_INPUT_TOKENS:
+                    low = middle
+                else:
+                    high = middle
+            if low == 0:
+                raise ValueError("한 문자도 임베딩 입력 한도에 담을 수 없습니다.")
+            segments.append(row[:low])
+            row = row[low:]
+        current += row
+    if current:
+        segments.append(current)
+    return segments
+
+
+def _prepare_inputs(
+    chunks: pd.DataFrame, model: str, encoding: tiktoken.Encoding
+) -> list[_EmbeddingInput]:
+    """청크의 전체 임베딩 본문을 보존하고 API에 보낼 구간만 별도로 구성한다."""
+    inputs = []
+    for row_index, chunk in chunks.iterrows():
+        try:
+            text = build_embedding_text(chunk)
+            chunks.at[row_index, "embedding_text"] = text
+            token_count = _token_count(text, encoding)
+            if token_count <= MAX_INPUT_TOKENS:
+                inputs.append(_EmbeddingInput(row_index, 0, text, token_count))
+                continue
+            if chunk["type"] != "table":
+                log_event(
+                    __name__,
+                    "embedding_failed",
+                    level=logging.ERROR,
+                    context=chunk,
+                    model=model,
+                    reason="input_token_limit_exceeded",
+                    token_count=token_count,
+                )
+                continue
+            segments = _split_table(text, encoding)
+        except ValueError as error:
+            log_event(
+                __name__,
+                "embedding_failed",
+                level=logging.ERROR,
+                context=chunk,
+                model=model,
+                reason=str(error),
+            )
+            continue
+
+        counts = [_token_count(segment, encoding) for segment in segments]
+        log_event(
+            __name__,
+            "embedding_table_split",
+            context=chunk,
+            model=model,
+            token_count=token_count,
+            segment_token_counts=counts,
+        )
+        for index, (segment, count) in enumerate(zip(segments, counts, strict=True)):
+            inputs.append(_EmbeddingInput(row_index, index, segment, count))
+    return inputs
+
+
+def _batches(
+    inputs: list[_EmbeddingInput], batch_size: int
+) -> Iterator[list[_EmbeddingInput]]:
+    """청크 수 대신 실제 요청 구간 수와 토큰 합계로 배치를 나눈다."""
+    batch = []
+    batch_tokens = 0
+    for item in inputs:
+        if batch and (
+            len(batch) >= min(batch_size, MAX_REQUEST_INPUTS)
+            or batch_tokens + item.token_count > MAX_REQUEST_TOKENS
+        ):
+            yield batch
+            batch = []
+            batch_tokens = 0
+        batch.append(item)
+        batch_tokens += item.token_count
+    if batch:
+        yield batch
+
+
+def _combine_vectors(segments: list[_EmbeddingInput]) -> list[float] | None:
+    """모든 구간이 성공한 표만 토큰 수로 가중 평균한 뒤 단위 벡터로 변환한다."""
+    if len(segments) == 1:
+        return segments[0].vector
+    if any(segment.vector is None for segment in segments):
+        return None
+    average = np.average(
+        [segment.vector for segment in segments],
+        axis=0,
+        weights=[segment.token_count for segment in segments],
+    )
+    norm = np.linalg.norm(average)
+    if not np.isfinite(norm) or norm == 0:
+        raise ValueError("표의 가중 평균 벡터를 정규화할 수 없습니다.")
+    return (average / norm).tolist()
+
+
+def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
+    """청크당 한 행과 한 벡터를 유지하며 긴 표만 나눠 임베딩한다.
+
+    일부 구간이라도 실패하면 해당 청크의 embedding은 None으로 남기고 다음 배치를 처리한다.
     """
     chunks = chunks.copy().reset_index(drop=True)
     chunks["embedding_text"] = None
@@ -64,60 +198,16 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
         return chunks
 
     encoding = tiktoken.encoding_for_model(config.model)
-    batches: list[list[int]] = []
-    batch: list[int] = []
-    batch_tokens = 0
-
-    for row_index, chunk in chunks.iterrows():
-        try:
-            text = build_embedding_text(chunk)
-        except ValueError as error:
-            log_event(
-                __name__,
-                "embedding_failed",
-                level=logging.ERROR,
-                context=chunk,
-                model=config.model,
-                reason=str(error),
-            )
-            continue
-
-        chunks.at[row_index, "embedding_text"] = text
-        token_count = len(encoding.encode(text, disallowed_special=()))
-        if token_count > MAX_INPUT_TOKENS:
-            log_event(
-                __name__,
-                "embedding_failed",
-                level=logging.ERROR,
-                context=chunk,
-                model=config.model,
-                reason="input_token_limit_exceeded",
-                token_count=token_count,
-            )
-            continue
-
-        if batch and (
-            len(batch) >= config.batch_size
-            or len(batch) >= MAX_REQUEST_INPUTS
-            or batch_tokens + token_count > MAX_REQUEST_TOKENS
-        ):
-            batches.append(batch)
-            batch = []
-            batch_tokens = 0
-        batch.append(row_index)
-        batch_tokens += token_count
-
-    if batch:
-        batches.append(batch)
-    if not batches:
+    inputs = _prepare_inputs(chunks, config.model, encoding)
+    if not inputs:
         return chunks
 
     dimensions = None
     with OpenAI(timeout=60.0, max_retries=2) as client:
-        for batch in batches:
+        for batch in _batches(inputs, config.batch_size):
             try:
                 vectors = embed_texts(
-                    chunks.loc[batch, "embedding_text"].tolist(),
+                    [item.text for item in batch],
                     client=client,
                     model=config.model,
                     log_module=__name__,
@@ -127,18 +217,33 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
                 if any(len(vector) != dimensions for vector in vectors):
                     raise ValueError("이전 요청과 벡터 차원이 일치하지 않습니다.")
             except (APIError, ValueError) as error:
-                for row_index in batch:
+                for item in batch:
                     log_event(
                         __name__,
                         "embedding_failed",
                         level=logging.ERROR,
-                        context=chunks.loc[row_index],
+                        context=chunks.loc[item.row_index],
                         model=config.model,
+                        segment_index=item.segment_index,
+                        token_count=item.token_count,
                         reason=f"{type(error).__name__}: {error}",
                     )
                 continue
 
-            for row_index, vector in zip(batch, vectors, strict=True):
-                chunks.at[row_index, "embedding"] = vector
+            for item, vector in zip(batch, vectors, strict=True):
+                item.vector = vector
+
+    for row_index, group in groupby(inputs, key=attrgetter("row_index")):
+        try:
+            chunks.at[row_index, "embedding"] = _combine_vectors(list(group))
+        except ValueError as error:
+            log_event(
+                __name__,
+                "embedding_failed",
+                level=logging.ERROR,
+                context=chunks.loc[row_index],
+                model=config.model,
+                reason=str(error),
+            )
 
     return chunks

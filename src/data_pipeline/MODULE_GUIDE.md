@@ -157,9 +157,11 @@ storage:
 표지·목차는 원본 파싱 JSON에 보존된다.
 
 임베딩 모델은 설정의 `model`을 사용한다. API 입력은 앞뒤 공백을 제거한 문자열이며 이미지 파일명 대신 캡션을 사용한다.
-원래 `content`와 실제 API 입력인 `embedding_text`를 각각 보존한다.
-요청은 `batch_size`와 입력 수·토큰 상한에 맞춰 나누며, 개별 입력의 상한은 8,192토큰이다.
-빈 입력·토큰 초과·요청 실패·유효하지 않은 응답은 로그를 남기고 해당 행의 `embedding`을 `None`으로 유지한다.
+원문 `content`와 분할 전 임베딩 본문 `embedding_text`를 각각 보존한다.
+개별 API 입력의 상한은 8,192토큰이다. 이 한도를 넘는 `table`은 행 단위로 묶고, 한 행이 너무 길면 문자 경계에서 나눈다. 구간을 순서대로 연결하면 `embedding_text`가 복원된다.
+요청은 구간 수와 토큰 합계를 기준으로 묶는다. `batch_size`는 청크가 아닌 API 입력 개수에 적용된다.
+긴 표의 구간별 벡터를 각 구간의 토큰 수로 가중 평균한 뒤 단위 벡터로 정규화한다. 청크 ID와 표 전체 원문을 유지하고 벡터 하나만 저장한다. 검색 시 답변 컨텍스트는 `content` 전체를 사용한다.
+빈 입력·표 이외의 토큰 초과·요청 실패·유효하지 않은 응답은 로그를 남기고 해당 행의 `embedding`을 `None`으로 유지한다. 표의 일부 구간만 실패해도 해당 문서의 교체를 보류한다.
 API 응답마다 `token_usage`에 모델·배치 입력 개수(`input_count`)·입력 및 합계 토큰 수를 기록한다. 이 값은 배치 전체의 실제 API 사용량이며 청크별로 배분하지 않는다. 응답을 받은 뒤 벡터 검증이나 저장에 실패해도 사용량은 남는다. 응답에 사용량이 없으면 `usage=null`로 기록하며, 입력 길이 검사에 사용하는 로컬 토큰 수와 구분한다.
 
 ## 청크와 반환 결과
@@ -176,7 +178,7 @@ API 응답마다 `token_usage`에 모델·배치 입력 개수(`input_count`)·�
 | `metadata`, `position`, `attributes` | 문서 메타데이터와 블록 위치·서식. 셀 안의 딕셔너리로 보존 |
 | `parsed_document_sha256` | 입력 파싱 JSON 내용의 해시 |
 | `chunk_size`, `chunk_overlap` | 청크 생성에 사용한 설정 |
-| `embedding_text` | 실제 임베딩 API 입력 문자열. 입력 구성에 실패하면 `None` |
+| `embedding_text` | 분할 전 임베딩 본문. 입력 구성에 실패하면 `None` |
 | `embedding` | 임베딩 벡터. 실패하면 `None` |
 | `embedding_model` | 임베딩에 사용한 모델명 |
 | `library_versions` | Python과 주요 라이브러리 버전을 담은 JSON 문자열 |
@@ -256,7 +258,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 - 파일: `artifacts/logs/data_pipeline.jsonl`에 `INFO` 이상을 JSON 한 줄씩 누적한다.
 - 터미널: `WARNING`과 `ERROR`의 이벤트 이름·이유를 짧게 출력한다. 상세 JSON과 traceback은 파일에서 확인한다.
-- 공통 필드: 한국 시각 `timestamp`, `run_id`, `level`, `module`, `event`. 현재 데이터 준비는 실행 ID 범위 밖에서 동작하므로 `run_id`는 `null`이다.
+- 공통 필드: 한국 시각 `timestamp`, `run_id`, `level`, `module`, `event`. 기본 CLI와 노트북의 데이터 준비는 `run_id`가 `null`이다. `log_run()` 안에서 호출하면 해당 실행 ID가 기록된다.
 - 오류 추적: 해당 이벤트의 문서·블록·청크 ID와 `reason`을 확인한다. 실행 중단은 `pipeline_failed`의 `stage`와 예외 정보로 확인한다.
 
 `pipeline_completed`는 처리 종료를 뜻한다. 개별 문서의 성공·보류는 `storage_document_saved`, `storage_document_deferred` 등의 이벤트로 구분한다.

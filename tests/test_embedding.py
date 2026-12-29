@@ -7,8 +7,10 @@ from unittest.mock import MagicMock, Mock, patch
 
 import chromadb
 import httpx
+import numpy as np
 import pandas as pd
 import pytest
+import tiktoken
 import yaml
 from chromadb.config import Settings
 from openai import APIConnectionError
@@ -128,6 +130,68 @@ def test_invalid_inputs_keep_failed_rows_without_creating_api_client(
     api.assert_not_called()
     assert len(caplog.records) == 3
     assert select_storage_chunks(result).empty
+
+
+def test_long_table_preserves_rows_and_weights_segments_across_batches(
+    chunks, api, monkeypatch, caplog
+):
+    monkeypatch.setattr(embedding, "MAX_INPUT_TOKENS", 8)
+    table = "A\nB\nC\n12345678"
+    chunks.at[12, "type"] = "table"
+    chunks.at[12, "content"] = table
+    client = api.return_value.__enter__.return_value
+    client.embeddings.create.side_effect = [
+        SimpleNamespace(data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])]),
+        SimpleNamespace(data=[SimpleNamespace(index=0, embedding=[0.0, 1.0])]),
+    ]
+    with caplog.at_level("INFO", logger="src.data_pipeline.embedding"):
+        result = embedding.embed_chunks(chunks.iloc[:1], replace(CONFIG, batch_size=1))
+    assert [
+        call.kwargs["input"] for call in client.embeddings.create.call_args_list
+    ] == [
+        ["A\nB\nC\n"],
+        ["12345678"],
+    ]
+    assert result["chunk_id"].tolist() == ["a-text"]
+    assert result.at[0, "content"] == result.at[0, "embedding_text"] == table
+    assert result.at[0, "embedding"] == pytest.approx([0.6, 0.8])
+    split = next(
+        record.event_payload
+        for record in caplog.records
+        if record.event_payload["event"] == "embedding_table_split"
+    )
+    assert split["segment_token_counts"] == [6, 8]
+
+
+def test_long_single_row_splits_at_unicode_boundaries_without_losing_text():
+    encoding = tiktoken.encoding_for_model(CONFIG.model)
+    text = "| 항목 | 설명 |\r\n| 1 | " + "검수📋" * 3000 + " |\r\n| 2 | 완료 |"
+    segments = embedding._split_table(text, encoding)
+    assert len(segments) > 2
+    assert segments[0] == "| 항목 | 설명 |\r\n"
+    assert "".join(segments) == text
+    assert all(
+        0 < len(encoding.encode(segment)) <= embedding.MAX_INPUT_TOKENS
+        for segment in segments
+    )
+
+
+def test_zero_average_table_vector_is_rejected(chunks, api, monkeypatch, caplog):
+    monkeypatch.setattr(embedding, "MAX_INPUT_TOKENS", 4)
+    chunks.at[12, "type"] = "table"
+    chunks.at[12, "content"] = "abc\ndefg"
+    client = api.return_value.__enter__.return_value
+    client.embeddings.create.side_effect = [
+        SimpleNamespace(
+            data=[
+                SimpleNamespace(index=0, embedding=[1.0, 0.0]),
+                SimpleNamespace(index=1, embedding=[-1.0, 0.0]),
+            ]
+        )
+    ]
+    result = embedding.embed_chunks(chunks.iloc[:1], CONFIG)
+    assert result.at[0, "embedding"] is None
+    assert "정규화" in caplog.records[-1].event_payload["reason"]
 
 
 def test_empty_frame_keeps_schema_and_does_not_call_api(chunks, api):
@@ -416,6 +480,75 @@ def test_pipeline_failed_embedding_keeps_existing_index(api, pipeline_config):
     assert result.index_path is None
     assert result.chunks["embedding"].isna().all()
     assert collection.get(include=["documents", "metadatas"]) == before
+
+
+def test_partial_table_failure_preserves_index_and_retry_returns_whole_table(
+    api, pipeline_config, monkeypatch, caplog
+):
+    from src.data_pipeline.pipeline import run_pipeline
+    from src.rag.config import ContextConfig, RetrievalConfig
+    from src.rag.context import build_context
+    from src.rag.retrieval import open_collection, retrieve_chunks
+
+    document = json.loads(pipeline_config.input_path.read_text())
+    table = next(block for block in document["blocks"] if block["type"] == "table")
+    table["content"] = "항목 | 값\n사업비 | 50\n검수 | 완료"
+    document["blocks"] = [table]
+    pipeline_config.input_path.write_text(json.dumps(document, ensure_ascii=False))
+    config = replace(
+        pipeline_config, embedding=replace(pipeline_config.embedding, batch_size=1)
+    )
+    previous = run_pipeline(config)
+    retrieval = RetrievalConfig(
+        persist_directory=config.storage.persist_directory,
+        collection_name=config.storage.collection_name,
+        embedding_model=config.embedding.model,
+        top_k=1,
+    )
+    collection = open_collection(retrieval)
+    fields = ["documents", "metadatas", "embeddings"]
+    before = collection.get(include=fields)
+    client = api.return_value.__enter__.return_value
+    response = client.embeddings.create.side_effect
+    monkeypatch.setattr(embedding, "MAX_INPUT_TOKENS", 10)
+    # 첫 구간과 마지막 구간이 성공해도 중간 구간이 없으면 저장하지 않는다.
+    client.embeddings.create.side_effect = [
+        response(input=["항목 | 값\n"]),
+        APIConnectionError(
+            request=httpx.Request("POST", "https://example.invalid/embeddings")
+        ),
+        response(input=["검수 | 완료"]),
+    ]
+    failed = run_pipeline(config)
+    assert failed.index_path is None
+    assert failed.chunks.at[0, "embedding"] is None
+    after = collection.get(include=fields)
+    np.testing.assert_array_equal(after.pop("embeddings"), before.pop("embeddings"))
+    assert after == before
+    error = next(
+        record.event_payload
+        for record in caplog.records
+        if record.event_payload["event"] == "embedding_failed"
+    )
+    assert error["segment_index"] == 1
+    assert error["token_count"] == len("사업비 | 50\n")
+    assert "APIConnectionError" in error["reason"]
+
+    # 같은 원문을 재시도하면 청크 ID가 유지되고 검색 결과로 표 전체가 전달된다.
+    client.embeddings.create.side_effect = response
+    retried = run_pipeline(config)
+    assert retried.chunks["chunk_id"].tolist() == previous.chunks["chunk_id"].tolist()
+    assert collection.count() == 1
+    hits = retrieve_chunks(
+        "검수 결과는?", config=retrieval, collection=collection, client=client
+    )
+    context = build_context(
+        hits,
+        ContextConfig(image_directory=config.input_path.parent, metadata_fields=()),
+        project_root=config.input_path.parent,
+    )
+    assert hits.at[0, "content"] == table["content"]
+    assert context.content[0]["text"].endswith(table["content"])
 
 
 def test_pipeline_without_searchable_chunks_skips_api_and_database(
