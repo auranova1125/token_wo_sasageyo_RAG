@@ -3,7 +3,7 @@
 import pytest
 from PIL import Image
 
-from src.parsing import images_to_png
+from src.parsing.images import conversion as images_to_png
 
 
 @pytest.fixture

@@ -240,7 +240,10 @@ def normalize_tables(blocks):
             thin += merge_thin_rows(block)
             dropped += drop_empty_grid_lines(block)
         if block.get("_pdf_diagram_markdown"):
-            block["kind"], block["kind_info"] = "diagram", {"source": "pdf_line_detection"}
+            block["kind"], block["kind_info"] = (
+                "diagram",
+                {"source": "pdf_line_detection"},
+            )
         else:
             block["kind"], block["kind_info"] = classify_table(block)
         kinds[block["kind"]] = kinds.get(block["kind"], 0) + 1
@@ -249,7 +252,11 @@ def normalize_tables(blocks):
                 "type": "text",
                 "text": table_plain_text(block).strip(),
                 "from_table": block["id"],
-                **{k: block[k] for k in ("page", "page_end") if k in block},
+                **{
+                    k: block[k]
+                    for k in ("page", "page_end", "side_start", "side_end")
+                    if k in block
+                },
             }
     return {
         "table_kinds": kinds,

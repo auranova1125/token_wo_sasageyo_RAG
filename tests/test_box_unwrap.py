@@ -1,10 +1,7 @@
 """꾸미기용 표를 표 안의 표보다 먼저 글로 바꾸는 규칙 테스트. RFP 내용 없이 만든 예시만 쓴다."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.extractors.olefile_tables import RichTable, number_top_table
+from src.parsing.extractors.olefile.tables import RichTable
+from src.parsing.postprocessing.hwp.tables import number_top_table
 
 
 def table(rows, cols, cells, children=()):

@@ -1,10 +1,6 @@
 """목차 항목 ↔ 본문 제목 맞추기 (안내문 떼기, 별지 번호로 맞추기) 테스트. RFP 내용 없이 만든 예시만 쓴다."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.postprocessing.heading_rules import drop_note, toc_headings, toc_hit
+from src.parsing.postprocessing.heading_rules import drop_note, toc_headings, toc_hit
 
 
 def toc(*lines):

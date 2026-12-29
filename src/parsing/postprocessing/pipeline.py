@@ -4,11 +4,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..images.processing import prepare_images
 from ..schemas import ExtractedBlock
 from .block_processing import assign_block_ids, remove_empty_text
 from .document_structure import assign_section_paths, split_cover_toc
 from .heading_detection import assign_headings
-from .image_processing import prepare_images
 from .table_processing import normalize_tables
 
 
@@ -21,6 +21,7 @@ def process_blocks(
     image_dir: str | Path | None = None,
     heading_log: dict[str, Any] | None = None,
     heading_fn: Callable | None = None,
+    bookmark_entries: list | None = None,
     summary: dict[str, Any] | None = None,
 ) -> list[ExtractedBlock]:
     """추출 블록을 제자리 후처리하고 같은 목록을 반환한다.
@@ -39,6 +40,7 @@ def process_blocks(
         method=headings,
         log=heading_log,
         heading_fn=heading_fn,
+        bookmark_entries=bookmark_entries,
     )
     assign_section_paths(blocks)
     if summary is not None:

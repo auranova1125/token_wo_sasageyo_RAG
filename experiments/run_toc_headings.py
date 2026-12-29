@@ -29,12 +29,19 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments"))
 import check_pipeline_spec as cps
 
-from parsing.postprocessing.document_structure import assign_section_paths, parse_toc
-from parsing.postprocessing.heading_rules import detect_headings, toc_headings, toc_same
+from src.parsing.postprocessing.document_structure import (
+    assign_section_paths,
+    parse_toc,
+)
+from src.parsing.postprocessing.heading_rules import (
+    detect_headings,
+    toc_headings,
+    toc_same,
+)
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "toc_headings"

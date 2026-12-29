@@ -10,6 +10,7 @@ from src.common.schemas import BlockType, DocumentMetadata, ParsedDocument, Posi
 from .block_text_conversion import convert_block_text
 from .document_input import METADATA_FIELDS
 from .postprocessing.document_structure import parse_toc
+from .postprocessing.pdf.page_numbers import printed_page_range
 from .schemas import ExtractedBlock
 
 BLOCK_TYPES = set(get_args(BlockType))
@@ -45,7 +46,9 @@ def block_attributes(b, table_block):
     else:
         a = {
             "kind": b["kind"],
-            "pdf_diagram_source": "line_detection" if b.get("_pdf_diagram_markdown") else None,
+            "pdf_diagram_source": "line_detection"
+            if b.get("_pdf_diagram_markdown")
+            else None,
             "table_id": b["id"],
             "rows": b["rows"],
             "cols": b["cols"],
@@ -58,7 +61,7 @@ def block_attributes(b, table_block):
     return {k: v for k, v in a.items() if v not in (None, "", [], {}, False)}
 
 
-def merged_block(block_id, kind, group, attributes, page_range_fn=page_range):
+def merged_block(block_id, kind, group, attributes):
     """표지·목차는 여러 블록을 한 블록으로 합친다. 그림은 [그림: 이름] 표시로 남긴다."""
     text = "\n".join(
         f"[그림: {b.get('file') or b.get('name')}]"
@@ -70,7 +73,7 @@ def merged_block(block_id, kind, group, attributes, page_range_fn=page_range):
         "block_id": block_id,
         "type": kind,
         "content": text.strip(),
-        "position": {"section": None, **page_range_fn(group)},
+        "position": {"section": None, **page_range(group)},
         "attributes": {"merged_blocks": len(group), **attributes},
     }
 
@@ -82,9 +85,10 @@ def build_document(
     metadata: DocumentMetadata,
     image_dir: str | None = None,
     *,
-    page_range_fn=page_range,
+    printed_pages: Mapping[tuple[int, str], int | None] | None = None,
 ) -> ParsedDocument:
     """후처리로 part·block_id를 부여한 블록 목록을 공통 문서 규격으로 바꾼다.
+    PDF의 position은 파일 페이지를, attributes.printed_page_range는 인쇄 번호를 담는다.
     image_dir: 그림 폴더의 프로젝트 기준 상대 경로 (예: data/images/F034). 그림 블록의 content에는 파일명만,
                position.image_path에는 "{image_dir}/{파일명}"을 쓴다."""
     parts = {p: [b for b in blocks if b["part"] == p] for p in ("cover", "toc", "body")}
@@ -102,15 +106,34 @@ def build_document(
                 table_block[tid] = bid
 
     out = []
+    printed_range = (
+        printed_page_range(printed_pages) if printed_pages is not None else None
+    )
+
+    def printed_attributes(group):
+        if printed_range is None:
+            return {}
+        return {"printed_page_range": printed_range(group)}
+
     if parts["cover"]:
-        out.append(merged_block(f"{document_id}-cover", "cover", parts["cover"], {}, page_range_fn))
+        out.append(
+            merged_block(
+                f"{document_id}-cover",
+                "cover",
+                parts["cover"],
+                printed_attributes(parts["cover"]),
+            )
+        )
     if parts["toc"]:
         entries = [
             {k: e[k] for k in ("title", "level", "page")} for e in parse_toc(blocks)
         ]
         out.append(
             merged_block(
-                f"{document_id}-toc", "toc", parts["toc"], {"entries": entries}, page_range_fn
+                f"{document_id}-toc",
+                "toc",
+                parts["toc"],
+                {"entries": entries, **printed_attributes(parts["toc"])},
             )
         )
     for bid, b in zip(ids, parts["body"]):
@@ -119,7 +142,7 @@ def build_document(
             kind = b["kind"]
         position = {
             "section": " > ".join(b.get("heading_path") or []) or None,
-            **page_range_fn([b]),
+            **page_range([b]),
         }
         content = convert_block_text(b)
         if kind == "image":
@@ -133,7 +156,10 @@ def build_document(
                 "type": kind,
                 "content": content,
                 "position": position,
-                "attributes": block_attributes(b, table_block),
+                "attributes": {
+                    **block_attributes(b, table_block),
+                    **printed_attributes([b]),
+                },
             }
         )
     return {

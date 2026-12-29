@@ -1,1 +1,1 @@
-"""운영 추출기는 olefile·PDF이며 Kordoc은 별도 비교 실험 자산이다."""
+"""HWP의 olefile 추출기와 비교 실험용 Kordoc 추출기."""

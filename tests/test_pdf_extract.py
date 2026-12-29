@@ -1,19 +1,15 @@
 """PDF 파싱 테스트. RFP 내용 없이 즉석에서 만든 PDF만 쓴다."""
 
-import sys
-from pathlib import Path
-
 import pymupdf
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.extractors.pdf_extractor import extract_pdf
-from parsing.extractors.pdf_tables import (
+from src.parsing.extractors.pdf.extractor import extract_pdf
+from src.parsing.extractors.pdf.tables import (
     append_table,
     drop_spacer_rows,
     fit_columns,
     same_table,
 )
-from parsing.postprocessing.table_processing import to_grid
+from src.parsing.postprocessing.table_processing import to_grid
 
 
 def draw_table(page, top, rows):
@@ -148,14 +144,17 @@ def test_only_thin_empty_rows_are_dropped():
 
 
 def test_split_columns_handles_one_sided_and_crossing_objects():
-    from parsing.extractors.pdf_layout import split_columns
+    from src.parsing.extractors.pdf.layout import split_columns
 
     class Page:
         rect = pymupdf.Rect(0, 0, 200, 100)
+
         def __init__(self, images=(), drawings=()):
             self.images, self.drawings = images, drawings
+
         def get_image_info(self, xrefs=True):
             return [{"bbox": b} for b in self.images]
+
         def get_drawings(self):
             return [{"rect": pymupdf.Rect(b)} for b in self.drawings]
 

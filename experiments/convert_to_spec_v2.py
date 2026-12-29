@@ -29,12 +29,12 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments"))
 from check_pipeline_spec import META_COLS, attributes_of, block_markdown
 from run_toc_headings import apply, load
 
-from parsing.postprocessing.document_structure import parse_toc
+from src.parsing.postprocessing.document_structure import parse_toc
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "pipeline_v2"
