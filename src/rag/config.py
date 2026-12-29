@@ -36,6 +36,15 @@ class GenerationConfig:
 
 
 @dataclass(frozen=True)
+class MetadataFilterConfig:
+    """검색 전에 문서를 고르는 필터. 끄면 전체 문서에서 검색한다."""
+
+    enabled: bool
+    model: str
+    documents_directory: Path
+
+
+@dataclass(frozen=True)
 class RagConfig:
     """검색·컨텍스트·생성 모듈이 공유하는 검증 완료 설정."""
 
@@ -43,6 +52,7 @@ class RagConfig:
     retrieval: RetrievalConfig
     context: ContextConfig
     generation: GenerationConfig
+    metadata_filter: MetadataFilterConfig | None = None
 
 
 def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
@@ -59,6 +69,26 @@ def _required_text(section: dict[str, Any], field: str, *, name: str) -> str:
     if not value.strip():
         raise ValueError(f"{name}.{field}는 비어 있을 수 없습니다.")
     return value
+
+
+def _metadata_filter(
+    data: dict[str, Any], project_root: Path
+) -> MetadataFilterConfig | None:
+    """설정에 metadata_filter가 없으면 필터를 쓰지 않는다."""
+    if "metadata_filter" not in data:
+        return None
+    name = "metadata_filter"
+    section = _section(data, name)
+    enabled = section.get("enabled")
+    if type(enabled) is not bool:
+        raise TypeError("metadata_filter.enabled는 true 또는 false여야 합니다.")
+    return MetadataFilterConfig(
+        enabled=enabled,
+        model=_required_text(section, "model", name=name),
+        documents_directory=(
+            project_root / _required_text(section, "documents_directory", name=name)
+        ).resolve(),
+    )
 
 
 def load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
@@ -166,4 +196,5 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         generation=GenerationConfig(
             model=_required_text(generation, "model", name="generation")
         ),
+        metadata_filter=_metadata_filter(data, project_root),
     )

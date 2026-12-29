@@ -3,7 +3,12 @@ retrieval:
   collection_name: rfp_chunks
   distance_metric: cosine
   embedding_model: text-embedding-3-small
-  top_k: 5
+  top_k: 10
+
+metadata_filter:
+  enabled: true
+  model: gpt-6-luna
+  documents_directory: data/parsed
 
 context:
   image_directory: data/images

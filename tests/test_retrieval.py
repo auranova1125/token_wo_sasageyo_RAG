@@ -302,3 +302,29 @@ def test_corrupt_row_is_logged_and_skipped_without_renumbering_other_hits(
     assert event["event"] == "retrieval_chunk_skipped"
     assert event["chunk_id"] == "chunk-0"
     assert event["rank"] == 1
+
+
+def test_document_ids_limit_search_to_selected_documents(config, collection, client):
+    chunks = retrieval.retrieve_chunks(
+        "제출 방법은?",
+        config=config,
+        collection=collection,
+        client=client,
+        document_ids=("F002",),
+    )
+    assert chunks["document_id"].tolist() == ["F002", "F002"]
+    assert chunks["rank"].tolist() == [1, 2]
+
+
+def test_empty_document_ids_are_rejected_instead_of_searching_all(
+    config, collection, client
+):
+    with pytest.raises(ValueError, match="문서 목록"):
+        retrieval.retrieve_chunks(
+            "제출 방법은?",
+            config=config,
+            collection=collection,
+            client=client,
+            document_ids=(),
+        )
+    client.embeddings.create.assert_not_called()

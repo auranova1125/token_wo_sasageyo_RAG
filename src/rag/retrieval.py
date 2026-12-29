@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 
 import chromadb
 import pandas as pd
@@ -121,8 +122,11 @@ def retrieve_chunks(
     config: RetrievalConfig,
     collection: Collection,
     client: OpenAI,
+    document_ids: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """질문을 임베딩해 상위 k개의 RetrievedChunk 행을 검색 순서로 반환한다.
+
+    document_ids를 주면 그 문서 안에서만 찾는다. None이면 전체에서 찾는다.
 
     rank는 1부터 시작하며 distance는 컬렉션의 거리 기준을 따른다(기본 cosine).
     손상된 개별 행은 로그 후 제외한다. 질문·API·DB 오류는 호출자에게 전달한다.
@@ -139,6 +143,8 @@ def retrieve_chunks(
     try:
         if not question.strip():
             raise ValueError("질문은 비어 있을 수 없습니다.")
+        if document_ids is not None and not document_ids:
+            raise ValueError("검색할 문서 목록은 비어 있을 수 없습니다.")
         token_count = len(
             tiktoken.encoding_for_model(config.embedding_model).encode(
                 question, disallowed_special=()
@@ -169,6 +175,11 @@ def retrieve_chunks(
             result = collection.query(
                 query_embeddings=[vector],
                 n_results=min(config.top_k, count),
+                where=(
+                    {"document_id": {"$in": list(document_ids)}}
+                    if document_ids is not None
+                    else None
+                ),
                 include=["documents", "metadatas", "distances"],
             )
             stage = "parse_result"
