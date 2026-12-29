@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from .olefile_streams import read_stream
+from .streams import read_stream
 
 
 def save_images(f, bins, compressed, image_dir, prefix):

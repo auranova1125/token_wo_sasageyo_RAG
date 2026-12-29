@@ -113,6 +113,9 @@ def convert_diagrams(doc, force=False, model=MODEL, log=None):
         a = b.get("attributes") or {}
         if b["type"] != "diagram" or not a.get("cells"):
             continue
+        # PDF에서 확인한 마크다운 표는 기존 HWP 모델 변환 대상으로 보내지 않는다.
+        if a.get("pdf_diagram_source") == "line_detection":
+            continue
         ans = resolve_diagram(b["block_id"], a["cells"], force, model)
         caption = a.get("caption") or ""
         a.update(

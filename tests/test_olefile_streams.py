@@ -7,12 +7,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from src.parsing.extractors.olefile_records import (
+from src.parsing.extractors.olefile.records import (
     cell_properties,
     picture_id,
     table_size,
 )
-from src.parsing.extractors.olefile_streams import (
+from src.parsing.extractors.olefile.streams import (
     read_body_sections,
     read_compression,
     read_stream,

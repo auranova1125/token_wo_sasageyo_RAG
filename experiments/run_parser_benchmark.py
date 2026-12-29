@@ -19,11 +19,11 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from parsing.extractors.kordoc_extractor import extract_with_kordoc
-from parsing.extractors.olefile_extractor import extract_olefile
-from parsing.inspection_output import inspect_blocks
-from parsing.postprocessing.heading_rules import detect_headings, toc_headings
+sys.path.insert(0, str(ROOT))
+from src.parsing.extractors.kordoc_extractor import extract_with_kordoc
+from src.parsing.extractors.olefile.extractor import extract_olefile
+from src.parsing.inspection.output import inspect_blocks
+from src.parsing.postprocessing.heading_rules import detect_headings, toc_headings
 
 
 def heading_fn(blocks):

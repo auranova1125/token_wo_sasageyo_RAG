@@ -28,11 +28,11 @@ import olefile
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]                # 프로젝트 루트
-sys.path.insert(0, str(ROOT / "src"))
-from parsing.block_text_conversion import blocks_to_text
-from parsing.extractors.olefile_extractor import extract_olefile
-from parsing.extractors.olefile_records import TAG_CTRL_HEADER, read_records
-from parsing.postprocessing.table_processing import is_layout, to_grid
+sys.path.insert(0, str(ROOT))
+from src.parsing.block_text_conversion import blocks_to_text
+from src.parsing.extractors.olefile.extractor import extract_olefile
+from src.parsing.extractors.olefile.records import TAG_CTRL_HEADER, read_records
+from src.parsing.postprocessing.table_processing import is_layout, to_grid
 
 DATA = ROOT / "data"
 OUT = DATA / "processed" / "benchmark"

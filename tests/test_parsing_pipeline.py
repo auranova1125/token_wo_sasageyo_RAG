@@ -3,6 +3,7 @@
 import builtins
 import csv
 import json
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock
@@ -11,9 +12,11 @@ import pytest
 from PIL import Image
 
 from src.common.logging_utils import log_event
-from src.parsing import document_input, document_parser, image_captions, pipeline
+from src.parsing import document_input, document_parser, pipeline
 from src.parsing.config import ParsingConfig, load_config
 from src.parsing.document_input import DUPLICATES, METADATA_FIELDS
+from src.parsing.extractors.pdf.source import PdfSource
+from src.parsing.images import captions as image_captions
 
 
 @pytest.fixture
@@ -61,7 +64,7 @@ def parser(config, monkeypatch):
                         .relative_to(config.project_root)
                         .as_posix(),
                     },
-                    "attributes": {},
+                    "attributes": {"generated_image_caption": ""},
                 }
             ],
         }
@@ -318,11 +321,16 @@ def test_image_conversion_and_caption_share_document_commit(
         }
 
     monkeypatch.setattr(document_parser, "extract_olefile", extract)
-    monkeypatch.setattr(document_parser, "extract_pdf", extract)
+    monkeypatch.setattr(
+        "src.parsing.document_parser.read_pdf",
+        lambda path, folder, did: nullcontext(
+            PdfSource([], extract(path, folder, did), {}, [])
+        ),
+    )
     monkeypatch.setattr(image_captions, "request_structured_response", request)
     if failure == "wmf":
         monkeypatch.setattr(
-            "src.parsing.images_to_png.draw_wmf",
+            "src.parsing.images.conversion.draw_wmf",
             Mock(side_effect=RuntimeError("Windows 필요")),
         )
     caplog.set_level("INFO", logger="src.parsing")
@@ -357,3 +365,17 @@ def test_image_conversion_and_caption_share_document_commit(
         for r in records
         if r.event_payload["event"] == "parsing_image_caption_completed"
     )
+
+
+def test_pdf_rerun_replaces_only_validated_results(config, parser):
+    target = config.output_directory / "F001.json"
+    images = config.image_directory / "F001"
+    assert pipeline.run_pipeline(config, ["F001"]).succeeded == 1
+    (images / "old.png").write_bytes(b"old image")
+    assert pipeline.run_pipeline(config, ["F001"]).succeeded == 1
+    assert not (images / "old.png").exists()
+    previous = target.read_bytes()
+    parser.side_effect = ValueError("추출 실패")
+    assert pipeline.run_pipeline(config, ["F001"]).failed == 1
+    assert target.read_bytes() == previous
+    assert (images / "image.png").read_bytes() == b"new image"

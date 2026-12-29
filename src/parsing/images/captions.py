@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from src.common.logging_utils import log_event
 
-from .model_requests import MODEL, request_structured_response
+from ..model_requests import MODEL, request_structured_response
 
 TASK = "image_captions"  # 저장 폴더 이름. 바꾸면 이미 받은 답을 못 찾아 전체를 다시 부른다.
 SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}

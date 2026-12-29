@@ -1,14 +1,10 @@
 """규격 변환 테스트. RFP 내용 없이 만든 예시 블록만 쓴다."""
 
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.document_format import build_document, collect_document_errors
-from parsing.document_input import METADATA_FIELDS, convert_value, load_metadata
-from parsing.postprocessing.block_processing import assign_block_ids
+from src.parsing.document_format import build_document, collect_document_errors
+from src.parsing.document_input import METADATA_FIELDS, convert_value, load_metadata
+from src.parsing.postprocessing.block_processing import assign_block_ids
 
 META = {name: None for name, _ in METADATA_FIELDS.values()}
 

@@ -3,8 +3,8 @@
 import json
 from pathlib import Path
 
-from .block_text_conversion import block_text, table_body_text
-from .postprocessing.pipeline import process_blocks
+from ..block_text_conversion import block_text, table_body_text
+from ..postprocessing.pipeline import process_blocks
 
 
 def save_diagram(table, path):

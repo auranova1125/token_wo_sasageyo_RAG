@@ -1,19 +1,15 @@
 """PDF 파싱 테스트. RFP 내용 없이 즉석에서 만든 PDF만 쓴다."""
 
-import sys
-from pathlib import Path
-
 import pymupdf
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from parsing.extractors.pdf_extractor import extract_pdf
-from parsing.extractors.pdf_tables import (
+from src.parsing.extractors.pdf.extractor import extract_pdf
+from src.parsing.extractors.pdf.tables import (
     append_table,
     drop_spacer_rows,
     fit_columns,
     same_table,
 )
-from parsing.postprocessing.table_processing import to_grid
+from src.parsing.postprocessing.table_processing import to_grid
 
 
 def draw_table(page, top, rows):
@@ -145,3 +141,30 @@ def test_only_thin_empty_rows_are_dropped():
         t["cells"], [0, 5, 25, 30, 50, 70]
     )  # 5pt 빈 줄 2개, 20pt 빈 줄 1개
     assert to_grid(t) == [["A", "a"], ["A", "b"], ["", ""]]
+
+
+def test_split_columns_handles_one_sided_and_crossing_objects():
+    from src.parsing.extractors.pdf.layout import split_columns
+
+    class Page:
+        rect = pymupdf.Rect(0, 0, 200, 100)
+
+        def __init__(self, images=(), drawings=()):
+            self.images, self.drawings = images, drawings
+
+        def get_image_info(self, xrefs=True):
+            return [{"bbox": b} for b in self.images]
+
+        def get_drawings(self):
+            return [{"rect": pymupdf.Rect(b)} for b in self.drawings]
+
+    left = [{"box": pymupdf.Rect(10, 10, 90, 30)}]
+    assert len(split_columns(Page(), left, [])) == 2
+    assert len(split_columns(Page(), [], [])) == 2
+    assert len(split_columns(Page(), [{"box": pymupdf.Rect(90, 10, 110, 30)}], [])) == 1
+    assert len(split_columns(Page(), left, [(pymupdf.Rect(90, 10, 110, 30), {})])) == 1
+    assert len(split_columns(Page(images=[(90, 10, 110, 30)]), left, [])) == 1
+    assert len(split_columns(Page(drawings=[(90, 10, 110, 30)]), left, [])) == 1
+    portrait = Page()
+    portrait.rect = pymupdf.Rect(0, 0, 100, 200)
+    assert len(split_columns(portrait, left, [])) == 1

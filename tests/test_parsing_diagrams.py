@@ -1,15 +1,14 @@
 """도식의 그래프 연결과 Mermaid 변환. API는 부르지 않는다 (LLM 답은 가짜)."""
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-from parsing.diagrams import diagram_conversion
-from parsing.diagrams.diagram_conversion import cells_texts, convert_diagrams
-from parsing.diagrams.diagram_graph import build_graph, graph_to_mermaid, validate_graph
-from parsing.extractors.olefile_records import visible_borders
-from parsing.postprocessing.table_processing import classify_table
+from src.parsing.diagrams import diagram_conversion
+from src.parsing.diagrams.diagram_conversion import cells_texts, convert_diagrams
+from src.parsing.diagrams.diagram_graph import (
+    build_graph,
+    graph_to_mermaid,
+    validate_graph,
+)
+from src.parsing.extractors.olefile.records import visible_borders
+from src.parsing.postprocessing.table_processing import classify_table
 
 ALL, NONE = [True] * 4, [False] * 4
 

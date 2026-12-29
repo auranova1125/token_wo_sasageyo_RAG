@@ -5,9 +5,10 @@ from pathlib import Path
 
 import olefile
 
-from .olefile_equations import equation_text, fill_equations
-from .olefile_images import save_images
-from .olefile_records import (
+from ...postprocessing.hwp.tables import number_top_table
+from .equations import equation_text, fill_equations
+from .images import save_images
+from .records import (
     SKIP_CTRLS,
     TAG_CTRL_HEADER,
     TAG_EQUATION,
@@ -24,8 +25,8 @@ from .olefile_records import (
     read_records,
     table_size,
 )
-from .olefile_streams import read_body_sections, read_compression, read_stream
-from .olefile_tables import RichTable, number_top_table
+from .streams import read_body_sections, read_compression, read_stream
+from .tables import RichTable
 
 
 def extract_olefile(path, image_dir=None, doc_id="doc"):

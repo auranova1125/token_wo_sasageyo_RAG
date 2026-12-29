@@ -4,7 +4,7 @@ import re
 
 import pymupdf
 
-from .pdf_layout import center, join_rows
+from .layout import center, join_rows
 
 
 def grid_index(edges, value):
@@ -67,7 +67,7 @@ def drop_spacer_rows(cells, ys):
     return len(ys) - 1 - len(drop)
 
 
-def convert_table(table, fills, lines):
+def convert_table(table, fills, lines, *, include_cell_bboxes=False):
     """PyMuPDF가 찾은 표를 공통 블록 형식으로 바꾼다. 합친 칸은 칸 테두리가 덮는 줄·열 수로 계산한다."""
     boxes = [
         (pymupdf.Rect(box), text)
@@ -80,17 +80,18 @@ def convert_table(table, fills, lines):
     cells = []
     for b, text in boxes:
         r, c = grid_index(ys, b.y0), grid_index(xs, b.x0)
-        cells.append(
-            {
-                "row": r,
-                "col": c,
-                "rowspan": max(1, grid_index(ys, b.y1) - r),
-                "colspan": max(1, grid_index(xs, b.x1) - c),
-                "text": cell_text(b, text, lines),
-                "bg": fill_color(fills, b),
-                "borders": None,
-            }
-        )
+        cell = {
+            "row": r,
+            "col": c,
+            "rowspan": max(1, grid_index(ys, b.y1) - r),
+            "colspan": max(1, grid_index(xs, b.x1) - c),
+            "text": cell_text(b, text, lines),
+            "bg": fill_color(fills, b),
+            "borders": None,
+        }
+        if include_cell_bboxes:
+            cell["_bbox"] = tuple(b)
+        cells.append(cell)
     rows = drop_spacer_rows(cells, ys)
     return {
         "type": "table",
@@ -124,14 +125,14 @@ def group_cells(cells):
     return [g["cells"] for g in groups]
 
 
-def page_tables(page, lines):
+def page_tables(page, lines, *, include_cell_bboxes=False):
     """한 쪽의 표를 찾는다: [(표 영역, 표)]
     - 쪽을 거의 다 덮는 칸(너비 85%, 높이 70% 초과)이 있는 것은 쪽 테두리로 보고 뺀다. 그 테두리와 함께 묶여 빠진 작은 칸은 다시 묶는다."""
     drawings = page.get_drawings()
     if len(drawings) < 4:  # 선이 거의 없는 쪽은 표가 없다 (표 찾기가 느려서 건너뜀)
         return []
     fills = [
-        (d["rect"], "#{:02X}{:02X}{:02X}".format(*(round(v * 255) for v in d["fill"])))
+        (d["rect"], "#" + "".join(f"{round(v * 255):02X}" for v in d["fill"]))
         for d in drawings
         if d.get("fill")
     ]
@@ -161,7 +162,14 @@ def page_tables(page, lines):
     for t in found:
         box = pymupdf.Rect(t.bbox)
         if any(center(l["box"]) in box for l in lines):
-            out.append((box, convert_table(t, fills, lines)))
+            out.append(
+                (
+                    box,
+                    convert_table(
+                        t, fills, lines, include_cell_bboxes=include_cell_bboxes
+                    ),
+                )
+            )
     return out
 
 
@@ -257,7 +265,10 @@ def new_form(a, b):
 
 
 def append_table(a, b, page):
-    """이어진 PDF 표를 앞 표에 붙이며 반복 머리글과 잘린 병합셀을 정리한다."""
+    """표 b를 a 아래에 붙인다. 다시 나온 머리글 줄은 버리고, 쪽 때문에 잘린 칸은 위 칸을 늘려 이름이 비지 않게 한다.
+    - 잘린 칸: 이어진 첫 줄에서 왼쪽부터 빈 칸("요구사항 상세설명 | 세부내용"이 앞쪽에만 적힘)과, 여러 줄을 합친 빈 칸.
+      그 밖의 빈 칸은 원래 비어 있는 값일 수 있어 그대로 둔다.
+    - 첫 줄이 모두 비었으면 앞 줄의 아래쪽 여백만 넘어온 것이므로 버린다."""
     skip = repeated_header(a, b)
     first = sorted((c for c in b["cells"] if c["row"] == skip), key=lambda c: c["col"])
     if skip < b["rows"] and all(not c["text"] and c["rowspan"] == 1 for c in first):
@@ -279,6 +290,8 @@ def append_table(a, b, page):
             grown.append((above, c))
     for above, c in grown:
         above["rowspan"] += c["rowspan"]
+        if "_sources" in c:
+            above.setdefault("_sources", []).extend(c["_sources"])
     shift = a["rows"] - skip
     cut = [c for _, c in grown]
     a["cells"] += [

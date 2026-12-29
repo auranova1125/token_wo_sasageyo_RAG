@@ -6,8 +6,8 @@ from copy import deepcopy
 import pytest
 from PIL import Image
 
-from src.parsing import image_captions
-from src.parsing.image_captions import apply_captions, caption_image, image_png
+from src.parsing.images import captions as image_captions
+from src.parsing.images.captions import apply_captions, caption_image, image_png
 
 
 def image_block(n, name):

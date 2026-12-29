@@ -2,7 +2,7 @@
 
 import zlib
 
-from .olefile_records import file_properties
+from .records import file_properties
 
 
 def read_stream(ole, name, compressed=False, *, allow_uncompressed=False):

@@ -6,7 +6,7 @@ from pathlib import Path
 from src.common.logging_utils import log_event
 
 from ..block_text_conversion import IMG_MARK
-from ..images_to_png import convert_images
+from .conversion import convert_images
 
 
 def prepare_images(blocks, image_dir, document_id):

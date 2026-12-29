@@ -5,7 +5,7 @@ from collections import Counter
 
 import pymupdf
 
-from ..postprocessing.heading_rules import attachment_match
+from ...postprocessing.heading_rules import attachment_match
 
 
 def pdf_lines(page):
@@ -88,19 +88,23 @@ NEW_ITEM = re.compile(
 
 
 def split_columns(page, lines, tables):
-    """가로로 넓은 쪽에서 가운데를 가로지르는 글·표가 없으면 두 쪽이 나란히 찍힌 것으로 보고 왼쪽, 오른쪽으로 나눈다."""
-    middle = page.rect.width / 2
-    boxes = [l["box"] for l in lines] + [b for b, _ in tables]
-    sides = {b.x0 > middle for b in boxes}
-    if (
-        page.rect.width <= page.rect.height
-        or len(sides) < 2
-        or any(b.x0 < middle < b.x1 for b in boxes)
-    ):
-        return [page.rect]
+    """가로 쪽 중앙을 가로지르는 본문·표·이미지·벡터가 없으면 좌우로 나눈다.
+
+    한쪽이 비어 있어도 분리한다. 이미지와 벡터는 원본 배치를 검사하며,
+    벡터는 실제 선이 아니라 경로 전체의 bbox를 사용하므로 보수적인 판정이다.
+    """
+    rect = page.rect
+    if rect.width <= rect.height:
+        return [rect]
+    middle = (rect.x0 + rect.x1) / 2
+    boxes = [line["box"] for line in lines] + [box for box, _ in tables]
+    boxes += [pymupdf.Rect(info["bbox"]) for info in page.get_image_info(xrefs=True)]
+    boxes += [pymupdf.Rect(drawing["rect"]) for drawing in page.get_drawings()]
+    if any(box.x0 < middle < box.x1 for box in boxes):
+        return [rect]
     return [
-        pymupdf.Rect(0, 0, middle, page.rect.height),
-        pymupdf.Rect(middle, 0, page.rect.width, page.rect.height),
+        pymupdf.Rect(rect.x0, rect.y0, middle, rect.y1),
+        pymupdf.Rect(middle, rect.y0, rect.x1, rect.y1),
     ]
 
 

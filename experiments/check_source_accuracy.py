@@ -41,8 +41,8 @@ import pandas as pd
 import pymupdf
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from parsing.block_text_conversion import IMG_MARK
+sys.path.insert(0, str(ROOT))
+from src.parsing.block_text_conversion import IMG_MARK
 
 BENCH = ROOT / "data" / "processed" / "benchmark"
 PIPE = BENCH / "pipeline"

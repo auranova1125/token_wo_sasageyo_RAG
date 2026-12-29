@@ -6,6 +6,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from ..block_text_conversion import block_text
+from ..extractors.pdf.source import read_bookmarks_from_path
 from ..model_requests import request_structured_response
 from .heading_rules import hwp_headings, pdf_headings
 
@@ -74,12 +75,7 @@ def bookmarks(path):
     path = Path(path)
     if path.suffix.lower() != ".pdf":
         return []
-    import pymupdf
-
-    with pymupdf.open(path) as doc:
-        return [
-            [lv, title.strip(), page] for lv, title, page in doc.get_toc(simple=True)
-        ]
+    return read_bookmarks_from_path(path)
 
 
 def bookmark_text(entries):
@@ -146,9 +142,12 @@ def grounded(title, blocks, i, guide):
     return all(w in pool for w in WORD.findall(title))
 
 
-def assign_model_headings(blocks, document_id, path, force=False, log=None):
+def assign_model_headings(
+    blocks, document_id, path, force=False, log=None, *, bookmark_entries=None
+):
     """추출 블록에 모델이 판단한 제목을 제자리 부여하고 처리 요약을 반환한다."""
-    bookmark_entries = bookmarks(path)
+    if bookmark_entries is None:
+        bookmark_entries = bookmarks(path)
     # 1. 남아 있던 제목 정보 지우기
     for b in blocks:
         for k in ("heading_level", "heading_text", "heading_from"):
@@ -201,7 +200,14 @@ def assign_model_headings(blocks, document_id, path, force=False, log=None):
 
 
 def assign_headings(
-    blocks, document_id, path, *, method="llm", log=None, heading_fn=None
+    blocks,
+    document_id,
+    path,
+    *,
+    method="llm",
+    log=None,
+    heading_fn=None,
+    bookmark_entries=None,
 ):
     """선택한 규칙 또는 모델로 제목을 부여하고 처리 요약을 반환한다."""
     if heading_fn is not None:
@@ -209,7 +215,9 @@ def assign_headings(
     if method == "llm":
         if path is None:
             raise ValueError("모델 제목 판단에는 원본 문서 경로가 필요합니다.")
-        return assign_model_headings(blocks, document_id, path, log=log)
+        return assign_model_headings(
+            blocks, document_id, path, log=log, bookmark_entries=bookmark_entries
+        )
     if method == "rule":
         if path is not None and Path(path).suffix.lower() == ".pdf":
             return pdf_headings(blocks)

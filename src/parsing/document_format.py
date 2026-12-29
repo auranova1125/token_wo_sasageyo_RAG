@@ -10,6 +10,7 @@ from src.common.schemas import BlockType, DocumentMetadata, ParsedDocument, Posi
 from .block_text_conversion import convert_block_text
 from .document_input import METADATA_FIELDS
 from .postprocessing.document_structure import parse_toc
+from .postprocessing.pdf.page_numbers import printed_page_range
 from .schemas import ExtractedBlock
 
 BLOCK_TYPES = set(get_args(BlockType))
@@ -45,6 +46,9 @@ def block_attributes(b, table_block):
     else:
         a = {
             "kind": b["kind"],
+            "pdf_diagram_source": "line_detection"
+            if b.get("_pdf_diagram_markdown")
+            else None,
             "table_id": b["id"],
             "rows": b["rows"],
             "cols": b["cols"],
@@ -80,8 +84,11 @@ def build_document(
     source_path: str,
     metadata: DocumentMetadata,
     image_dir: str | None = None,
+    *,
+    printed_pages: Mapping[tuple[int, str], int | None] | None = None,
 ) -> ParsedDocument:
     """후처리로 part·block_id를 부여한 블록 목록을 공통 문서 규격으로 바꾼다.
+    PDF의 position은 파일 페이지를, attributes.printed_page_range는 인쇄 번호를 담는다.
     image_dir: 그림 폴더의 프로젝트 기준 상대 경로 (예: data/images/F034). 그림 블록의 content에는 파일명만,
                position.image_path에는 "{image_dir}/{파일명}"을 쓴다."""
     parts = {p: [b for b in blocks if b["part"] == p] for p in ("cover", "toc", "body")}
@@ -99,15 +106,34 @@ def build_document(
                 table_block[tid] = bid
 
     out = []
+    printed_range = (
+        printed_page_range(printed_pages) if printed_pages is not None else None
+    )
+
+    def printed_attributes(group):
+        if printed_range is None:
+            return {}
+        return {"printed_page_range": printed_range(group)}
+
     if parts["cover"]:
-        out.append(merged_block(f"{document_id}-cover", "cover", parts["cover"], {}))
+        out.append(
+            merged_block(
+                f"{document_id}-cover",
+                "cover",
+                parts["cover"],
+                printed_attributes(parts["cover"]),
+            )
+        )
     if parts["toc"]:
         entries = [
             {k: e[k] for k in ("title", "level", "page")} for e in parse_toc(blocks)
         ]
         out.append(
             merged_block(
-                f"{document_id}-toc", "toc", parts["toc"], {"entries": entries}
+                f"{document_id}-toc",
+                "toc",
+                parts["toc"],
+                {"entries": entries, **printed_attributes(parts["toc"])},
             )
         )
     for bid, b in zip(ids, parts["body"]):
@@ -130,7 +156,10 @@ def build_document(
                 "type": kind,
                 "content": content,
                 "position": position,
-                "attributes": block_attributes(b, table_block),
+                "attributes": {
+                    **block_attributes(b, table_block),
+                    **printed_attributes([b]),
+                },
             }
         )
     return {

@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from src.common.logging_utils import log_event, log_run
+from src.data_pipeline.document_input import validate_document
 
 from .config import ParsingConfig, validate_config
 from .document_format import collect_document_errors
@@ -30,6 +31,7 @@ def run_pipeline(
         for index, (path, did, metadata) in enumerate(tasks, 1):
             stage = "parsing"
             try:
+                pdf_log = []
                 with TemporaryDirectory(
                     prefix=f".{did}-", dir=config.output_directory
                 ) as temp:
@@ -44,6 +46,7 @@ def run_pipeline(
                         headings=config.headings,
                         diagrams=config.diagrams,
                         captions=config.captions,
+                        pdf_log=pdf_log,
                     )
                     stage = "validation"
                     if document["document_id"] != did:
@@ -53,18 +56,31 @@ def run_pipeline(
                     errors = collect_document_errors(
                         document, image_directory=work / "images" / did
                     )
+                    if path.suffix.lower() == ".pdf":
+                        validate_document(document)
                     if errors:
                         raise ValueError("; ".join(errors))
                     stage = "saving"
                     staged_json = work / f"{did}.json"
                     save_document(document, work / "images" / did, staged_json, config)
                 succeeded += 1
+                for item in pdf_log:
+                    log_event(
+                        __name__,
+                        "pdf_review_needed",
+                        document_id=did,
+                        candidate_id=item.get("candidate"),
+                        page=item.get("page"),
+                        block=item.get("block"),
+                        reason=item.get("reason", "부분 겹침 검토"),
+                    )
                 log_event(
                     __name__,
                     "parsing_document_completed",
                     document_id=did,
                     source_path=path,
                     block_count=len(document["blocks"]),
+                    pdf_review_count=len(pdf_log),
                 )
                 status = "완료"
             except Exception as error:  # noqa: BLE001 - 문서별 실패를 격리하고 다음 문서를 처리한다.

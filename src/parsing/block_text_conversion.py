@@ -70,5 +70,7 @@ def convert_block_text(b):
         return b["text"]
     if b["type"] == "image":
         return ""
+    if b.get("_pdf_diagram_markdown"):
+        return b["_pdf_diagram_markdown"]
     body = table_body_text(b)
     return ((b.get("caption") or "") + "\n" + body).strip()

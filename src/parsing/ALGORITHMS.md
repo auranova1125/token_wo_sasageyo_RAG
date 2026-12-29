@@ -4,7 +4,7 @@
 
 ## 1. HWP 레코드와 블록
 
-코드: `extractors/olefile_streams.py`, `olefile_records.py`, `olefile_extractor.py`, `olefile_tables.py`, `olefile_images.py`, `olefile_equations.py`
+코드 위치는 `extractors/olefile/`과 `postprocessing/hwp/tables.py`다.
 
 1. olefile로 HWP를 열어 FileHeader에서 압축 여부를 읽는다. 지원하지 않는 암호화·배포용 문서는 실패로 처리한다.
 2. DocInfo의 `BORDER_FILL`에서 셀 배경색·테두리 정의를, `BIN_DATA`에서 등록 이미지와 저장 데이터를 연결한다. 본문 이미지 번호는 BinData 파일명 숫자가 아니라 **DocInfo 등록 순서**다.
@@ -16,13 +16,13 @@
 
 테두리는 왼·오·위·아래 표시 여부로 보존하며 선 없음과 순백색 선은 보이지 않는 것으로 판단한다. 진한 배경 위 흰 선과 여러 셀에 따로 적용된 영역 테두리는 정확히 반영하지 못한다. HWP의 실제 쪽 번호는 확보되지 않을 수 있어 `null`을 유지한다.
 
-스트림 읽기·압축 해제는 `olefile_streams`, 고정 위치 바이트 해석은 `olefile_records`가 담당한다. `olefile_extractor`는 해석한 값을 받아 읽기 순서·표 중첩 상태를 관리한다. 수식 표현과 자리 치환은 `olefile_equations`에 있다.
+스트림 읽기·압축 해제는 `extractors/olefile/streams.py`, 고정 위치 바이트 해석은 `extractors/olefile/records.py`가 담당한다. `extractors/olefile/extractor.py`는 해석한 값을 받아 읽기 순서·표 중첩 상태를 관리한다. 수식 표현과 자리 치환은 `olefile_equations`에 있다.
 
 검증: `test_olefile_streams.py`, `test_box_unwrap.py`, `test_equation_and_thin_rows.py`, `test_parsing_diagrams.py`.
 
 ## 2. PDF 배치·표·페이지 연결
 
-코드: `extractors/pdf_extractor.py`, `pdf_layout.py`, `pdf_tables.py`
+코드 위치는 `extractors/pdf/`, `postprocessing/pdf/`와 `images/pdf.py`다. `read_pdf()`는 PDF를 한 번 열어 읽기 순서의 블록과 책갈피를 확보한다. 페이지별 좌표는 한 면씩 읽고 `prepare_pdf_blocks()`에서 도식·표·이미지 연결을 판단한다.
 
 - PyMuPDF의 글자·줄·도형 좌표에서 읽기 순서를 구성한다. 표와 본문을 분리하고 다단 배치를 고려한다.
 - 페이지 위·아래 12% 영역에서 같은 높이에 반복되는 글을 머리말·꼬리말 후보로 본다. 기본적으로 3쪽 이상 반복되어야 하며 쪽 번호 형태는 별도로 처리한다. 표 내부의 반복 머리글과 붙임 번호는 보호한다.
@@ -31,7 +31,11 @@
 - 페이지 경계에서 끊긴 일부 빈 병합셀은 앞 셀의 범위를 늘린다. 다른 요구사항 번호로 시작하는 같은 양식은 새 표로 분리한다.
 - 직전의 짧은 `표 n` 형태 문장을 표 캡션으로 연결하고 이미지도 읽기 순서에 넣는다.
 
-PDF의 `page_start`·`page_end`는 인쇄 쪽 번호가 아닌 파일의 실제 쪽 번호다. 선 없는 표, 복잡한 다단, 이미지에 포함된 글자는 별도 품질 검토가 필요하다. PDF에서는 HWP 수준의 셀 테두리 정보를 확보하지 못한다.
+- 이미지 제외 목록은 원본과 이미지의 지문, 배치 번호, 좌표가 일치할 때 적용한다. 투명도 마스크는 흰 배경에 합성한다.
+- 표 셀에 포함된 그림은 해당 영역을 잘라 이미지 블록으로 연결한 뒤 표를 합친다. 선과 글자로 구성된 도식은 마크다운으로 보존하고 이미지가 포함된 도식은 전체 영역을 추출한다.
+- `position`에는 PDF 파일의 실제 페이지 범위를 기록한다. `extractors/pdf/page_numbers.py`가 읽기 영역별 후보를 찾고 `postprocessing/pdf/page_numbers.py`가 확정한 번호를 `attributes.printed_page_range`에 저장한다. 번호가 불명확해도 원문 위치를 유지한다.
+
+선 없는 표, 복잡한 다단, 이미지에 포함된 글자는 별도 품질 검토가 필요하다. PDF에서는 HWP 수준의 셀 테두리 정보를 확보하지 못한다.
 
 검증: `test_pdf_extract.py`, `test_parsing_cli.py`.
 
@@ -95,9 +99,9 @@ LLM 입력은 블록 전체 본문이 아니므로 제목 판단에 필요한 �
 
 ## 7. 이미지·캐시·재현성
 
-코드: `postprocessing/image_processing.py`, `images_to_png.py`, `image_captions.py`, `model_requests.py`, `storage.py`, `pipeline.py`
+코드: `images/processing.py`, `images/conversion.py`, `images/captions.py`, `images/storage.py`, `model_requests.py`, `storage.py`, `pipeline.py`
 
-- 추출 이미지의 내용 해시가 같으면 읽기 순서의 첫 파일을 남기고 뒤 참조를 갱신한다. 같은 그림이 여러 위치에 등장한 블록 자체는 유지한다.
+- 추출 이미지의 내용 해시가 같으면 읽기 순서의 첫 파일을 남기고 뒤 참조를 갱신한다. 같은 그림이 여러 위치에 등장한 블록 자체는 유지한다. PDF는 후처리 뒤 원본 추출 파일도 복원해 검수에 사용한다.
 - 중복 제거 후 BMP와 본문 WMF를 임시 폴더에서 PNG로 변환한다. 추출 블록의 파일명과 그림 표시를 확정한 후 JSON을 구성한다. WMF는 Windows에서 흰 배경에 긴 변 2000픽셀로 렌더링한다.
 - 캡션은 본문 이미지 블록별로 생성한다. 모델 입력은 투명 영역을 흰색으로 채운 PNG다. 캐시는 블록 ID별로 모델·지시문·파일 바이트 해시를 비교한다. 파일이 달라지면 같은 블록 ID라도 다시 요청한다.
 - LLM 캐시 키는 기존 방식대로 모델·지시문·입력으로 생성한다. 도식은 그림 바이트 대신 원래 셀 정보와 글자를 사용해 글꼴·렌더링 차이로 캐시가 불필요하게 바뀌지 않게 한다.
@@ -109,7 +113,7 @@ LLM 입력은 블록 전체 본문이 아니므로 제목 판단에 필요한 �
 
 ## 8. 운영 결과와 검수 출력
 
-코드: `document_format.py`, `block_text_conversion.py`, `inspection_output.py`
+코드: `document_format.py`, `block_text_conversion.py`, `inspection/output.py`
 
 운영 파싱은 후처리 블록을 JSON 규격으로 바꾸고 도식을 변환한다. 검수용 마크다운·통계·표 구조 파일은 `inspect_blocks()`에서 명시적으로 만든다. 표 본문의 텍스트 변환은 공통 함수를 사용하고, 검수용 표 번호·도식 안내 표시는 검수 출력에서 추가한다.
 
