@@ -5,13 +5,16 @@ import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pandas as pd
+
+KST = ZoneInfo("Asia/Seoul")
 
 _IDENTITY_FIELDS = (
     "document_id",
@@ -47,8 +50,8 @@ class _JsonFormatter(logging.Formatter):
         if details is None:
             details = {"event": "message", "message": record.getMessage()}
         payload = {
-            "timestamp": datetime.fromtimestamp(record.created, UTC).strftime(
-                "%Y-%m-%dT%H:%M:%SZ"
+            "timestamp": datetime.fromtimestamp(record.created, KST).isoformat(
+                timespec="seconds"
             ),
             "run_id": getattr(record, "run_id", _RUN_ID.get()),
             "level": record.levelname,
@@ -219,10 +222,18 @@ def capture_events(logger_name: str = "src") -> Iterator[list[dict[str, Any]]]:
         logger.setLevel(previous_level)
 
 
+def to_kst(timestamp: str) -> str:
+    """시간대가 명시된 ISO 8601 시각을 한국 시각으로 바꾼다."""
+    value = datetime.fromisoformat(timestamp)
+    if value.tzinfo is None:
+        return timestamp
+    return value.astimezone(KST).isoformat()
+
+
 def read_logs(
     log_path: str | Path, *, offset: int = 0, run_id: str | None = None
 ) -> pd.DataFrame:
-    """바이트 위치 이후의 JSONL을 읽고 선택한 실행 ID로 필터링한다. 이전 로그도 읽는다."""
+    """JSONL을 바이트 위치·실행 ID로 조회하고 시간대가 있는 기록을 한국 시각으로 표시한다."""
     log_path = Path(log_path)
     if not log_path.is_file():
         return pd.DataFrame()
@@ -231,6 +242,9 @@ def read_logs(
         events = [json.loads(line) for line in file if line.strip()]
     if run_id is not None:
         events = [event for event in events if event.get("run_id") == run_id]
+    for event in events:
+        if event.get("timestamp"):
+            event["timestamp"] = to_kst(event["timestamp"])
     return pd.DataFrame(events)
 
 

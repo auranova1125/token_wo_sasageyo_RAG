@@ -2,6 +2,7 @@
 
 import json
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -134,6 +135,9 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
     assert (first / "questions.json").read_bytes() == original
     manifest = load_json(first / "manifest.json")
     assert manifest["status"] == "completed"
+    created_at = datetime.fromisoformat(manifest["created_at"])
+    assert created_at.isoformat().endswith("+09:00")
+    assert first.name.startswith(created_at.strftime("%y%m%d_%H%M_"))
     assert manifest["question_count"] == 10
     assert manifest["settings"]["rag"]["project_root"] == "."
     assert load_json(first / "documents/F000.json")["metadata"]["organization"] == [

@@ -256,7 +256,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 
 - 파일: `artifacts/logs/data_pipeline.jsonl`에 `INFO` 이상을 JSON 한 줄씩 누적한다.
 - 터미널: `WARNING`과 `ERROR`의 이벤트 이름·이유를 짧게 출력한다. 상세 JSON과 traceback은 파일에서 확인한다.
-- 공통 필드: UTC `timestamp`, `run_id`, `level`, `module`, `event`. 현재 데이터 준비는 실행 ID 범위 밖에서 동작하므로 `run_id`는 `null`이다.
+- 공통 필드: 한국 시각 `timestamp`, `run_id`, `level`, `module`, `event`. 현재 데이터 준비는 실행 ID 범위 밖에서 동작하므로 `run_id`는 `null`이다.
 - 오류 추적: 해당 이벤트의 문서·블록·청크 ID와 `reason`을 확인한다. 실행 중단은 `pipeline_failed`의 `stage`와 예외 정보로 확인한다.
 
 `pipeline_completed`는 처리 종료를 뜻한다. 개별 문서의 성공·보류는 `storage_document_saved`, `storage_document_deferred` 등의 이벤트로 구분한다.

@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.common.logging_utils import to_kst
+
 from .results import load_json, load_runs, load_snapshot
 
 
@@ -28,7 +30,7 @@ def list_experiments(output_directory: str | Path) -> pd.DataFrame:
             {
                 "experiment_id": manifest["experiment_id"],
                 "status": manifest["status"],
-                "created_at": manifest["created_at"],
+                "created_at": to_kst(manifest["created_at"]),
                 "question_count": manifest["question_count"],
                 "succeeded": manifest.get("succeeded"),
                 "failed": manifest.get("failed"),
@@ -42,7 +44,7 @@ def list_experiments(output_directory: str | Path) -> pd.DataFrame:
                 "token_usage_complete": usage_complete,
             }
         )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(sorted(rows, key=lambda row: row["created_at"]))
 
 
 def list_evaluations(experiment_directory: str | Path) -> pd.DataFrame:
