@@ -63,20 +63,18 @@ class EvaluationQuestion(TypedDict):
     evidence_groups: list[EvidenceGroup]
 
 
-# 자동 응답과 사람 입력에 같은 답변 평가 규격을 적용한다.
-
-Criterion = Literal["accuracy", "completeness", "faithfulness", "citations", "behavior"]
+Criterion = Literal["accuracy", "completeness", "faithfulness", "citations"]
 Issue = Literal[
     "wrong_fact",
     "missing_condition",
     "incomplete_answer",
     "unsupported_claim",
     "wrong_source",
-    "wrong_behavior",
+    "missing_citation",
     "source_image_unavailable",
     "other",
 ]
-CRITERIA = ("accuracy", "completeness", "faithfulness", "citations", "behavior")
+CRITERIA = ("accuracy", "completeness", "faithfulness", "citations")
 
 
 class CriterionScore(BaseModel):
@@ -105,10 +103,11 @@ class CriterionScore(BaseModel):
 
 
 class AnswerJudgment(BaseModel):
-    """답변 한 건의 관찰된 응답 행동과 다섯 평가 항목."""
+    """답변 한 건의 관찰된 응답 행동과 네 평가 항목."""
 
     model_config = ConfigDict(extra="forbid")
-    observed_behavior: Literal["answer", "abstain", "clarify", "other"]
+    observed_behavior: ExpectedBehavior
+    behavior_reason: str = Field(min_length=1)
     criteria: list[CriterionScore]
 
     @model_validator(mode="after")
@@ -116,5 +115,5 @@ class AnswerJudgment(BaseModel):
         if len(self.criteria) != len(CRITERIA) or {
             item.criterion for item in self.criteria
         } != set(CRITERIA):
-            raise ValueError("다섯 평가 항목이 중복 없이 모두 필요합니다.")
+            raise ValueError("네 평가 항목이 중복 없이 모두 필요합니다.")
         return self

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pandas as pd
 import pytest
@@ -13,7 +13,7 @@ import pytest
 from src.common.logging_utils import capture_events, log_event, log_run
 from src.evaluation import execution, pipeline
 from src.evaluation.config import EvaluationConfig
-from src.evaluation.results import fingerprint, load_json, load_runs
+from src.evaluation.results import fingerprint, load_answers, load_json
 from src.rag.schemas import RagContext, RagResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ def config(tmp_path):
         tmp_path / "tests/fixtures/evaluation/questions.json",
         tmp_path / "data/synthetic_examples/parsed",
         tmp_path / "configs/evaluation_rag.yaml",
-        tmp_path / "artifacts/evaluation",
+        tmp_path / "artifacts/experiments",
     )
 
 
@@ -100,7 +100,7 @@ def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake
         ]
     )
     execution.run_cases(questions, None, tmp_path)
-    runs = load_runs(tmp_path)
+    runs = load_answers(tmp_path)
     assert runs["status"].tolist() == ["completed", "error", "completed"]
     assert runs["run_id"].str.len().eq(8).all()
     assert runs.iloc[0]["total_tokens"] == 13
@@ -108,6 +108,13 @@ def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake
     assert runs.iloc[0]["retrieved_chunks"][0]["content_chars"] == 2
     assert runs.iloc[1]["retrieved_chunks"] is None
     assert runs.iloc[1]["context"] is None
+    report = (tmp_path / "answers" / "answers.md").read_text()
+    assert "완료 2건 · 오류 1건" in report
+    assert "답변 [C1]" in report
+    assert "합성 검색 실패" in report
+    assert "answers.json" in report
+    assert not (tmp_path / "runs").exists()
+    assert "AA==" not in report
     assert fake_rag[1] == [True]
 
 
@@ -120,7 +127,10 @@ def test_interrupt_saves_current_case_and_closes_chain(tmp_path, fake_rag):
     )
     with pytest.raises(KeyboardInterrupt):
         execution.run_cases(questions, None, tmp_path)
-    assert load_runs(tmp_path)["status"].tolist() == ["interrupted"]
+    assert load_answers(tmp_path)["status"].tolist() == ["interrupted"]
+    report = (tmp_path / "answers" / "answers.md").read_text()
+    assert "중단 1건 · 미실행 1건" in report
+    assert "| S2 | 미실행 |" in report
     assert fake_rag[1] == [True]
 
 
@@ -143,10 +153,10 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
     assert load_json(first / "documents/F000.json")["metadata"]["organization"] == [
         "가상도서관"
     ]
-    assert len(load_runs(first)) == 10
+    assert len(load_answers(first)) == 10
     assert all(
         not row["question"].startswith("개인정보 암호화")
-        for row in load_runs(first).to_dict(orient="records")
+        for row in load_answers(first).to_dict(orient="records")
     )
 
 
@@ -195,9 +205,7 @@ def test_collector_restores_handlers_and_does_not_duplicate_events():
         assert logger.handlers == original
 
 
-def test_saved_experiment_can_be_scored_without_rag_or_api(
-    config, monkeypatch, fake_rag
-):
+def test_saved_experiment_can_be_scored_without_rag(config, monkeypatch, fake_rag):
     monkeypatch.setattr(
         pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
     )
@@ -207,13 +215,20 @@ def test_saved_experiment_can_be_scored_without_rag_or_api(
         "open_rag_chain",
         Mock(side_effect=AssertionError("검색 채점 중 RAG 실행")),
     )
+    monkeypatch.setattr(pipeline, "OpenAI", MagicMock())
+    monkeypatch.setattr(pipeline, "judge_answer", Mock())
     first = pipeline.evaluate_experiment(directory)
     second = pipeline.evaluate_experiment(directory)
     assert first != second
-    records = load_json(first / "cases.json")
-    assert len(records) == 30
+    records = load_json(first / "evaluations.json")
+    assert len(records) == 10
+    assert len({record["question_id"] for record in records}) == 10
+    assert all(len(record["retrieval"]) == 3 for record in records)
     assert (
-        next(row for row in records if row["question_id"] == "S009")["hit_at_k"] is None
+        next(row for row in records if row["question_id"] == "S009")["retrieval"][0][
+            "hit_at_k"
+        ]
+        is None
     )
     with pytest.raises(ValueError, match="검색 개수"):
         pipeline.evaluate_experiment(directory, ks=(6,))
@@ -237,11 +252,13 @@ def test_experiment_query_and_retrieval_comparison(config, monkeypatch, fake_rag
         pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
     )
     directory = pipeline.run_experiment(config)
+    monkeypatch.setattr(pipeline, "OpenAI", MagicMock())
+    monkeypatch.setattr(pipeline, "judge_answer", Mock())
     evaluation = pipeline.evaluate_experiment(directory)
     experiments = list_experiments(config.output_directory)
     assert experiments.iloc[0]["experiment_id"] == directory.name
     assert experiments.iloc[0]["total_tokens"] > 0
-    assert list_evaluations(directory).iloc[0]["kind"] == "retrieval"
+    assert list_evaluations(directory).iloc[0]["evaluation_id"] == evaluation.name
     assert (
         inspect_case(directory, "S001")["run"]["retrieved_chunks"][0]["chunk_id"]
         == "abc123"

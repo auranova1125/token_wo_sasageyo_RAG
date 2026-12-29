@@ -18,7 +18,7 @@ def test_notebook_cells_use_shared_modules_without_cli_or_real_api(
     tmp_path, monkeypatch
 ):
     root = Path(__file__).resolve().parents[1]
-    notebook = json.loads((root / "notebooks/parsing.ipynb").read_text())
+    notebook = json.loads((root / "notebooks/baseline/parsing.ipynb").read_text())
     cells = [
         "".join(cell["source"])
         for cell in notebook["cells"]
@@ -74,7 +74,7 @@ def test_notebook_cells_use_shared_modules_without_cli_or_real_api(
     monkeypatch.setattr(document_input, "load_documents", documents)
     monkeypatch.setattr(dotenv, "load_dotenv", Mock())
     monkeypatch.setattr(IPython.display, "display", show)
-    monkeypatch.chdir(root / "notebooks")
+    monkeypatch.chdir(root / "notebooks/baseline")
     namespace = {}
     for index, source in enumerate(cells):
         exec(compile(source, f"parsing.ipynb:cell{index}", "exec"), namespace)  # noqa: S102 - 저장소의 노트북 셀을 모의 의존성으로 검증한다.
@@ -93,7 +93,7 @@ def test_notebook_rejects_ambiguous_scope_before_run(monkeypatch):
     import pytest
 
     root = Path(__file__).resolve().parents[1]
-    notebook = json.loads((root / "notebooks/parsing.ipynb").read_text())
+    notebook = json.loads((root / "notebooks/baseline/parsing.ipynb").read_text())
     cell = next(
         "".join(c["source"])
         for c in notebook["cells"]

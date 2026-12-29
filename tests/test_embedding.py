@@ -575,7 +575,7 @@ def notebook_cells():
     from src.data_pipeline import __main__ as data_main
 
     notebook = json.loads(
-        (data_main.PROJECT_ROOT / "notebooks/data_pipeline.ipynb").read_text(
+        (data_main.PROJECT_ROOT / "notebooks/baseline/data_pipeline.ipynb").read_text(
             encoding="utf-8"
         )
     )
@@ -592,7 +592,7 @@ def notebook_project(tmp_path, pipeline_config, monkeypatch):
 
     root = tmp_path / "notebook-project"
     (root / "configs").mkdir(parents=True)
-    (root / "notebooks").mkdir()
+    (root / "notebooks/baseline").mkdir(parents=True)
     (root / "src").symlink_to(data_main.PROJECT_ROOT / "src", target_is_directory=True)
     data = yaml.safe_load(data_main.CONFIG_PATH.read_text(encoding="utf-8"))
     data["input_path"] = str(pipeline_config.input_path)
@@ -605,7 +605,7 @@ def notebook_project(tmp_path, pipeline_config, monkeypatch):
     (root / ".env").write_text("OPENAI_API_KEY=notebook-env-key\n", encoding="utf-8")
     monkeypatch.setenv("OPENAI_API_KEY", "notebook-existing-key")
     monkeypatch.syspath_prepend(str(root))
-    monkeypatch.chdir(root / "notebooks")
+    monkeypatch.chdir(root / "notebooks/baseline")
     monkeypatch.setattr(
         data_main,
         "prepare_data",

@@ -17,11 +17,11 @@
 | --- | --- | --- |
 | `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE_GUIDE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
-| `src/evaluation/` | 질문 세트 실행·검색 및 답변 평가 | [모듈 가이드](src/evaluation/MODULE_GUIDE.md), [평가 노트북](notebooks/evaluation.ipynb) |
+| `src/evaluation/` | 질문 세트 실행·검색 및 답변 평가 | [모듈 가이드](src/evaluation/MODULE_GUIDE.md), [평가 노트북](notebooks/baseline/evaluation.ipynb) |
 | `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
 | `src/common/` | 공유 문서 형식·임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
 | `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
-| `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/data_pipeline.ipynb), [RAG](notebooks/rag.ipynb) |
+| `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/baseline/data_pipeline.ipynb), [RAG](notebooks/baseline/rag.ipynb) |
 | `docs/` | 데이터 경로와 베이스라인 선택 기준 | [데이터 규격](docs/DATA_LAYOUT.md), [RAG 기준·실험 변인](docs/RAG_BASELINE.md) |
 | `tests/` | 모의 API와 임시 DB를 사용하는 동작 검증 | 아래 검증 명령 참고 |
 
@@ -66,7 +66,7 @@ uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir d
 
 CSV에 등록된 파일만 처리하고 미등록 파일은 실패로 기록한다. 문서별 추출·검증 실패는 기록 후 다음 문서로 진행한다. 임시 경로에서 검증한 결과만 반영하며 저장 실패 시 기존 JSON·이미지를 보호한다. 성공한 문서는 기존 결과를 교체한다. 전체 성공은 종료 코드 0, 실패 포함은 1, Ctrl+C는 130이다.
 
-[파싱 노트북](notebooks/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 코드의 큰 단계는 `document_parser.py`, 후처리 순서는 `postprocessing/pipeline.py`에서 확인할 수 있다. 파일별 책임과 함수 입출력은 [파싱 모듈 가이드](src/parsing/MODULE_GUIDE.md)에 정리되어 있다. 파싱 중 BMP와 본문 WMF를 PNG로 변환하고 이미지 블록에 검색용 `generated_image_caption`을 생성한다. 본문 WMF가 있는 F083·F099는 Windows에서 파싱한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
+[파싱 노트북](notebooks/baseline/parsing.ipynb)도 같은 파이프라인을 직접 호출하며 기본 예시는 두 문서만 처리한다. 코드의 큰 단계는 `document_parser.py`, 후처리 순서는 `postprocessing/pipeline.py`에서 확인할 수 있다. 파일별 책임과 함수 입출력은 [파싱 모듈 가이드](src/parsing/MODULE_GUIDE.md)에 정리되어 있다. 파싱 중 BMP와 본문 WMF를 PNG로 변환하고 이미지 블록에 검색용 `generated_image_caption`을 생성한다. 본문 WMF가 있는 F083·F099는 Windows에서 파싱한다. 이미지 캡션이 없는 문서는 이후 임베딩 단계에서 오류를 기록하고 문서 전체의 DB 교체를 보류한다.
 
 ## 데이터 준비 실행
 
@@ -78,7 +78,7 @@ uv run --locked python -m src.data_pipeline run
 
 같은 문서를 다시 실행하면 그 문서의 청크를 교체하며, 일부 임베딩 실패 시 해당 문서의 교체를 보류한다. 입력에 없는 문서의 저장본은 유지한다. 모든 입력을 먼저 검증하며 파일·규격 오류나 문서 ID 중복이 있으면 임베딩 전에 중단한다. 실제 임베딩 API를 호출하므로 데이터가 바뀌었거나 DB가 필요할 때 실행한다.
 
-[데이터 파이프라인 노트북](notebooks/data_pipeline.ipynb)에서도 같은 모듈을 직접 실행하고 청크·임베딩·저장 결과를 확인할 수 있다.
+[데이터 파이프라인 노트북](notebooks/baseline/data_pipeline.ipynb)에서도 같은 모듈을 직접 실행하고 청크·임베딩·저장 결과를 확인할 수 있다.
 
 저장된 청크 ID의 원문·임베딩 입력·위치·문서 메타데이터·부가 정보는 다음 명령으로 조회한다. 원문·임베딩 입력의 글자 수와 임베딩 토큰 수도 표시하며, 같은 본문은 한 번만 출력한다. 청크 ID는 16자리 16진수다. `configs/data_pipeline.yaml`의 저장 DB를 읽으며 API 호출이나 청크 갱신을 수행하지 않는다.
 
@@ -98,7 +98,7 @@ uv run --locked python main.py
 
 CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
 
-[RAG 노트북](notebooks/rag.ipynb)은 `main.py` 대신 같은 RAG 모듈을 호출한다. 직접 질답 또는 예시 질문을 실행한 뒤 검색 순위·거리·모델 컨텍스트를 확인한다. 준비 셀은 연결을 재사용하고, 재실행 시 기존 연결을 닫는다. 사용을 마치면 연결 정리 셀을 실행한다.
+[RAG 노트북](notebooks/baseline/rag.ipynb)은 `main.py` 대신 같은 RAG 모듈을 호출한다. 직접 질답 또는 예시 질문을 실행한 뒤 검색 순위·거리·모델 컨텍스트를 확인한다. 준비 셀은 연결을 재사용하고, 재실행 시 기존 연결을 닫는다. 사용을 마치면 연결 정리 셀을 실행한다.
 
 ## 로그 확인
 
@@ -125,8 +125,8 @@ uv sync --locked
 
 ```bash
 uv run --locked python -m pytest -q
-uv run --locked ruff check main.py src tests notebooks/data_pipeline.ipynb notebooks/rag.ipynb
-uv run --locked ruff format --check main.py src tests notebooks/data_pipeline.ipynb notebooks/rag.ipynb
+uv run --locked ruff check main.py src tests notebooks/baseline/data_pipeline.ipynb notebooks/baseline/rag.ipynb
+uv run --locked ruff format --check main.py src tests notebooks/baseline/data_pipeline.ipynb notebooks/baseline/rag.ipynb
 ```
 
 테스트는 실제 OpenAI API를 호출하지 않는다. 답변 품질 평가는 별도 작업이다.
@@ -158,9 +158,9 @@ nbstripout --status
 
 ## RAG 평가
 
-[평가 노트북](notebooks/evaluation.ipynb)에서 질문 검토 → 기존 RAG 실행·기록 → 검색 채점 → 사람·자동 답변 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/datasets/questions.json`의 30문항과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·자동 채점은 해당 플래그를 켠다.
+[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
 
-검색 평가는 저장된 결과를 코드로 채점한다. **답변 자동 평가는 LLM-as-a-Judge** 방식이며, 노트북에서 `RUN_AUTOMATIC_EVALUATION = True`로 설정하면 저장된 답변을 채점 모델에 보낸다. 결과는 `artifacts/evaluation/`에 저장한다. 실행 순서, 기존 결과 조회, 사람 평가와의 비교 방법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
+실험 결과는 `artifacts/experiments/{실험 ID}/answers/`에 저장한다. `RUN_EVALUATION = True`로 실행하면 검색·컨텍스트 지표를 계산하고 LLM-as-a-Judge 방식으로 답변을 평가한다. `evaluations/{평가 ID}/`에 문항별 지표와 판정 이유를 저장한다. 자세한 실행 절차는 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md), 결과 분석은 [베이스라인 노트북](notebooks/baseline/baseline_evaluation.ipynb)과 [평가 보고서](docs/RAG_BASELINE_EVALUATION.md)에서 확인한다.
 
 ## kordoc 파싱 환경
 

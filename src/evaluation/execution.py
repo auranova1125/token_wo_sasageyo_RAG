@@ -13,7 +13,8 @@ from src.data_pipeline.document_input import load_documents
 from src.rag.pipeline import open_rag_chain, run_rag
 from src.rag.retrieval import open_collection
 
-from .results import fingerprint, save_case
+from .reports import write_answer_report
+from .results import fingerprint, save_json
 
 _INDEX_PAGE_SIZE = 1000
 
@@ -108,10 +109,13 @@ def run_cases(
     KeyboardInterrupt에는 진행 중인 질문 기록을 저장하고 중단을 전달한다.
     """
     capture = {}
+    items = questions.to_dict(orient="records")
+    records = []
+    answers = directory / "answers"
+    save_json(answers / "answers.json", records)
+    write_answer_report(answers, items, records)
     with open_rag_chain(rag_config, capture=capture) as chain:
-        for ordinal, question in enumerate(
-            questions.to_dict(orient="records"), start=1
-        ):
+        for question in items:
             capture.clear()
             started = perf_counter()
             status, error = "completed", None
@@ -147,17 +151,16 @@ def run_cases(
                         reason=str(exc),
                     )
                 finally:
-                    save_case(
-                        directory,
-                        ordinal,
-                        _case_record(
-                            question,
-                            capture,
-                            events,
-                            perf_counter() - started,
-                            status,
-                            error,
-                        ),
+                    record = _case_record(
+                        question,
+                        capture,
+                        events,
+                        perf_counter() - started,
+                        status,
+                        error,
                     )
+                    records.append(record)
+                    save_json(answers / "answers.json", records)
+                    write_answer_report(answers, items, records)
             if progress is not None:
                 progress(question["question_id"], status)

@@ -28,7 +28,7 @@ CLI와 노트북은 같은 처리 모듈의 로그를 파일에 누적한다. �
 
 ## 파싱 실행 확인
 
-`notebooks/parsing.ipynb`은 실행 직전의 로그 파일 위치부터 읽는다. 이전 실행은 같은 `read_logs()`로 조회한다.
+`notebooks/baseline/parsing.ipynb`은 실행 직전의 로그 파일 위치부터 읽는다. 이전 실행은 같은 `read_logs()`로 조회한다.
 
 ```python
 from src.common.logging_utils import read_logs
@@ -54,7 +54,7 @@ tail -f artifacts/logs/rag.jsonl
 
 ## 노트북에서 질문 선택
 
-[notebooks/rag.ipynb](../notebooks/rag.ipynb)의 **저장된 실행 선택** 셀을 사용한다.
+[notebooks/baseline/rag.ipynb](../notebooks/baseline/rag.ipynb)의 **저장된 실행 선택** 셀을 사용한다.
 
 1. 실행 환경·로그 경로를 준비한다. 저장 로그 분석만 할 때는 모델 준비·직접 질답·예시 질문 실행 셀을 건너뛸 수 있다.
 2. 저장된 실행 선택 셀을 실행해 질문과 실행 ID 목록을 확인한다.
@@ -147,7 +147,7 @@ if not answers.empty:
 
 ## 토큰 사용량 확인
 
-`token_usage` 이벤트는 로컬 추정치 대신 API 응답의 사용량을 기록한다. 질문 임베딩과 답변 생성은 같은 `run_id`로 묶이며, [RAG 노트북](../notebooks/rag.ipynb)의 **토큰 사용량** 셀에서 선택한 질문의 상세값과 API·모델별 합계를 확인한다. 데이터 적재의 임베딩 사용량은 `data_pipeline.jsonl`에 배치별로 기록한다.
+`token_usage` 이벤트는 로컬 추정치 대신 API 응답의 사용량을 기록한다. 질문 임베딩과 답변 생성은 같은 `run_id`로 묶이며, [RAG 노트북](../notebooks/baseline/rag.ipynb)의 **토큰 사용량** 셀에서 선택한 질문의 상세값과 API·모델별 합계를 확인한다. 데이터 적재의 임베딩 사용량은 `data_pipeline.jsonl`에 배치별로 기록한다.
 
 질문 전체의 합계만 보려면 `rag_run_completed`의 `input_tokens`, `output_tokens`, `total_tokens`를 확인한다. 질문 임베딩 12토큰, 생성 입력 100토큰·출력 30토큰이면 완료 이벤트에 입력 112·출력 30·합계 142가 기록된다. `token_usage_complete=True`는 기록된 모든 사용량 응답을 합산했다는 뜻이다. 일부 응답의 사용량이 누락되면 확인된 값만 합산하고 `False`로 표시하며, 모두 누락되면 합계는 `null`이다. 사용량 이벤트가 없는 실행은 0이다. 실패·중단 실행은 개별 사용량 이벤트에서 확인한다.
 
@@ -249,7 +249,7 @@ else:
 
 `document_load_failed`는 문제가 있는 JSON의 경로를, `embedding_failed`는 실패한 청크와 사유를 기록한다. `storage_document_saved`는 저장 완료, `storage_document_deferred`는 불완전한 임베딩 등으로 교체 보류, `storage_document_restored`는 쓰기 실패 후 기존 저장본 복구다. `pipeline_completed`가 있어도 모든 문서가 저장됐다는 뜻은 아니므로 문서별 저장 이벤트를 확인한다.
 
-[데이터 파이프라인 노트북](../notebooks/data_pipeline.ipynb)은 실행 전 파일 크기를 `offset`으로 저장해 이번 실행 이후의 로그만 읽는다. `offset`은 문자 수가 아닌 바이트 위치이며 완전한 행 경계에서 지정한다.
+[데이터 파이프라인 노트북](../notebooks/baseline/data_pipeline.ipynb)은 실행 전 파일 크기를 `offset`으로 저장해 이번 실행 이후의 로그만 읽는다. `offset`은 문자 수가 아닌 바이트 위치이며 완전한 행 경계에서 지정한다.
 
 ## 보관
 
