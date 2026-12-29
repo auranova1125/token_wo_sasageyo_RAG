@@ -130,7 +130,7 @@ def test_interrupt_saves_current_case_and_closes_chain(tmp_path, fake_rag):
     assert load_answers(tmp_path)["status"].tolist() == ["interrupted"]
     report = (tmp_path / "answers" / "answers.md").read_text()
     assert "중단 1건 · 미실행 1건" in report
-    assert "| S2 | 미실행 |" in report
+    assert "| [S2](#s2) | 미실행 |" in report
     assert fake_rag[1] == [True]
 
 
@@ -153,6 +153,15 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
     assert load_json(first / "documents/F000.json")["metadata"]["organization"] == [
         "가상도서관"
     ]
+    report = (first / "answers/answers.md").read_text()
+    assert "[S004](#s004)" in report
+    assert "## S004" in report
+    assert "블록 · 일정표 | `schedule-001` | 사업 추진 일정" in report
+    assert "미검색 | 미전달" in report
+    assert "&#124; 개발 &#124;" in report
+    assert "문서 메타데이터 | `F001` | budget" in report
+    assert "대안 1/2" in report
+    assert "<details>" not in report
     assert len(load_answers(first)) == 10
     assert all(
         not row["question"].startswith("개인정보 암호화")

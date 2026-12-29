@@ -51,16 +51,25 @@ def _matching_texts(context: dict, source: dict) -> list[str]:
     ]
 
 
-def _block_content(documents: pd.DataFrame, reference: dict) -> str:
+def reference_block(documents: pd.DataFrame, reference: dict) -> dict:
+    """문서 ID와 블록 ID로 원본 블록을 찾는다."""
     blocks = documents.loc[reference["document_id"], "blocks"]
-    return next(
-        block["content"]
-        for block in blocks
-        if block["block_id"] == reference["block_id"]
-    )
+    return next(block for block in blocks if block["block_id"] == reference["block_id"])
 
 
-def _context_matches(
+def context_metadata(context: dict, source: dict) -> dict:
+    """모델에 실제 전달된 문서 메타데이터를 출처 단위로 읽는다."""
+    for text in _matching_texts(context, source):
+        try:
+            metadata = json.loads(text.split("\n", 2)[2])
+        except (ValueError, IndexError):
+            continue
+        if isinstance(metadata, dict):
+            return metadata
+    return {}
+
+
+def match_context_reference(
     reference: dict, context: dict, documents: pd.DataFrame
 ) -> tuple[bool, set[str]]:
     """필수 근거의 완전 충족 여부와 실제 근거를 담은 출처 ID를 반환한다."""
@@ -76,13 +85,9 @@ def _context_matches(
         for source in sources:
             if source["evidence_type"] != "metadata":
                 continue
-            for text in _matching_texts(context, source):
-                try:
-                    metadata = json.loads(text.split("\n", 2)[2])
-                except (ValueError, IndexError):
-                    continue
-                if expected is not None and metadata.get(field) == expected:
-                    relevant.add(source["citation_id"])
+            metadata = context_metadata(context, source)
+            if expected is not None and metadata.get(field) == expected:
+                relevant.add(source["citation_id"])
         return bool(relevant), relevant
 
     sources = [
@@ -101,7 +106,7 @@ def _context_matches(
                         relevant.add(source["citation_id"])
         return bool(relevant), relevant
 
-    original = _block_content(documents, reference)
+    original = reference_block(documents, reference)["content"]
     pieces = []
     for source in sources:
         if source["evidence_type"] != "content":
@@ -123,7 +128,10 @@ def _context_metrics(
     relevant = set()
     for number, group in enumerate(groups, start=1):
         matches = (
-            [_context_matches(ref, context, documents) for ref in group["alternatives"]]
+            [
+                match_context_reference(ref, context, documents)
+                for ref in group["alternatives"]
+            ]
             if context is not None
             else []
         )
@@ -157,9 +165,10 @@ def _context_metrics(
     }
 
 
-def _retrieval_match(
+def match_retrieval_reference(
     reference: dict, chunks: pd.DataFrame, documents: pd.DataFrame
 ) -> tuple[int | None, bool]:
+    """근거가 처음 검색된 순위와 전체 구절 충족 여부를 반환한다."""
     if reference["kind"] == "metadata" or chunks.empty:
         return None, False
     matching = chunks.loc[
@@ -173,7 +182,7 @@ def _retrieval_match(
         if images.empty:
             return None, False
         return int(images["rank"].min()), True
-    source = _block_content(documents, reference)
+    source = reference_block(documents, reference)["content"]
     first_rank = None
     for row in matching.to_dict(orient="records"):
         if _quote_matches(source, [row["content"]], reference["quotes"])[0]:
@@ -196,7 +205,9 @@ def _search_metrics(
     details = []
     for number, group in enumerate(groups, start=1):
         references = group["alternatives"]
-        matches = [_retrieval_match(ref, chunks, documents) for ref in references]
+        matches = [
+            match_retrieval_reference(ref, chunks, documents) for ref in references
+        ]
         ranks = [rank for rank, _ in matches if rank is not None]
         applicable = any(ref["kind"] != "metadata" for ref in references)
         details.append(

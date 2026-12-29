@@ -121,9 +121,10 @@ def test_evaluation_records_reason_tokens_and_skips_missing_answers(experiment, 
     assert records[0]["total_tokens"] == 30
     report = (directory / "evaluations.md").read_text()
     assert "완료 2건 · 건너뜀 8건" in report
-    assert "원문에 근거한 답변 [C1]" in report
+    assert "[기대 답변·실제 답변·출처표 보기](../../answers/answers.md#s001)" in report
+    assert "<details>" not in report
     assert "원문 근거와 일치" in report
-    assert "| S009 | 건너뜀 |" in report
+    assert "| [S009](#s009) | 건너뜀 |" in report
     assert len(records[0]["run_id"]) == 8
     assert client.responses.parse.call_count == 2
     request = client.responses.parse.call_args.kwargs
@@ -148,7 +149,7 @@ def test_model_failure_is_not_zero_and_next_case_still_runs(experiment, model):
     assert len(records[0]["retrieval"]) == 3
     assert records[1]["status"] == "completed"
     report = (directory / "evaluations.md").read_text()
-    assert "| S001 | 오류 |" in report
+    assert "| [S001](#s001) | 오류 |" in report
     assert "가짜 채점 오류" in report
     assert "S003" not in report
 
@@ -199,7 +200,9 @@ def test_abstention_is_unexpected_even_when_context_is_missing(experiment, model
     assert scores["accuracy"] is None
     assert scores["completeness"] == 0
     assert record["context_recall"] == 0
-    assert "근거 없음 1건" in (directory / "evaluations.md").read_text()
+    report = (directory / "evaluations.md").read_text()
+    assert "근거 없음 1건" in report
+    assert "기대와 다른 보류 · 근거 없음 | 1 | [S001](#s001)" in report
 
 
 def test_judge_receives_actual_and_gold_image_bytes_with_distinct_labels(
@@ -211,6 +214,7 @@ def test_judge_receives_actual_and_gold_image_bytes_with_distinct_labels(
 
     from PIL import Image
 
+    from src.evaluation.reports import write_answer_report
     from src.evaluation.results import load_snapshot
 
     image = Image.new("RGB", (1, 1), "white")
@@ -256,3 +260,80 @@ def test_judge_receives_actual_and_gold_image_bytes_with_distinct_labels(
     assert any("실제 전달 컨텍스트 이미지: [C2]" in text for text in labels)
     assert any("정답 원본 이미지: F001/" in text for text in labels)
     assert base64.b64encode(data).decode() not in inputs[0]["text"]
+
+    # 이미지가 검색됐지만 읽기 실패로 모델에 전달되지 않은 경우다.
+    run["retrieved_chunks"] = [
+        {**block, "document_id": "F001", "chunk_id": "image-hit", "rank": 3}
+    ]
+    run["context"] = {"sources": [], "content": []}
+    report = write_answer_report(
+        experiment / "answers", [questions.iloc[0].to_dict()], [run], documents
+    ).read_text()
+    assert "블록 · 이미지" in report
+    assert "3위 | 미전달" in report
+    assert f"[원본 이미지](../images/F001/{path.name})" in report
+    assert "미전달 | 3위 | 블록 · 이미지" in report
+
+
+@pytest.mark.parametrize("metadata_id", ["C1", "D1"])
+def test_rebuild_links_actual_citations_without_changing_json(
+    experiment, model, metadata_id
+):
+    from src.evaluation.reports import rebuild_reports
+
+    path = experiment / "answers/answers.json"
+    runs = load_json(path)
+    block = next(
+        block
+        for block in load_json(experiment / "documents/F001.json")["blocks"]
+        if block["block_id"] == "text-001"
+    )
+    runs[0]["retrieved_chunks"] = [
+        {**block, "rank": 2, "document_id": "F001", "chunk_id": "hit"}
+    ]
+    runs[0]["context"] = {
+        "sources": [
+            {
+                "citation_id": metadata_id,
+                "evidence_type": "metadata",
+                "document_id": "F001",
+            },
+            {
+                "citation_id": "C2",
+                "evidence_type": "content",
+                "document_id": "F001",
+                "block_id": "text-001",
+                "chunk_id": "hit",
+            },
+        ],
+        "content": [
+            {
+                "type": "text",
+                "text": f'[{metadata_id}] 문서 메타데이터\n출처: {{}}\n{{"project_name": "가상 사업"}}',
+            },
+            {"type": "text", "text": "[C2] 청크 원문\n내용:\n" + block["content"]},
+        ],
+    }
+    save_json(path, runs)
+    _, factory, response = model
+    response.output_parsed.criteria[0].evidence = ["C2, C20", f"[{metadata_id}], D10"]
+    directory = pipeline.evaluate_experiment(experiment, question_ids=["S001"])
+    saved = {file: file.read_bytes() for file in (path, directory / "evaluations.json")}
+    reports = rebuild_reports(experiment)
+    assert all(file.read_bytes() == content for file, content in saved.items())
+    factory.assert_called_once()
+    answers, evaluations = [file.read_text() for file in reports]
+    assert (
+        f'<a id="s001-{metadata_id.lower()}"></a>{metadata_id} | — | 문서 메타데이터'
+        in answers
+    )
+    assert (
+        f"[{metadata_id}](../../answers/answers.md#s001-{metadata_id.lower()}), D10"
+        in evaluations
+    )
+    assert '<a id="s001-c2"></a>C2 | 2위 | 블록 · 텍스트' in answers
+    assert "제출 안내 및 주요 요구 조건" in answers
+    assert "2위 | C2 |" in answers
+    assert "[C2](../../answers/answers.md#s001-c2) · 블록 · 텍스트 · 2위" in evaluations
+    assert "[C2](../../answers/answers.md#s001-c2), C20" in evaluations
+    assert "S002" not in evaluations

@@ -12,7 +12,7 @@ from src.data_pipeline.config import StorageConfig
 from src.data_pipeline.document_input import load_documents
 from src.data_pipeline.embedding import build_embedding_text
 from src.data_pipeline.storage import save_chunks
-from src.evaluation import pipeline
+from src.evaluation import pipeline, topk
 from src.evaluation.config import EvaluationConfig
 from src.evaluation.results import load_answers, load_json
 from src.evaluation.schemas import CRITERIA, AnswerJudgment
@@ -103,3 +103,31 @@ def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeyp
     before = retrieval.embed_texts.call_count
     pipeline.evaluate_experiment(directory)
     assert retrieval.embed_texts.call_count == before
+
+    # k 비교는 질문당 한 번만 검색하고, 답변 생성은 선택한 순위에서 재사용한다.
+    monkeypatch.setattr(topk, "OpenAI", MagicMock())
+    search = topk.search_topk(evaluation, directory, ks=(5, 10, 20))
+    assert retrieval.embed_texts.call_count == before + len(runs)
+    ranking = load_json(search / "search.json")
+    contexts = load_json(search / "contexts.json")
+    assert len(contexts) == 3 * len(runs)
+    selected = topk.run_topk_candidate(evaluation, directory, search, k=10)
+    assert retrieval.embed_texts.call_count == before + len(runs)
+    candidate = load_answers(selected)
+    assert candidate["status"].eq("completed").all()
+    for row, stored in zip(candidate.itertuples(), ranking, strict=True):
+        assert (
+            row.retrieved_chunks[0]["chunk_id"]
+            == stored["retrieved_chunks"][0]["chunk_id"]
+        )
+        assert len(row.retrieved_chunks) == min(10, len(stored["retrieved_chunks"]))
+    result = pipeline.evaluate_experiment(selected)
+    scores = load_json(result / "evaluations.json")
+    for record in scores:
+        expected = next(
+            row
+            for row in contexts
+            if row["question_id"] == record["question_id"] and row["k"] == 10
+        )
+        for field in ("context_recall", "context_precision", "all_context_evidence"):
+            assert record[field] == expected[field]
