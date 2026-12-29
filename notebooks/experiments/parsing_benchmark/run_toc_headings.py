@@ -19,7 +19,7 @@
   data/processed/benchmark/pipeline_toc/{도구}/D01.json     C 방식으로 만든 규격 JSON
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/run_toc_headings.py
+    uv run python notebooks/experiments/parsing_benchmark/run_toc_headings.py
 """
 import copy
 import json
@@ -28,9 +28,8 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "experiments"))
 import check_pipeline_spec as cps
 
 from src.parsing.postprocessing.document_structure import (

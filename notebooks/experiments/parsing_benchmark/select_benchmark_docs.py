@@ -6,7 +6,7 @@
 현재 서식 보존 추출기를 사용하므로 과거 단순 추출기의 지표와 직접 같지는 않다.
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/select_benchmark_docs.py
+    uv run python notebooks/experiments/parsing_benchmark/select_benchmark_docs.py
 
 결과 (RFP 내용이 들어 있으므로 data/ 아래에만 저장, .gitignore 대상):
     data/processed/benchmark/doc_table_stats.csv  고유 hwp 전체 지표
@@ -27,7 +27,7 @@ from pathlib import Path
 import olefile
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]                # 프로젝트 루트
+ROOT = Path(__file__).resolve().parents[3]                # 프로젝트 루트
 sys.path.insert(0, str(ROOT))
 from src.parsing.block_text_conversion import blocks_to_text
 from src.parsing.extractors.olefile.extractor import extract_olefile
