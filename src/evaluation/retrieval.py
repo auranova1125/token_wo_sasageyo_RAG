@@ -60,20 +60,19 @@ def _block_content(documents: pd.DataFrame, reference: dict) -> str:
     )
 
 
-def _context_contains(
-    reference: dict, context: dict | None, documents: pd.DataFrame
-) -> bool | None:
-    if context is None:
-        return None
+def _context_matches(
+    reference: dict, context: dict, documents: pd.DataFrame
+) -> tuple[bool, set[str]]:
+    """필수 근거의 완전 충족 여부와 실제 근거를 담은 출처 ID를 반환한다."""
     sources = [
         source
         for source in context["sources"]
         if source["document_id"] == reference["document_id"]
     ]
+    relevant = set()
     if reference["kind"] == "metadata":
-        expected = documents.loc[reference["document_id"], "metadata"][
-            reference["field"]
-        ]
+        field = reference["field"]
+        expected = documents.loc[reference["document_id"], "metadata"][field]
         for source in sources:
             if source["evidence_type"] != "metadata":
                 continue
@@ -82,12 +81,10 @@ def _context_contains(
                     metadata = json.loads(text.split("\n", 2)[2])
                 except (ValueError, IndexError):
                     continue
-                if (
-                    metadata.get(reference["field"]) == expected
-                    and expected is not None
-                ):
-                    return True
-        return False
+                if expected is not None and metadata.get(field) == expected:
+                    relevant.add(source["citation_id"])
+        return bool(relevant), relevant
+
     sources = [
         source for source in sources if source.get("block_id") == reference["block_id"]
     ]
@@ -101,19 +98,63 @@ def _context_contains(
                 ):
                     image = context["content"][index + 1]
                     if image["type"] == "image" and image.get("base64"):
-                        return True
-        return False
-    texts = [
-        text
-        for source in sources
-        if source["evidence_type"] == "content"
-        for text in _matching_texts(context, source)
-    ]
-    # 구절이 둘 이상의 청크 본문에 걸치면 래퍼를 제거하고 원문 구간으로 합친다.
-    pieces = [text.split("내용:\n", 1)[1] for text in texts if "내용:\n" in text]
-    return _quote_matches(
-        _block_content(documents, reference), pieces, reference["quotes"]
-    )[1]
+                        relevant.add(source["citation_id"])
+        return bool(relevant), relevant
+
+    original = _block_content(documents, reference)
+    pieces = []
+    for source in sources:
+        if source["evidence_type"] != "content":
+            continue
+        texts = _matching_texts(context, source)
+        parts = [text.split("내용:\n", 1)[1] for text in texts if "내용:\n" in text]
+        if _quote_matches(original, parts, reference["quotes"])[0]:
+            relevant.add(source["citation_id"])
+        pieces.extend(parts)
+    # 한 구절이 여러 청크에 걸쳐도 원문에서 연속된 구간만 완전한 근거로 인정한다.
+    return _quote_matches(original, pieces, reference["quotes"])[1], relevant
+
+
+def _context_metrics(
+    groups: list[dict], context: dict | None, documents: pd.DataFrame
+) -> dict:
+    """실제 전달한 출처를 한 번만 세고 근거별 충족 여부를 보존한다."""
+    details = []
+    relevant = set()
+    for number, group in enumerate(groups, start=1):
+        matches = (
+            [_context_matches(ref, context, documents) for ref in group["alternatives"]]
+            if context is not None
+            else []
+        )
+        ids = {cid for _, sources in matches for cid in sources}
+        relevant.update(ids)
+        details.append(
+            {
+                "group": number,
+                "description": group["description"],
+                "context_covered": any(covered for covered, _ in matches)
+                if matches
+                else None,
+                "relevant_source_ids": sorted(ids),
+            }
+        )
+    applicable = bool(groups) and context is not None
+    source_count = len(context["sources"]) if context is not None else None
+    covered = sum(item["context_covered"] is True for item in details)
+    return {
+        "context_recall": covered / len(groups) if applicable else None,
+        "context_precision": len(relevant) / source_count
+        if applicable and source_count
+        else None,
+        "all_context_evidence": covered == len(groups) if applicable else None,
+        "source_count": source_count,
+        "relevant_source_ids": sorted(relevant),
+        "evidence_groups": details,
+        "missing_context_groups": [
+            item["description"] for item in details if item["context_covered"] is False
+        ],
+    }
 
 
 def _retrieval_match(
@@ -143,134 +184,120 @@ def _retrieval_match(
     )[1]
 
 
+def _search_metrics(
+    groups: list[dict],
+    chunks: pd.DataFrame,
+    documents: pd.DataFrame,
+    *,
+    k: int,
+    available: bool,
+) -> dict:
+    """원래 순위를 유지해 k별 검색 지표와 근거 그룹의 충족 여부를 계산한다."""
+    details = []
+    for number, group in enumerate(groups, start=1):
+        references = group["alternatives"]
+        matches = [_retrieval_match(ref, chunks, documents) for ref in references]
+        ranks = [rank for rank, _ in matches if rank is not None]
+        applicable = any(ref["kind"] != "metadata" for ref in references)
+        details.append(
+            {
+                "group": number,
+                "description": group["description"],
+                "retrieval_applicable": applicable,
+                "first_relevant_rank": min(ranks) if ranks else None,
+                "retrieval_covered": any(complete for _, complete in matches)
+                if applicable and available
+                else None,
+                "document_hit": any(
+                    not chunks.empty
+                    and chunks["document_id"].eq(ref["document_id"]).any()
+                    for ref in references
+                )
+                if available
+                else None,
+            }
+        )
+    eligible = [item for item in details if item["retrieval_applicable"]]
+    first = [
+        item["first_relevant_rank"]
+        for item in eligible
+        if item["first_relevant_rank"] is not None
+    ]
+    applicable = bool(eligible) and available
+    return {
+        "k": k,
+        "hit_at_k": bool(first) if applicable else None,
+        "mrr_at_k": (1 / min(first) if first else 0.0) if applicable else None,
+        "evidence_coverage_at_k": sum(
+            item["retrieval_covered"] is True for item in eligible
+        )
+        / len(eligible)
+        if applicable
+        else None,
+        "all_evidence_at_k": all(item["retrieval_covered"] for item in eligible)
+        if applicable
+        else None,
+        "document_hit_at_k": all(item["document_hit"] for item in details)
+        if details and available
+        else None,
+        "missing_retrieval_groups": [
+            item["description"]
+            for item in eligible
+            if item["retrieval_covered"] is False
+        ],
+        "evidence_groups": details,
+    }
+
+
 def evaluate_retrieval(
     questions: pd.DataFrame,
     runs: pd.DataFrame,
     documents: pd.DataFrame,
     *,
     ks: tuple[int, ...],
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """질문별·근거 그룹별 검색 지표를 반환한다. 실패·미실행·미적용은 null이다."""
-    cases, groups = [], []
+) -> list[dict]:
+    """문항별 실제 컨텍스트 점수와 k별 검색 결과를 함께 반환한다."""
+    answers = {row["question_id"]: row for row in runs.to_dict(orient="records")}
+    cases = []
     for question in questions.to_dict(orient="records"):
-        found = runs.loc[runs["question_id"].eq(question["question_id"])]
-        run = found.iloc[0].to_dict() if not found.empty else {}
+        qid = question["question_id"]
+        run = answers.get(qid, {})
+        groups = question["evidence_groups"]
         raw_chunks = run.get("retrieved_chunks")
         available = isinstance(raw_chunks, list)
+        chunks = pd.DataFrame(raw_chunks if available else [])
+        if not chunks.empty:
+            chunks = chunks.sort_values("rank")
         context = run.get("context")
-        if not isinstance(context, dict):
-            context = None
-        for k in ks:
-            chunks = pd.DataFrame(raw_chunks or [])
-            if not chunks.empty:
-                chunks = chunks.loc[chunks["rank"].le(k)].sort_values("rank")
-            details = []
-            for number, group in enumerate(question["evidence_groups"], start=1):
-                matches = [
-                    _retrieval_match(ref, chunks, documents)
-                    for ref in group["alternatives"]
-                ]
-                ranks = [rank for rank, _ in matches if rank is not None]
-                applicable = any(
-                    ref["kind"] != "metadata" for ref in group["alternatives"]
-                )
-                covered = (
-                    any(complete for _, complete in matches)
-                    if applicable and available
-                    else None
-                )
-                context_matches = [
-                    _context_contains(ref, context, documents)
-                    for ref in group["alternatives"]
-                ]
-                delivered = any(context_matches) if context is not None else None
-                document_hit = (
-                    any(
-                        not chunks.empty
-                        and chunks["document_id"].eq(ref["document_id"]).any()
-                        for ref in group["alternatives"]
-                    )
-                    if available
-                    else None
-                )
-                details.append(
-                    {
-                        "question_id": question["question_id"],
-                        "k": k,
-                        "group": number,
-                        "description": group["description"],
-                        "retrieval_applicable": applicable,
-                        "first_relevant_rank": min(ranks) if ranks else None,
-                        "retrieval_covered": covered,
-                        "document_hit": document_hit,
-                        "context_covered": delivered,
-                    }
-                )
-            eligible = [item for item in details if item["retrieval_applicable"]]
-            first = [
-                item["first_relevant_rank"]
-                for item in eligible
-                if item["first_relevant_rank"] is not None
-            ]
-            retrieval_applicable = bool(eligible) and available
-            missing = [
-                item["description"]
-                for item in eligible
-                if item["retrieval_covered"] is False
-            ]
-            missing_context = [
-                item["description"]
-                for item in details
-                if item["context_covered"] is False
-            ]
-            failures = []
-            if not available:
-                failures.append("execution_error" if run else "not_run")
-            if missing:
-                failures.append("retrieval_missing")
-            if missing_context:
-                failures.append("context_missing")
-            cases.append(
-                {
-                    "question_id": question["question_id"],
-                    "tags": question["tags"],
-                    "k": k,
-                    "run_status": run.get("status", "not_run"),
-                    "hit_at_k": bool(first) if retrieval_applicable else None,
-                    "mrr_at_k": 1 / min(first)
-                    if first
-                    else 0.0
-                    if retrieval_applicable
-                    else None,
-                    "evidence_coverage_at_k": sum(
-                        item["retrieval_covered"] is True for item in eligible
-                    )
-                    / len(eligible)
-                    if retrieval_applicable
-                    else None,
-                    "all_evidence_at_k": all(
-                        item["retrieval_covered"] for item in eligible
-                    )
-                    if retrieval_applicable
-                    else None,
-                    "document_hit_at_k": all(item["document_hit"] for item in details)
-                    if details and available
-                    else None,
-                    "context_coverage": sum(
-                        item["context_covered"] is True for item in details
-                    )
-                    / len(details)
-                    if details and context is not None
-                    else None,
-                    "all_context_evidence": all(
-                        item["context_covered"] for item in details
-                    )
-                    if details and context is not None
-                    else None,
-                    "missing_retrieval_groups": missing,
-                    "missing_context_groups": missing_context,
-                    "failure_types": failures,
-                }
+        metrics = _context_metrics(
+            groups, context if isinstance(context, dict) else None, documents
+        )
+        retrieval = [
+            _search_metrics(
+                groups,
+                chunks.loc[chunks["rank"].le(k)] if not chunks.empty else chunks,
+                documents,
+                k=k,
+                available=available,
             )
-            groups.extend(details)
-    return pd.DataFrame(cases), pd.DataFrame(groups)
+            for k in ks
+        ]
+        failures = []
+        if not available:
+            failures.append("execution_error" if run else "not_run")
+        if retrieval[-1]["missing_retrieval_groups"]:
+            failures.append("retrieval_missing")
+        if metrics["missing_context_groups"]:
+            failures.append("context_missing")
+        cases.append(
+            {
+                "question_id": qid,
+                "tags": question["tags"],
+                "run_status": run.get("status", "not_run"),
+                "expected_behaviors": question["expected_behaviors"],
+                **metrics,
+                "retrieval": retrieval,
+                "failure_types": failures,
+            }
+        )
+    return cases

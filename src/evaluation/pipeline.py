@@ -1,14 +1,29 @@
 """실험 실행과 저장 결과의 채점을 별도 진입점으로 연결한다."""
 
+from contextlib import ExitStack
 from pathlib import Path
+
+from openai import OpenAI
 
 from src.common.logging_utils import log_event
 from src.rag.config import load_config as load_rag_config
 
+from .answer import judge_answer
 from .config import EvaluationConfig
 from .dataset import load_questions
 from .execution import inspect_index, load_corpus, run_cases
-from .results import create_experiment, load_answers, update_manifest
+from .prompts import JUDGE_PROMPT_VERSION, JUDGE_SYSTEM_PROMPT, load_rubric
+from .reports import write_evaluation_report
+from .results import (
+    create_evaluation,
+    create_experiment,
+    frame_records,
+    load_answers,
+    load_snapshot,
+    save_json,
+    update_manifest,
+)
+from .retrieval import evaluate_retrieval
 
 
 def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
@@ -48,35 +63,107 @@ def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
 
 
 def evaluate_experiment(
-    experiment_directory: str | Path, *, ks: tuple[int, ...] | None = None
+    experiment_directory: str | Path,
+    *,
+    ks: tuple[int, ...] | None = None,
+    model: str | None = None,
+    question_ids=None,
+    progress=None,
 ) -> Path:
-    """저장된 실험의 검색·컨텍스트 근거를 채점하고 새 평가 폴더를 반환한다.
-
-    RAG·API를 호출하지 않는다. 기본 k는 1·3·실제 검색 개수 중 가능한 값이다.
-    """
-    from .results import create_evaluation, frame_records, load_snapshot, save_json
-    from .retrieval import evaluate_retrieval
-
+    """저장된 답변을 평가한다. 검색·컨텍스트는 코드로, 답변은 평가 모델로 판정한다."""
+    experiment_directory = Path(experiment_directory)
     manifest, questions, runs, documents = load_snapshot(experiment_directory)
+    if question_ids is not None:
+        unknown = set(question_ids) - set(questions["question_id"])
+        if unknown:
+            raise ValueError(f"없는 질문 ID: {sorted(unknown)}")
+        questions = questions.loc[questions["question_id"].isin(question_ids)]
+    if questions.empty:
+        raise ValueError("평가할 질문을 하나 이상 선택해주세요.")
     top_k = manifest["settings"]["rag"]["retrieval"]["top_k"]
     if ks is None:
-        ks = tuple(sorted({min(1, top_k), min(3, top_k), top_k}))
+        ks = (1, min(3, top_k), top_k)
     if not ks or any(type(k) is not int or not 1 <= k <= top_k for k in ks):
         raise ValueError("k는 실제 검색 개수 이하의 양의 정수여야 합니다.")
-    cases, groups = evaluate_retrieval(
-        questions, runs, documents, ks=tuple(sorted(set(ks)))
+    ks = tuple(sorted(set(ks)))
+    model = model or manifest["settings"]["evaluation"].get(
+        "judge_model", manifest["settings"]["rag"]["generation"]["model"]
     )
-    directory = create_evaluation(experiment_directory, "retrieval")
+    rubric = load_rubric()
+    records = evaluate_retrieval(questions, runs, documents, ks=ks)
+    items = questions.to_dict(orient="records")
+    answers = {run["question_id"]: run for run in frame_records(runs)}
+    for record in records:
+        record.update(status="pending", judgment=None, behavior_match=None, error=None)
+
+    directory = create_evaluation(experiment_directory)
     save_json(
         directory / "manifest.json",
         {
+            "schema_version": 2,
+            "evaluation_id": directory.name,
             "experiment_id": manifest["experiment_id"],
             "dataset_sha256": manifest["dataset_sha256"],
             "corpus_sha256": manifest["corpus_sha256"],
-            "kind": "retrieval",
+            "question_ids": questions["question_id"].tolist(),
             "ks": ks,
+            "model": model,
+            "prompt_version": JUDGE_PROMPT_VERSION,
+            "system_prompt": JUDGE_SYSTEM_PROMPT,
+            "rubric": rubric,
+            "status": "running",
         },
     )
-    save_json(directory / "cases.json", frame_records(cases))
-    save_json(directory / "groups.json", frame_records(groups))
+
+    def save_progress() -> None:
+        save_json(directory / "evaluations.json", records)
+        write_evaluation_report(directory, items, answers, records)
+
+    try:
+        save_progress()
+        with ExitStack() as resources:
+            client = None
+            for question, record in zip(items, records, strict=True):
+                qid = question["question_id"]
+                run = answers.get(qid, {})
+                if run.get("status") != "completed" or not run.get("answer"):
+                    record.update(
+                        status="skipped", error="실행 완료된 답변이 없습니다."
+                    )
+                else:
+                    if client is None:
+                        client = resources.enter_context(
+                            OpenAI(timeout=60.0, max_retries=2)
+                        )
+                    try:
+                        judge_answer(
+                            record,
+                            question,
+                            run,
+                            documents,
+                            experiment_directory,
+                            client=client,
+                            model=model,
+                            instructions=JUDGE_SYSTEM_PROMPT + "\n" + rubric,
+                        )
+                    except KeyboardInterrupt:
+                        save_progress()
+                        raise
+                save_progress()
+                if progress is not None:
+                    progress(qid, record["status"])
+    except KeyboardInterrupt:
+        update_manifest(directory, status="interrupted")
+        raise
+    except Exception as error:
+        update_manifest(
+            directory, status="failed", error=f"{type(error).__name__}: {error}"
+        )
+        raise
+    update_manifest(
+        directory,
+        status="completed",
+        succeeded=sum(record["status"] == "completed" for record in records),
+        failed=sum(record["status"] == "error" for record in records),
+    )
     return directory

@@ -23,7 +23,14 @@ def group(*references):
 
 def score(groups, chunks, context=None):
     questions = pd.DataFrame(
-        [{"question_id": "Q1", "tags": [], "evidence_groups": groups}]
+        [
+            {
+                "question_id": "Q1",
+                "tags": [],
+                "expected_behaviors": ["answer"],
+                "evidence_groups": groups,
+            }
+        ]
     )
     runs = pd.DataFrame(
         [
@@ -47,7 +54,8 @@ def score(groups, chunks, context=None):
             }
         ]
     ).set_index("document_id")
-    return evaluate_retrieval(questions, runs, documents, ks=(1, 3, 5))
+    [case] = evaluate_retrieval(questions, runs, documents, ks=(1, 3, 5))
+    return pd.DataFrame(case["retrieval"]), case
 
 
 def chunk(content, rank=1, block_id="b1", **fields):
@@ -101,14 +109,15 @@ def test_metadata_document_hit_is_separate_from_content_hit_and_delivery():
             {"citation_id": "C1", "evidence_type": "metadata", "document_id": "F000"}
         ],
     }
-    cases, _ = score([group(metadata)], [chunk("관계없는 본문")], context)
+    cases, case = score([group(metadata)], [chunk("관계없는 본문")], context)
     assert cases["hit_at_k"].isna().all()
     assert cases["mrr_at_k"].isna().all()
     assert cases["document_hit_at_k"].all()
-    assert cases["all_context_evidence"].all()
+    assert case["all_context_evidence"] is True
+    assert case["context_precision"] == 1
     context["content"][0]["text"] = "[C1] 문서 메타데이터\n출처: {}\n{}"
-    cases, _ = score([group(metadata)], [chunk("관계없는 본문")], context)
-    assert not cases["all_context_evidence"].any()
+    cases, case = score([group(metadata)], [chunk("관계없는 본문")], context)
+    assert case["all_context_evidence"] is False
 
 
 def test_actual_context_is_scored_instead_of_source_reference_only():
@@ -124,15 +133,16 @@ def test_actual_context_is_scored_instead_of_source_reference_only():
         ],
         "sources": [source],
     }
-    cases, _ = score([group(reference())], [chunk("보완 후 재시험")], context)
+    cases, case = score([group(reference())], [chunk("보완 후 재시험")], context)
     assert cases["all_evidence_at_k"].all()
-    assert not cases["all_context_evidence"].any()
+    assert case["all_context_evidence"] is False
+    assert case["context_precision"] == 0
     context["content"].append(
         {"type": "text", "text": "[C2] 청크 원문\n내용:\n보완 후 재시험"}
     )
-    cases, _ = score([group(reference())], [chunk("앞 ")], context)
+    cases, case = score([group(reference())], [chunk("앞 ")], context)
     assert not cases["hit_at_k"].any()
-    assert cases["all_context_evidence"].all()
+    assert case["all_context_evidence"] is True
 
 
 def test_missing_image_is_not_delivered_just_because_caption_exists():
@@ -148,12 +158,12 @@ def test_missing_image_is_not_delivered_just_because_caption_exists():
         ],
         "content": [{"type": "text", "text": "[C1] 원본 이미지\n캡션"}],
     }
-    cases, _ = score([group(image)], [chunk("a.png", type="image")], context)
+    cases, case = score([group(image)], [chunk("a.png", type="image")], context)
     assert cases["all_evidence_at_k"].all()
-    assert not cases["all_context_evidence"].any()
+    assert case["all_context_evidence"] is False
     context["content"].append({"type": "image", "base64": "AA=="})
-    cases, _ = score([group(image)], [chunk("a.png", type="image")], context)
-    assert cases["all_context_evidence"].all()
+    cases, case = score([group(image)], [chunk("a.png", type="image")], context)
+    assert case["all_context_evidence"] is True
 
 
 def test_unanswerable_failure_and_empty_retrieval_are_distinct():
@@ -165,9 +175,35 @@ def test_unanswerable_failure_and_empty_retrieval_are_distinct():
     assert cases["hit_at_k"].tolist() == [False, False, False]
 
 
-def test_scores_can_be_saved_with_null_instead_of_nan():
-    from src.evaluation.results import frame_records
+def test_precision_counts_unique_sources_and_recall_requires_complete_groups():
+    context = {
+        "sources": [
+            {
+                "citation_id": cid,
+                "evidence_type": "content",
+                "document_id": "F000",
+                "block_id": "b1",
+            }
+            for cid in ("C1", "C2", "C3")
+        ],
+        "content": [
+            {"type": "text", "text": f"[{cid}] 청크 원문\n내용:\n{text}"}
+            for cid, text in zip(
+                ("C1", "C2", "C3"), ("앞 보완 후", " 재시험 뒤", "앞 "), strict=True
+            )
+        ],
+    }
+    _, case = score([group(reference()), group(reference("b2", ["2회"]))], [], context)
+    assert case["context_recall"] == 0.5
+    assert case["context_precision"] == pytest.approx(2 / 3)
+    assert case["relevant_source_ids"] == ["C1", "C2"]
+    assert case["all_context_evidence"] is False
+    assert all("context_recall" not in row for row in case["retrieval"])
 
-    cases, _ = score([], [])
-    encoded = json.dumps(frame_records(cases), allow_nan=False)
+
+def test_scores_can_be_saved_with_null_instead_of_nan():
+    _, case = score([], [])
+    encoded = json.dumps(case, allow_nan=False)
     assert '"hit_at_k": null' in encoded
+    assert case["context_recall"] is None
+    assert case["context_precision"] is None

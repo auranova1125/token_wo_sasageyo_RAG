@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pandas as pd
 import pytest
@@ -205,9 +205,7 @@ def test_collector_restores_handlers_and_does_not_duplicate_events():
         assert logger.handlers == original
 
 
-def test_saved_experiment_can_be_scored_without_rag_or_api(
-    config, monkeypatch, fake_rag
-):
+def test_saved_experiment_can_be_scored_without_rag(config, monkeypatch, fake_rag):
     monkeypatch.setattr(
         pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
     )
@@ -217,13 +215,20 @@ def test_saved_experiment_can_be_scored_without_rag_or_api(
         "open_rag_chain",
         Mock(side_effect=AssertionError("검색 채점 중 RAG 실행")),
     )
+    monkeypatch.setattr(pipeline, "OpenAI", MagicMock())
+    monkeypatch.setattr(pipeline, "judge_answer", Mock())
     first = pipeline.evaluate_experiment(directory)
     second = pipeline.evaluate_experiment(directory)
     assert first != second
-    records = load_json(first / "cases.json")
-    assert len(records) == 30
+    records = load_json(first / "evaluations.json")
+    assert len(records) == 10
+    assert len({record["question_id"] for record in records}) == 10
+    assert all(len(record["retrieval"]) == 3 for record in records)
     assert (
-        next(row for row in records if row["question_id"] == "S009")["hit_at_k"] is None
+        next(row for row in records if row["question_id"] == "S009")["retrieval"][0][
+            "hit_at_k"
+        ]
+        is None
     )
     with pytest.raises(ValueError, match="검색 개수"):
         pipeline.evaluate_experiment(directory, ks=(6,))
@@ -247,11 +252,13 @@ def test_experiment_query_and_retrieval_comparison(config, monkeypatch, fake_rag
         pipeline, "inspect_index", Mock(return_value={"chunk_count": 2})
     )
     directory = pipeline.run_experiment(config)
+    monkeypatch.setattr(pipeline, "OpenAI", MagicMock())
+    monkeypatch.setattr(pipeline, "judge_answer", Mock())
     evaluation = pipeline.evaluate_experiment(directory)
     experiments = list_experiments(config.output_directory)
     assert experiments.iloc[0]["experiment_id"] == directory.name
     assert experiments.iloc[0]["total_tokens"] > 0
-    assert list_evaluations(directory).iloc[0]["kind"] == "retrieval"
+    assert list_evaluations(directory).iloc[0]["evaluation_id"] == evaluation.name
     assert (
         inspect_case(directory, "S001")["run"]["retrieved_chunks"][0]["chunk_id"]
         == "abc123"

@@ -1,7 +1,7 @@
 """실제 임시 Chroma에서 RAG 실행·스냅샷·재채점까지 연결한다. 외부 API는 대체한다."""
 
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pandas as pd
 from langchain_core.messages import AIMessage
@@ -15,6 +15,7 @@ from src.data_pipeline.storage import save_chunks
 from src.evaluation import pipeline
 from src.evaluation.config import EvaluationConfig
 from src.evaluation.results import load_answers, load_json
+from src.evaluation.schemas import CRITERIA, AnswerJudgment
 from src.rag import pipeline as rag_pipeline
 from src.rag import retrieval
 
@@ -73,8 +74,30 @@ def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeyp
     assert all(context["sources"] for context in runs["context"])
     assert load_json(directory / "manifest.json")["index"]["chunk_count"] == len(chunks)
     client.close.assert_called_once()
+    judge = MagicMock()
+    judge.return_value.__enter__.return_value.responses.parse.return_value = Mock(
+        model="test-model",
+        usage=None,
+        output_parsed=AnswerJudgment(
+            observed_behavior="answer",
+            behavior_reason="답변을 제시함",
+            criteria=[
+                {
+                    "criterion": key,
+                    "score": 1,
+                    "reason": "테스트",
+                    "evidence": [],
+                    "issues": [],
+                }
+                for key in CRITERIA
+            ],
+        ),
+    )
+    monkeypatch.setattr(pipeline, "OpenAI", judge)
     scored = pipeline.evaluate_experiment(directory)
-    assert len(load_json(scored / "cases.json")) == 30
+    cases = load_json(scored / "evaluations.json")
+    assert len(cases) == 10
+    assert all(case["status"] == "completed" for case in cases)
     # 재채점에서는 벡터 검색도 다시 수행하지 않는다.
     retrieval.embed_texts.assert_called()
     before = retrieval.embed_texts.call_count

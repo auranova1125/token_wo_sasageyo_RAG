@@ -144,10 +144,10 @@ def load_answers(directory: str | Path) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
-def create_evaluation(directory: str | Path, kind: str) -> Path:
+def create_evaluation(directory: str | Path) -> Path:
     """재채점 때도 이전 결과를 보존하는 고유 평가 디렉터리를 만든다."""
     identifier = uuid4().hex[:8]
-    target = Path(directory) / "evaluations" / f"{kind}_{identifier}"
+    target = Path(directory) / "evaluations" / identifier
     target.mkdir(parents=True, exist_ok=False)
     return target
 
