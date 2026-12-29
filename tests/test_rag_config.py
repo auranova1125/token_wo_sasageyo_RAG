@@ -29,7 +29,7 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     assert config.retrieval.collection_name == "rfp_chunks"
     assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
-    assert config.retrieval.top_k == 5
+    assert config.retrieval.top_k == 10
     assert config.generation.model == "gpt-6-luna"
     assert config.context.image_directory == Path("data/images")
     assert not config.context.image_directory.is_absolute()
@@ -123,4 +123,21 @@ def test_image_directory_cannot_point_to_file(tmp_path, config_data):
     (tmp_path / "image_file").write_text("not a directory", encoding="utf-8")
     config_data["context"]["image_directory"] = "image_file"
     with pytest.raises(ValueError, match="디렉터리"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+def test_metadata_filter_config(tmp_path, config_data):
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.metadata_filter.enabled is True
+    assert config.metadata_filter.model == "gpt-6-luna"
+    assert config.metadata_filter.documents_directory == tmp_path / "data/parsed"
+
+    del config_data["metadata_filter"]
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.metadata_filter is None
+
+
+def test_metadata_filter_enabled_must_be_boolean(tmp_path, config_data):
+    config_data["metadata_filter"]["enabled"] = "yes"
+    with pytest.raises(TypeError, match="metadata_filter.enabled"):
         load_config(write_config(tmp_path, config_data), project_root=tmp_path)
