@@ -110,7 +110,7 @@ def create_experiment(
     save_json(
         directory / "manifest.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "experiment_id": identifier,
             "created_at": created_at.isoformat(timespec="seconds"),
             "status": "running",
@@ -131,22 +131,17 @@ def create_experiment(
 
 
 def update_manifest(directory: Path, **fields: Any) -> None:
-    """실험 요약 상태를 갱신한다. 개별 질문 결과는 별도 파일에 남는다."""
+    """실험 요약 상태를 갱신한다. 질문별 답변과 평가는 별도 파일에 남는다."""
     path = directory / "manifest.json"
     save_json(path, load_json(path) | fields)
 
 
-def save_case(directory: Path, ordinal: int, record: dict) -> None:
-    """질문 순번 파일에 결과를 즉시 저장한다. 질문 ID를 경로로 사용하지 않는다."""
-    save_json(directory / "runs" / f"{ordinal:04d}.json", record)
-
-
-def load_runs(directory: str | Path) -> pd.DataFrame:
-    """실험의 질문별 실행 기록을 읽는다. 실패 행도 유지한다."""
-    files = sorted((Path(directory) / "runs").glob("*.json"))
-    if not files:
+def load_answers(directory: str | Path) -> pd.DataFrame:
+    """실험의 답변과 검색·컨텍스트 기록을 읽는다. 실패한 문항도 유지한다."""
+    path = Path(directory) / "answers" / "answers.json"
+    if not path.is_file() or not (records := load_json(path)):
         raise ValueError("실험에 저장된 질문 실행 결과가 없습니다.")
-    return pd.DataFrame([load_json(path) for path in files])
+    return pd.DataFrame(records)
 
 
 def create_evaluation(directory: str | Path, kind: str) -> Path:
@@ -187,7 +182,7 @@ def load_snapshot(directory: str | Path):
         )
         if actual != expected:
             raise ValueError("실험의 이미지 스냅샷이 변경되었습니다.")
-    runs = load_runs(directory)
+    runs = load_answers(directory)
     if runs["question_id"].duplicated().any() or not set(runs["question_id"]).issubset(
         questions["question_id"]
     ):

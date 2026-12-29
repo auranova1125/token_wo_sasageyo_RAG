@@ -1,7 +1,7 @@
 # 평가 질문 세트 규격
 
 평가 JSON은 질문 객체의 배열이다. 질문·기대 답변·정답 근거는 Git으로 관리하고
-RAG 실행·채점 결과는 `artifacts/evaluation/`에 따로 저장한다.
+RAG 실행·채점 결과는 `artifacts/experiments/`에 따로 저장한다.
 기본 평가 질문은 `evaluation/questions.json`에 두고, 실제 원본은 `data/parsed/`와 `data/images/`에서 읽는다.
 
 ## 질문 필드

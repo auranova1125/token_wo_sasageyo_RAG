@@ -6,7 +6,7 @@ import pandas as pd
 
 from src.common.logging_utils import to_kst
 
-from .results import load_json, load_runs, load_snapshot
+from .results import load_json, load_snapshot
 
 
 def list_experiments(output_directory: str | Path) -> pd.DataFrame:
@@ -15,8 +15,8 @@ def list_experiments(output_directory: str | Path) -> pd.DataFrame:
     for path in sorted(Path(output_directory).glob("*/manifest.json")):
         manifest = load_json(path)
         rag = manifest["settings"]["rag"]
-        run_files = list((path.parent / "runs").glob("*.json"))
-        runs = load_runs(path.parent) if run_files else pd.DataFrame()
+        answers_path = path.parent / "answers" / "answers.json"
+        runs = pd.DataFrame(load_json(answers_path)) if answers_path.is_file() else pd.DataFrame()
         totals = {
             field: runs[field].sum(min_count=1) if field in runs else None
             for field in ("elapsed_seconds", "total_tokens")

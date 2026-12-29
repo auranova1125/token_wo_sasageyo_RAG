@@ -8,7 +8,7 @@ from src.rag.config import load_config as load_rag_config
 from .config import EvaluationConfig
 from .dataset import load_questions
 from .execution import inspect_index, load_corpus, run_cases
-from .results import create_experiment, load_runs, update_manifest
+from .results import create_experiment, load_answers, update_manifest
 
 
 def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
@@ -36,7 +36,7 @@ def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
             directory, status="failed", error=f"{type(error).__name__}: {error}"
         )
         raise
-    runs = load_runs(directory)
+    runs = load_answers(directory)
     update_manifest(
         directory,
         status="completed",

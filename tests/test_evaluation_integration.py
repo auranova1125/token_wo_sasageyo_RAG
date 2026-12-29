@@ -14,7 +14,7 @@ from src.data_pipeline.embedding import build_embedding_text
 from src.data_pipeline.storage import save_chunks
 from src.evaluation import pipeline
 from src.evaluation.config import EvaluationConfig
-from src.evaluation.results import load_json, load_runs
+from src.evaluation.results import load_answers, load_json
 from src.rag import pipeline as rag_pipeline
 from src.rag import retrieval
 
@@ -63,10 +63,10 @@ def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeyp
         tmp_path / "tests/fixtures/evaluation/questions.json",
         tmp_path / "data/synthetic_examples/parsed",
         tmp_path / "configs/evaluation_rag.yaml",
-        tmp_path / "artifacts/evaluation",
+        tmp_path / "artifacts/experiments",
     )
     directory = pipeline.run_experiment(evaluation)
-    runs = load_runs(directory)
+    runs = load_answers(directory)
     assert runs["status"].eq("completed").all()
     assert runs["total_tokens"].eq(3).all()
     assert all(len(rows) == 5 for rows in runs["retrieved_chunks"])

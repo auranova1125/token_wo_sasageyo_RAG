@@ -54,6 +54,7 @@ def test_notebook_inspects_question_set_without_api_or_database(
     assert namespace["selected"].iloc[0]["question_id"] == "Q01"
     assert namespace["experiment_directory"] is None
     config = namespace["config"]
+    assert config.output_directory == PROJECT_ROOT / "artifacts/experiments"
     assert config.questions_path == PROJECT_ROOT / "evaluation/questions.json"
     data = load_data_config(
         PROJECT_ROOT / "configs/data_pipeline.yaml",

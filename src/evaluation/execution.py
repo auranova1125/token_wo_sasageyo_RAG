@@ -14,7 +14,7 @@ from src.rag.pipeline import open_rag_chain, run_rag
 from src.rag.retrieval import open_collection
 
 from .reports import write_answer_report
-from .results import fingerprint, save_case
+from .results import fingerprint, save_json
 
 _INDEX_PAGE_SIZE = 1000
 
@@ -111,9 +111,11 @@ def run_cases(
     capture = {}
     items = questions.to_dict(orient="records")
     records = []
-    write_answer_report(directory, items, records)
+    answers = directory / "answers"
+    save_json(answers / "answers.json", records)
+    write_answer_report(answers, items, records)
     with open_rag_chain(rag_config, capture=capture) as chain:
-        for ordinal, question in enumerate(items, start=1):
+        for question in items:
             capture.clear()
             started = perf_counter()
             status, error = "completed", None
@@ -157,8 +159,8 @@ def run_cases(
                         status,
                         error,
                     )
-                    save_case(directory, ordinal, record)
                     records.append(record)
-                    write_answer_report(directory, items, records)
+                    save_json(answers / "answers.json", records)
+                    write_answer_report(answers, items, records)
             if progress is not None:
                 progress(question["question_id"], status)

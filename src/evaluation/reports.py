@@ -67,13 +67,15 @@ def write_answer_report(
     lines = [
         "# 답변 현황",
         "",
-        f"실험 `{directory.name}` · {_summary(questions, records)}",
+        f"실험 `{directory.parent.name}` · {_summary(questions, records)}",
+        "",
+        "[전체 실행 기록](answers.json)",
         "",
         "| 문항 | 상태 | 질문 | 소요 시간(초) | 토큰 |",
         "| --- | --- | --- | ---: | ---: |",
     ]
     details = []
-    for ordinal, question in enumerate(questions, 1):
+    for question in questions:
         qid = question["question_id"]
         run = by_id.get(qid, {})
         status = _STATUS[run.get("status", "pending")]
@@ -99,7 +101,7 @@ def write_answer_report(
                     f"- `{source['citation_id']}` · `{source['document_id']}` · `{location}`"
                 )
             details.append("")
-        details.extend([f"[실행 기록](runs/{ordinal:04d}.json)", "", "</details>"])
+        details.append("</details>")
     path = directory / "answers.md"
     save_text(path, "\n".join(lines + details) + "\n")
     return path
@@ -117,7 +119,7 @@ def write_automatic_report(
         "",
         f"평가 `{directory.name}` · {_summary(questions, records)}",
         "",
-        "[실험 답변](../../answers.md) · [자동 평가 기록](cases.json)",
+        "[실험 답변](../../answers/answers.md) · [자동 평가 기록](cases.json)",
         "",
         f"| 문항 | 상태 | 기대 행동 | 관찰 행동 | {labels} |",
         "| --- | --- | --- | --- |" + " ---: |" * len(CRITERIA),

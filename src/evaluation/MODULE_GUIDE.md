@@ -79,7 +79,7 @@ automatic_question_ids = ["Q01", "Q05", "Q09"]  # None이면 실험의 모든 �
 | `evaluation/questions.json` | 평가기가 읽는 질문·기대 답변·정답 근거 |
 | `evaluation/questions.md` | 문항별 질문·기대 답변·근거를 읽는 문서 |
 | `evaluation/rubrics.md` | 사람과 모델이 함께 사용하는 답변 기준 |
-| `artifacts/evaluation/` | Git에서 제외하는 실제 실행·채점 결과 |
+| `artifacts/experiments/` | Git에서 제외하는 실제 실행·채점 결과 |
 
 모듈별 config를 유지한다. RAG 설정은 `src.rag.config`로 읽으며 검색·생성 구현을 평가 모듈에 복제하지 않는다. 공통 로깅·이벤트 수집·사용량 집계는 `src.common.logging_utils`를 사용한다.
 
@@ -133,7 +133,7 @@ DB는 미리 적재되어 있어야 한다. `inspect_index()`는 기존 RAG의 �
 | `create_human_reviews(directory, *, question_ids=None)` | 완료 답변의 질문×5항목 DataFrame. 빈 score·reason은 미검토 |
 | `save_human_reviews(directory, reviews, *, reviewer)` | 검토한 질문을 검증해 새 사람 평가 디렉터리에 저장하고 Path 반환 |
 | `evaluate_answers(directory, *, model=None, question_ids=None, progress=None)` | 명시적 모델 채점 후 새 자동 평가 디렉터리 Path. RAG 재실행 없음 |
-| `load_runs(directory)` | 실패·중단을 포함한 질문별 실행 DataFrame |
+| `load_answers(directory)` | 실패·중단을 포함한 질문별 실행 DataFrame |
 | `inspect_case(directory, question_id)` | question·gold_evidence·run dict. 당시 원본과 실행을 함께 조회 |
 | `load_answer_scores(evaluation_directory)` | 질문×평가 항목의 점수·이유·근거·오류 DataFrame |
 | `list_experiments(output_directory)` / `list_evaluations(directory)` | 기존 결과 목록 DataFrame. 최신 결과를 임의로 선택하지 않음 |
@@ -146,13 +146,13 @@ DB는 미리 적재되어 있어야 한다. `inspect_index()`는 기존 RAG의 �
 ## 결과 저장과 재현
 
 ```text
-artifacts/evaluation/{실험 ID}/
+artifacts/experiments/{실험 ID}/
   manifest.json                 실행 조건·생성 프롬프트·내용 식별값·상태
   questions.json                당시 질문·기대 답변·정답 근거
-  answers.md                    문항별 답변·출처·실행 상태
+  answers/answers.md            문항별 답변·출처·실행 상태
   documents/{document_id}.json  당시 파싱 JSON
   images/{document_id}/         존재하는 원본 이미지 사본
-  runs/0001.json                질문별 검색·실제 컨텍스트·답변·이벤트·사용량
+  answers/answers.json          질문별 검색·실제 컨텍스트·답변·이벤트·사용량
   evaluations/
     retrieval_{ID}/             manifest.json, cases.json, groups.json
     human_{ID}/                 manifest.json, cases.json
@@ -163,7 +163,7 @@ artifacts/evaluation/{실험 ID}/
 
 실험·재채점마다 고유 폴더를 만들고 이전 결과를 덮어쓰지 않는다. 질문 ID를 파일명으로 사용하지 않는다. 질문별 결과는 실행 직후 저장한다. 문서·질문·이미지 스냅샷이 바뀌면 재채점을 거부한다.
 
-runs의 주요 필드는 question_id·question·run_id·status·elapsed_seconds·input_tokens·output_tokens·total_tokens·token_usage_complete·retrieved_chunks·context·answer·error·events다. 검색 행은 원래 rank·distance·chunk_id·document_id·block_id·content·embedding_text를 유지하며 두 문자열의 글자 수도 저장한다. 원본 검색 단위와 모델 입력 단위를 구분해 볼 수 있다.
+answers.json의 주요 필드는 question_id·question·run_id·status·elapsed_seconds·input_tokens·output_tokens·total_tokens·token_usage_complete·retrieved_chunks·context·answer·error·events다. 검색 행은 원래 rank·distance·chunk_id·document_id·block_id·content·embedding_text를 유지하며 두 문자열의 글자 수도 저장한다. 원본 검색 단위와 모델 입력 단위를 구분해 볼 수 있다.
 
 context는 실제 RagContext.content와 sources다. 이미지 입력 바이트도 포함해 당시 입력을 보존한다. 노트북에서는 Base64 문자열 대신 이미지를 표시한다. 결과에는 원문과 실제 이미지가 있으므로 비공개 데이터 관리 기준을 따른다.
 

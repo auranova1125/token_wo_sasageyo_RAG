@@ -160,7 +160,7 @@ nbstripout --status
 
 [평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 기존 RAG 실행·기록 → 검색 채점 → 사람·자동 답변 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·자동 채점은 해당 플래그를 켠다.
 
-검색 평가는 저장된 결과를 코드로 채점한다. **답변 자동 평가는 LLM-as-a-Judge** 방식이며, 노트북에서 `RUN_AUTOMATIC_EVALUATION = True`로 설정하면 저장된 답변을 채점 모델에 보낸다. 결과는 `artifacts/evaluation/`에 저장한다. 실행 순서, 기존 결과 조회, 사람 평가와의 비교 방법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
+검색 평가는 저장된 결과를 코드로 채점한다. **답변 자동 평가는 LLM-as-a-Judge** 방식이며, 노트북에서 `RUN_AUTOMATIC_EVALUATION = True`로 설정하면 저장된 답변을 채점 모델에 보낸다. 결과는 `artifacts/experiments/`에 저장한다. 실행 순서, 기존 결과 조회, 사람 평가와의 비교 방법은 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)를 참고한다.
 
 ## kordoc 파싱 환경
 

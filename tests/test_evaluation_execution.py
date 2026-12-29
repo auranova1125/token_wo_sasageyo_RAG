@@ -13,7 +13,7 @@ import pytest
 from src.common.logging_utils import capture_events, log_event, log_run
 from src.evaluation import execution, pipeline
 from src.evaluation.config import EvaluationConfig
-from src.evaluation.results import fingerprint, load_json, load_runs
+from src.evaluation.results import fingerprint, load_answers, load_json
 from src.rag.schemas import RagContext, RagResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +35,7 @@ def config(tmp_path):
         tmp_path / "tests/fixtures/evaluation/questions.json",
         tmp_path / "data/synthetic_examples/parsed",
         tmp_path / "configs/evaluation_rag.yaml",
-        tmp_path / "artifacts/evaluation",
+        tmp_path / "artifacts/experiments",
     )
 
 
@@ -100,7 +100,7 @@ def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake
         ]
     )
     execution.run_cases(questions, None, tmp_path)
-    runs = load_runs(tmp_path)
+    runs = load_answers(tmp_path)
     assert runs["status"].tolist() == ["completed", "error", "completed"]
     assert runs["run_id"].str.len().eq(8).all()
     assert runs.iloc[0]["total_tokens"] == 13
@@ -108,11 +108,12 @@ def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake
     assert runs.iloc[0]["retrieved_chunks"][0]["content_chars"] == 2
     assert runs.iloc[1]["retrieved_chunks"] is None
     assert runs.iloc[1]["context"] is None
-    report = (tmp_path / "answers.md").read_text()
+    report = (tmp_path / "answers" / "answers.md").read_text()
     assert "완료 2건 · 오류 1건" in report
     assert "답변 [C1]" in report
     assert "합성 검색 실패" in report
-    assert "runs/0003.json" in report
+    assert "answers.json" in report
+    assert not (tmp_path / "runs").exists()
     assert "AA==" not in report
     assert fake_rag[1] == [True]
 
@@ -126,8 +127,8 @@ def test_interrupt_saves_current_case_and_closes_chain(tmp_path, fake_rag):
     )
     with pytest.raises(KeyboardInterrupt):
         execution.run_cases(questions, None, tmp_path)
-    assert load_runs(tmp_path)["status"].tolist() == ["interrupted"]
-    report = (tmp_path / "answers.md").read_text()
+    assert load_answers(tmp_path)["status"].tolist() == ["interrupted"]
+    report = (tmp_path / "answers" / "answers.md").read_text()
     assert "중단 1건 · 미실행 1건" in report
     assert "| S2 | 미실행 |" in report
     assert fake_rag[1] == [True]
@@ -152,10 +153,10 @@ def test_experiments_keep_independent_snapshots(config, monkeypatch, fake_rag):
     assert load_json(first / "documents/F000.json")["metadata"]["organization"] == [
         "가상도서관"
     ]
-    assert len(load_runs(first)) == 10
+    assert len(load_answers(first)) == 10
     assert all(
         not row["question"].startswith("개인정보 암호화")
-        for row in load_runs(first).to_dict(orient="records")
+        for row in load_answers(first).to_dict(orient="records")
     )
 
 

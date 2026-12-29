@@ -54,9 +54,9 @@ def experiment(tmp_path):
             },
         },
     )
-    for ordinal, question in enumerate(questions[:2], 1):
-        save_json(
-            tmp_path / "runs" / f"{ordinal:04d}.json",
+    save_json(
+        tmp_path / "answers" / "answers.json",
+        [
             {
                 "question_id": question["question_id"],
                 "question": question["question"],
@@ -67,8 +67,10 @@ def experiment(tmp_path):
                     "sources": [],
                 },
                 "retrieved_chunks": [],
-            },
-        )
+            }
+            for question in questions[:2]
+        ],
+    )
     return tmp_path
 
 
