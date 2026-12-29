@@ -8,7 +8,7 @@
     - pywin32: uv pip install pywin32   (pyproject.toml·uv.lock은 바꾸지 않음)
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/hancom_export_text.py
+    uv run python notebooks/experiments/parsing_benchmark/hancom_export_text.py
 
 결과 (RFP 내용이므로 data/ 아래에만 저장, .gitignore 대상):
     data/processed/benchmark/hancom/D01.txt ~ D10.txt   본문 텍스트 (UTF-8, 표 안 글자 포함)
@@ -21,7 +21,7 @@ from pathlib import Path
 import pandas as pd
 import win32com.client as win32
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / "data"
 BENCH = DATA / "processed" / "benchmark"
 OUT = BENCH / "hancom"

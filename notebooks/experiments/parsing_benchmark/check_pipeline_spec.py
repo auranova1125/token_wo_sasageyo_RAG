@@ -5,7 +5,7 @@
 표 안의 표는 따로 꺼낸 블록 + attributes.parent_block_id.
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/check_pipeline_spec.py
+    uv run python notebooks/experiments/parsing_benchmark/check_pipeline_spec.py
 출력 (RFP 내용이 들어가므로 .gitignore 대상인 data/ 아래):
     data/processed/benchmark/pipeline/{olefile,kordoc}/D01.json   규격으로 바꾼 결과
     data/processed/benchmark/pipeline/spec_check.csv              문서 × 도구별 채움 비율
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from src.parsing.block_text_conversion import table_markdown
 from src.parsing.postprocessing.table_processing import to_grid

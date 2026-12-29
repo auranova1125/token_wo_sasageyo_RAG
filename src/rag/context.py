@@ -62,7 +62,7 @@ def build_context(
         if not metadata:
             continue
         source: SourceReference = {
-            "citation_id": f"C{len(context.sources) + 1}",
+            "citation_id": f"D{len(context.sources) + 1}",
             "evidence_type": "metadata",
             "document_id": chunk["document_id"],
             "file_name": chunk["metadata"].get("file_name"),
@@ -122,7 +122,7 @@ def build_context(
             continue
 
         source = {
-            "citation_id": f"C{len(context.sources) + 1}",
+            "citation_id": f"C{chunk['rank']}",
             "evidence_type": "image" if is_image else "content",
             "document_id": chunk["document_id"],
             "file_name": chunk["metadata"].get("file_name"),

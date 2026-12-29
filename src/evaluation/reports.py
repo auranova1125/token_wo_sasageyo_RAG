@@ -1,11 +1,15 @@
 """질문별 실행·평가 기록을 실험 폴더에서 읽을 수 있는 Markdown으로 정리한다."""
 
+import re
 from collections import Counter
 from html import escape
 from pathlib import Path
 
+import pandas as pd
+
 from .analysis import METRICS, evaluation_table
-from .results import save_text
+from .report_sources import describe_sources, expected_sources, image_link
+from .results import frame_records, load_json, load_snapshot, save_text
 from .schemas import CRITERIA
 
 _STATUS = {
@@ -20,6 +24,9 @@ _BEHAVIOR = {
     "abstain": "보류",
     "clarify": "확인 질문",
 }
+_CITATION = re.compile(
+    r"(?<![A-Za-z0-9_])(?:\[([CD][0-9]+)\]|([CD][0-9]+))(?![A-Za-z0-9_])"
+)
 
 
 def _inline(text: str) -> str:
@@ -37,25 +44,118 @@ def _summary(questions: list[dict], records: list[dict]) -> str:
     return " · ".join(parts)
 
 
-def _answer_details(question: dict, run: dict) -> list[str]:
-    lines = ["", "**질문**", "", escape(question["question"], quote=False), ""]
-    if question.get("reference_answer"):
+def _anchor(qid: str) -> str:
+    """일반 문항 ID는 Markdown 제목으로, 특수 문자가 있는 ID는 안전한 앵커로 쓴다."""
+    if re.fullmatch(r"[A-Za-z0-9_-]+", qid):
+        return qid.lower()
+    return "question-" + qid.encode().hex()
+
+
+def _question_link(qid: str) -> str:
+    return f"[{_inline(qid)}](#{_anchor(qid)})"
+
+
+def _heading(qid: str, status: str) -> list[str]:
+    title = qid if _anchor(qid) == qid.lower() else _anchor(qid)
+    return [
+        "",
+        f"## {title}",
+        "",
+        f"**{status}** · [문항 목록으로 돌아가기](#문항-목록)",
+        "",
+    ]
+
+
+def _citation_link(qid: str, cid: str, *, external: bool = False) -> str:
+    path = "../../answers/answers.md" if external else ""
+    return f"[{cid}]({path}#{_anchor(qid)}-{cid.lower()})"
+
+
+def _source_label(qid: str, source: dict) -> str:
+    label = _citation_link(qid, source["citation_id"], external=True)
+    label += f" · {source['type']}"
+    if source["rank"] is not None:
+        label += f" · {source['rank']}위"
+    return label
+
+
+def _link_citations(
+    text: str, qid: str, sources: dict, *, external: bool = False
+) -> str:
+    """실제 출처에 있는 인용 ID만 연결한다. C1, C10, D1을 구별한다."""
+
+    def replace(match: re.Match) -> str:
+        cid = match.group(1) or match.group(2)
+        if cid not in sources:
+            return match.group(0)
+        return _citation_link(qid, cid, external=external)
+
+    return _CITATION.sub(replace, text)
+
+
+def _source_columns(directory: Path, row: dict) -> str:
+    preview = _inline(row["preview"])
+    if row.get("image") and (link := image_link(directory, *row["image"])):
+        preview += f" · [원본 이미지]({link})"
+    return f"{row['type']} | `{_inline(row['id'])}` | {_inline(row['location'])} | {preview}"
+
+
+def _answer_sources(
+    directory: Path,
+    question: dict,
+    run: dict,
+    documents: pd.DataFrame,
+    rows: list[dict],
+) -> list[str]:
+    lines = []
+    expected = expected_sources(question, run, documents)
+    if expected:
         lines.extend(
-            ["**기대 답변**", "", escape(question["reference_answer"], quote=False), ""]
+            [
+                "**기대 근거와 확보 상태**",
+                "",
+                "| 필수 근거 | 출처 유형 | 문서·블록 ID | 위치·필드 | 정답 구절·값 | 검색 | 모델 전달 |",
+                "| --- | --- | --- | --- | --- | --- | --- |",
+            ]
         )
-    if run.get("answer"):
-        lines.extend(["**실제 답변**", "", escape(run["answer"], quote=False), ""])
-    if run.get("error"):
-        error = run["error"]
-        message = error.get("message", "") if isinstance(error, dict) else error
-        lines.extend(["**실행 오류**", "", escape(message, quote=False), ""])
+        for row in expected:
+            columns = _source_columns(directory, row)
+            lines.append(
+                f"| {_inline(row['label'])} | {columns} | {row['search']} | {row['delivery']} |"
+            )
+        lines.append("")
+    elif "evidence_groups" in question:
+        lines.extend(["**기대 근거** 지정된 근거 없음", ""])
+
+    if rows:
+        lines.extend(
+            [
+                "**검색 결과와 전달 출처**",
+                "",
+                "| 인용 ID | 검색 순위 | 출처 유형 | 문서·블록 ID | 위치 | 내용 미리보기 |",
+                "| --- | ---: | --- | --- | --- | --- |",
+            ]
+        )
+        for row in rows:
+            cid = row["citation_id"]
+            citation = (
+                f'<a id="{_anchor(question["question_id"])}-{cid.lower()}"></a>{cid}'
+                if cid
+                else "미전달"
+            )
+            rank = f"{row['rank']}위" if row["rank"] is not None else "—"
+            lines.append(f"| {citation} | {rank} | {_source_columns(directory, row)} |")
+        lines.append("")
     return lines
 
 
 def write_answer_report(
-    directory: Path, questions: list[dict], records: list[dict]
+    directory: Path,
+    questions: list[dict],
+    records: list[dict],
+    documents: pd.DataFrame,
 ) -> Path:
-    """실험의 전체 문항과 실행 상태를 표시하고 답변·검색 출처를 펼쳐 볼 수 있게 한다."""
+    """문항별 기대 답변·실제 답변과 원본 근거·검색 결과를 연결한다."""
     by_id = {record["question_id"]: record for record in records}
     lines = [
         "# 답변 현황",
@@ -63,6 +163,10 @@ def write_answer_report(
         f"실험 `{directory.parent.name}` · {_summary(questions, records)}",
         "",
         "[전체 실행 기록](answers.json)",
+        "",
+        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다. 기존 실험의 인용 ID는 저장된 출처표를 따른다.",
+        "",
+        "## 문항 목록",
         "",
         "| 문항 | 상태 | 질문 | 소요 시간(초) | 토큰 |",
         "| --- | --- | --- | ---: | ---: |",
@@ -79,29 +183,35 @@ def write_answer_report(
         if run.get("token_usage_complete") is False and tokens is not None:
             usage += " (일부)"
         lines.append(
-            f"| {qid} | {status} | {_inline(question['question'])} | {duration} | {usage} |"
+            f"| {_question_link(qid)} | {status} | {_inline(question['question'])} | {duration} | {usage} |"
         )
-        if not run:
-            continue
-        details.extend(["", "<details>", f"<summary>{qid} · {status}</summary>"])
-        details.extend(_answer_details(question, run))
-        sources = (run.get("context") or {}).get("sources", [])
-        if sources:
-            details.extend(["**전달된 출처**", ""])
-            for source in sources:
-                location = source.get("block_id", "문서 메타데이터")
-                details.append(
-                    f"- `{source['citation_id']}` · `{source['document_id']}` · `{location}`"
-                )
-            details.append("")
-        details.append("</details>")
+        details.extend(_heading(qid, status))
+        details.extend(["**질문**", "", escape(question["question"], quote=False), ""])
+        if question.get("reference_answer"):
+            details.extend(
+                [
+                    "**기대 답변**",
+                    "",
+                    escape(question["reference_answer"], quote=False),
+                    "",
+                ]
+            )
+        rows = describe_sources(run)
+        sources = {row["citation_id"]: row for row in rows if row["citation_id"]}
+        if run.get("answer"):
+            answer = _link_citations(escape(run["answer"], quote=False), qid, sources)
+            details.extend(["**실제 답변**", "", answer, ""])
+        if error := run.get("error"):
+            details.extend(
+                ["**실행 오류**", "", escape(error["message"], quote=False), ""]
+            )
+        details.extend(_answer_sources(directory, question, run, documents, rows))
     path = directory / "answers.md"
     save_text(path, "\n".join(lines + details) + "\n")
     return path
 
 
-def _metric_summary(records: list[dict]) -> list[str]:
-    table = evaluation_table(records)
+def _metric_summary(table: pd.DataFrame) -> list[str]:
     lines = [
         "## 핵심 지표",
         "",
@@ -131,30 +241,57 @@ def _metric_summary(records: list[dict]) -> list[str]:
     return lines
 
 
-def _evaluation_details(record: dict) -> list[str]:
+def _case_links(table: pd.DataFrame) -> list[str]:
+    """상세 판정이 필요한 문항을 근거 확보와 답변 결과에 따라 바로 찾는다."""
+    recall = table["context_recall"]
+    withheld = table["observed_behavior"].eq("abstain") & table["behavior_match"].eq(
+        False
+    )
+    groups = [
+        ("기대와 다른 보류 · 근거 없음", withheld & recall.eq(0)),
+        ("기대와 다른 보류 · 일부 또는 전체 확보", withheld & recall.gt(0)),
+        (
+            "근거 없음 · 답변 제시",
+            recall.eq(0) & table["observed_behavior"].eq("answer"),
+        ),
+        (
+            "일부 근거 확보 · 답변 불완전",
+            ~withheld
+            & recall.between(0, 1, inclusive="neither")
+            & table["completeness"].lt(2),
+        ),
+        (
+            "전체 근거 확보 · 감점 있음",
+            ~withheld & recall.eq(1) & table[list(CRITERIA)].lt(2).any(axis=1),
+        ),
+        (
+            "전체 근거 확보 · 답변 네 항목 모두 2점",
+            recall.eq(1) & table[list(CRITERIA)].eq(2).all(axis=1),
+        ),
+        ("평가 오류 또는 중단", table["status"].isin(["error", "interrupted"])),
+    ]
+    lines = [
+        "## 주요 사례",
+        "",
+        "| 구분 | 문항 수 | 바로가기 |",
+        "| --- | ---: | --- |",
+    ]
+    for label, mask in groups:
+        ids = table.loc[mask, "question_id"].tolist()
+        if ids:
+            links = " · ".join(_question_link(qid) for qid in ids)
+            lines.append(f"| {label} | {len(ids)} | {links} |")
+    if len(lines) == 4:
+        return []
+    return [*lines, ""]
+
+
+def _evaluation_details(record: dict, sources: dict) -> list[str]:
+    qid = record["question_id"]
     lines = []
     if record.get("error"):
         lines.extend(["**평가 상태**", "", escape(record["error"], quote=False), ""])
     judgment = record["judgment"]
-    if judgment:
-        lines.extend(
-            [
-                "**응답 행동 판정**",
-                "",
-                escape(judgment["behavior_reason"], quote=False),
-                "",
-                "| 항목 | 점수 | 판정 이유 | 근거 | 오류 유형 |",
-                "| --- | ---: | --- | --- | --- |",
-            ]
-        )
-        for item in judgment["criteria"]:
-            score = item["score"] if item["score"] is not None else "미적용"
-            evidence = "<br>".join(_inline(value) for value in item["evidence"]) or "—"
-            issues = ", ".join(item["issues"]) or "—"
-            lines.append(
-                f"| {METRICS[item['criterion']]} | {score} | {_inline(item['reason'])} | {evidence} | {issues} |"
-            )
-        lines.append("")
     if record["evidence_groups"]:
         lines.extend(
             [
@@ -168,8 +305,44 @@ def _evaluation_details(record: dict) -> list[str]:
             covered = {True: "확보", False: "누락", None: "미확인"}[
                 group["context_covered"]
             ]
-            ids = ", ".join(group["relevant_source_ids"]) or "—"
-            lines.append(f"| {_inline(group['description'])} | {covered} | {ids} |")
+            links = []
+            for cid in group["relevant_source_ids"]:
+                source = sources.get(cid)
+                if source is None:
+                    links.append(cid)
+                    continue
+                links.append(_source_label(qid, source))
+            lines.append(
+                f"| {_inline(group['description'])} | {covered} | {'<br>'.join(links) or '—'} |"
+            )
+        lines.append("")
+    if judgment:
+        lines.extend(
+            [
+                "**응답 행동 판정**",
+                "",
+                _link_citations(
+                    escape(judgment["behavior_reason"], quote=False),
+                    qid,
+                    sources,
+                    external=True,
+                ),
+                "",
+                "| 항목 | 점수 | 판정 이유 | 근거 | 오류 유형 |",
+                "| --- | ---: | --- | --- | --- |",
+            ]
+        )
+        for item in judgment["criteria"]:
+            score = item["score"] if item["score"] is not None else "미적용"
+            evidence = "<br>".join(_inline(value) for value in item["evidence"]) or "—"
+            reason = _link_citations(
+                _inline(item["reason"]), qid, sources, external=True
+            )
+            evidence = _link_citations(evidence, qid, sources, external=True)
+            issues = ", ".join(item["issues"]) or "—"
+            lines.append(
+                f"| {METRICS[item['criterion']]} | {score} | {reason} | {evidence} | {issues} |"
+            )
         lines.append("")
     lines.extend(
         [
@@ -203,6 +376,7 @@ def write_evaluation_report(
     records: list[dict],
 ) -> Path:
     """검색·컨텍스트·답변 평가를 한 문항씩 비교하는 보고서를 저장한다."""
+    table = evaluation_table(records)
     lines = [
         "# 평가 현황",
         "",
@@ -210,8 +384,9 @@ def write_evaluation_report(
         "",
         "[실험 답변](../../answers/answers.md) · [평가 기록](evaluations.json)",
         "",
-        *_metric_summary(records),
-        "## 문항별 결과",
+        *_metric_summary(table),
+        *_case_links(table),
+        "## 문항 목록",
         "",
         "| 문항 | 상태 | 리콜 | 프리시전 | 전체 확보 | 기대 행동 | 실제 행동 | 행동 일치 | 정확성 | 완전성 | 충실성 | 인용 |",
         "| --- | --- | ---: | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: |",
@@ -245,12 +420,59 @@ def write_evaluation_report(
         ]
         match = {True: "일치", False: "불일치", None: "—"}[record["behavior_match"]]
         lines.append(
-            f"| {qid} | {status} | {recall} | {precision} | {covered} | {expected} | {observed} | {match} | {' | '.join(values)} |"
+            f"| {_question_link(qid)} | {status} | {recall} | {precision} | {covered} | {expected} | {observed} | {match} | {' | '.join(values)} |"
         )
-        details.extend(["", "<details>", f"<summary>{qid} · {status}</summary>"])
-        details.extend(_answer_details(question, answers.get(qid, {})))
-        details.extend(_evaluation_details(record))
-        details.append("</details>")
+        details.extend(_heading(qid, status))
+        details.extend(
+            [
+                escape(question["question"], quote=False),
+                "",
+                f"[기대 답변·실제 답변·출처표 보기](../../answers/answers.md#{_anchor(qid)})",
+                "",
+                f"리콜 {recall} · 프리시전 {precision} · 전체 확보 {covered} · 기대 행동 {expected} · 실제 행동 {observed} · {match}",
+                "",
+            ]
+        )
+        run = answers.get(qid, {})
+        sources = {
+            row["citation_id"]: row
+            for row in describe_sources(run)
+            if row["citation_id"]
+        }
+        cited = {
+            match.group(1) or match.group(2)
+            for match in _CITATION.finditer(run.get("answer") or "")
+        }
+        labels = [
+            _source_label(qid, source)
+            for cid, source in sources.items()
+            if cid in cited
+        ]
+        if labels:
+            details.extend(["**답변에 인용된 출처**", "", " / ".join(labels), ""])
+        details.extend(_evaluation_details(record, sources))
     path = directory / "evaluations.md"
     save_text(path, "\n".join(lines + details) + "\n")
     return path
+
+
+def rebuild_reports(experiment_directory: str | Path) -> list[Path]:
+    """저장된 실험과 평가 JSON에서 Markdown만 다시 생성한다."""
+    directory = Path(experiment_directory)
+    manifest, questions, runs, documents = load_snapshot(directory)
+    items = questions.to_dict(orient="records")
+    by_id = {question["question_id"]: question for question in items}
+    records = frame_records(runs)
+    answers = {run["question_id"]: run for run in records}
+    paths = [write_answer_report(directory / "answers", items, records, documents)]
+    for path in sorted((directory / "evaluations").glob("*/evaluations.json")):
+        evaluation = load_json(path.parent / "manifest.json")
+        if any(
+            evaluation[key] != manifest[key]
+            for key in ("experiment_id", "dataset_sha256", "corpus_sha256")
+        ):
+            raise ValueError(f"실험과 평가 기록이 일치하지 않습니다. {path.parent}")
+        results = load_json(path)
+        selected = [by_id[row["question_id"]] for row in results]
+        paths.append(write_evaluation_report(path.parent, selected, answers, results))
+    return paths

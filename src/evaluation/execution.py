@@ -102,7 +102,13 @@ def _case_record(question, capture, events, elapsed, status, error):
 
 
 def run_cases(
-    questions: pd.DataFrame, rag_config, directory: Path, *, progress=None
+    questions: pd.DataFrame,
+    rag_config,
+    directory: Path,
+    *,
+    documents: pd.DataFrame | None = None,
+    progress=None,
+    retriever=None,
 ) -> None:
     """체인을 한 번 열고 질문을 독립 실행한다. 실패는 저장하고 다음 질문을 처리한다.
 
@@ -112,9 +118,18 @@ def run_cases(
     items = questions.to_dict(orient="records")
     records = []
     answers = directory / "answers"
+    if documents is None:
+        documents = (
+            pd.DataFrame(load_corpus(directory / "documents")).set_index("document_id")
+            if any(item.get("evidence_groups") for item in items)
+            else pd.DataFrame()
+        )
     save_json(answers / "answers.json", records)
-    write_answer_report(answers, items, records)
-    with open_rag_chain(rag_config, capture=capture) as chain:
+    write_answer_report(answers, items, records, documents)
+    chain_options = {"capture": capture}
+    if retriever is not None:
+        chain_options["retriever"] = retriever
+    with open_rag_chain(rag_config, **chain_options) as chain:
         for question in items:
             capture.clear()
             started = perf_counter()
@@ -161,6 +176,6 @@ def run_cases(
                     )
                     records.append(record)
                     save_json(answers / "answers.json", records)
-                    write_answer_report(answers, items, records)
+                    write_answer_report(answers, items, records, documents)
             if progress is not None:
                 progress(question["question_id"], status)

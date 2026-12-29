@@ -18,9 +18,9 @@
   data/processed/benchmark/measure/full94_summary.csv     도구별 합계
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/measure_parser_benchmark.py score
-    uv run python experiments/measure_parser_benchmark.py speed
-    uv run python experiments/measure_parser_benchmark.py full [olefile|kordoc]
+    uv run python notebooks/experiments/parsing_benchmark/measure_parser_benchmark.py score
+    uv run python notebooks/experiments/parsing_benchmark/measure_parser_benchmark.py speed
+    uv run python notebooks/experiments/parsing_benchmark/measure_parser_benchmark.py full [olefile|kordoc]
 """
 import json
 import re
@@ -30,7 +30,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 BENCH = ROOT / "data" / "processed" / "benchmark"
 MEASURE = BENCH / "measure"
 TOOLS = ["olefile", "kordoc"]

@@ -245,8 +245,10 @@ def test_full_pipeline_with_real_chroma_and_context(
         text = "\n".join(block["text"] for block in messages[1].content_blocks)
         assert "제출 방식은?" in text
         assert "전자조달시스템으로 제출합니다." in text
+        assert "[D1] 문서 메타데이터" in text
+        assert "[C1] 청크 원문" in text
         return AIMessage(
-            content="전자조달시스템으로 제출합니다. [C2]",
+            content="전자조달시스템으로 제출합니다. [C1]",
             response_metadata={"model_name": config.generation.model},
             usage_metadata={
                 "input_tokens": 100,
@@ -261,7 +263,7 @@ def test_full_pipeline_with_real_chroma_and_context(
     chain = open_chain(config)
     with caplog.at_level(logging.INFO, logger="src.rag"):
         result = pipeline.run_rag("제출 방식은?", chain)
-    assert result.answer == "전자조달시스템으로 제출합니다. [C2]"
+    assert result.answer == "전자조달시스템으로 제출합니다. [C1]"
     assert [source["evidence_type"] for source in result.sources] == [
         "metadata",
         "content",

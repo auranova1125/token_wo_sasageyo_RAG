@@ -1,0 +1,32 @@
+# 프로젝트 문서
+
+설치와 실행 명령은 [프로젝트 README](../README.md)에서 확인한다. 모듈별 함수와 입출력은 [파싱](../src/parsing/MODULE_GUIDE.md) · [데이터 준비](../src/data_pipeline/MODULE_GUIDE.md) · [RAG](../src/rag/MODULE_GUIDE.md) · [평가](../src/evaluation/MODULE_GUIDE.md) · [공통 기능](../src/common/MODULE_GUIDE.md)에 정리했다.
+
+## 실행 가이드
+
+| 문서 | 확인할 내용 |
+| --- | --- |
+| [데이터 경로와 파일 규격](guides/data_layout.md) | 원본, 파싱 JSON, 이미지, 벡터 DB의 위치와 공유 범위 |
+| [rag 베이스라인 설계](guides/rag_baseline.md) | 검색 설정, 컨텍스트 구성, 답변과 인용 규칙 |
+| [실행 로그 조회와 분석](guides/logging_guide.md) | 실행 ID로 검색 결과, 답변, 토큰 사용량과 실패 원인 추적 |
+
+## 실험 보고서
+
+RAG 실험은 [평가 질문 30개](../evaluation/questions.md)와 [채점 기준](../evaluation/rubrics.md)을 사용한다. 각 보고서에 실험 조건, 결과와 재현 방법을 기록했다.
+
+| 문서 | 확인할 내용 |
+| --- | --- |
+| [rag 베이스라인 평가](experiments/rag_baseline_evaluation.md) | k=5의 검색·답변 성능과 문항별 실패 사례 |
+| [rag 검색 개수 비교 실험](experiments/rag_top_k_evaluation.md) | k=5·10·20의 성능과 토큰 사용량, k=10을 선택한 근거 |
+| [rag 텍스트 청크 크기별 DB 구축](../notebooks/experiments/topk_chunk/chunk_size_index.ipynb) | [후보 선정 EDA](../notebooks/experiments/topk_chunk/chunk_size_eda.ipynb)와 1,500·500·150·100·80·50자 조건의 파이프라인 실행 및 검증 |
+| [rag 텍스트 청크 크기 비교](experiments/rag_chunk_size_evaluation.md) | [평가 노트북](../notebooks/experiments/topk_chunk/chunk_size_evaluation.ipynb)에서 비교한 여섯 조건과 500자·중첩 50자·k=10 선택 근거 |
+| [hwp 파서 비교 실험](experiments/parser_comparison.md) | olefile과 kordoc의 추출 품질, 처리 시간과 한계 |
+
+## 파싱 기록
+
+| 문서 | 확인할 내용 |
+| --- | --- |
+| [별지·붙임·별첨의 절 제목 인식 규칙](parsing/attachment_headings.md) | 제목 판별 규칙과 HWP·PDF 14건의 검증 결과 |
+| [llm 절 제목 판별 흐름도 설계안](parsing/heading_pipeline_brief.md) | 2026년 12월의 설계안과 규칙 방식 비교 절차 |
+
+현재 파싱 구현은 [주요 알고리즘](../src/parsing/ALGORITHMS.md)에서 확인한다.

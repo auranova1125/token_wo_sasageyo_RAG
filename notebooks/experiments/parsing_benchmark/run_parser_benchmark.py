@@ -7,8 +7,8 @@
   data/processed/benchmark/extract/kordoc_log.csv  kordoc 보완 기록 (계획서 3-3절)
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/run_parser_benchmark.py            # 두 도구 모두
-    uv run python experiments/run_parser_benchmark.py olefile    # 하나만
+    uv run python notebooks/experiments/parsing_benchmark/run_parser_benchmark.py            # 두 도구 모두
+    uv run python notebooks/experiments/parsing_benchmark/run_parser_benchmark.py olefile    # 하나만
 """
 import json
 import sys
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from src.parsing.extractors.kordoc_extractor import extract_with_kordoc
 from src.parsing.extractors.olefile.extractor import extract_olefile

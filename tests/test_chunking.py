@@ -60,6 +60,18 @@ def test_long_korean_body_splits_with_overlap_without_losing_content():
     assert chunks["block_id"].eq("text-001").all()
 
 
+def test_trailing_space_does_not_create_an_empty_embedding_input():
+    document = load_documents(SAMPLE)[0]
+    block = next(block for block in document["blocks"] if block["type"] == "text")
+    document["blocks"] = [block]
+    block["content"] = "가" * 80 + " "
+
+    chunks = chunk_document(document, chunk_size=80, chunk_overlap=8)
+
+    assert chunks["content"].tolist() == ["가" * 80]
+    assert chunks["sequence_in_block"].tolist() == [0]
+
+
 def test_large_tables_schedules_and_diagrams_are_not_split():
     document = load_documents(SAMPLE)[0]
     document["blocks"] = [

@@ -1,4 +1,4 @@
-# 데이터 경로 규격
+# 데이터 경로와 파일 규격
 
 원본 문서·파싱 JSON·추출 이미지·Chroma DB를 연결하기 위한 폴더와 파일명 규칙이다.
 모든 경로는 프로젝트 루트를 기준으로 한다. 실제 데이터와 생성된 DB는 Git 추적에서 제외하며, `data/synthetic_examples/`의 합성 예시 원본과 이 규격 문서는 Git으로 관리한다.
@@ -42,12 +42,12 @@ data/
 | `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
 | `data/synthetic_examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
-로그는 데이터와 분리해 `artifacts/logs/data_pipeline.jsonl`, `artifacts/logs/rag.jsonl`에 기록한다.
+실행 로그는 `artifacts/logs/`에 모은다. 파싱은 `parsing.jsonl`, 적재는 `data_pipeline.jsonl`, 질답은 `rag.jsonl`, 평가는 `evaluation.jsonl`에 기록한다.
 두 파일은 Git 추적에서 제외한다. RAG의 CLI·노트북 실행은 같은 파일에 누적하며 질문별 `run_id`로 구분한다.
-로그 형식과 조회는 [공통 모듈 가이드](../src/common/MODULE_GUIDE.md)를 따른다.
-실행별 검색·컨텍스트·답변·오류를 추적하는 절차는 [로그 조회·분석 가이드](LOGGING_GUIDE.md)에 정리한다.
+로그 형식과 조회는 [공통 모듈 가이드](../../src/common/MODULE_GUIDE.md)를 따른다.
+실행별 검색·컨텍스트·답변·오류를 추적하는 절차는 [로그 조회·분석 가이드](logging_guide.md)에 정리한다.
 
-## Git 추적 범위
+## git 추적 범위
 
 `data/` 아래에서는 `synthetic_examples/`의 합성 JSON·HTML·질문 목록·이미지만 공유한다. 실제 원본·문서 목록·파싱 결과·추출 이미지와 모든 벡터 DB는 공유 대상에서 제외한다.
 
@@ -55,7 +55,7 @@ data/
 
 Git 추적 예외는 파일을 추가할 수 있게 하는 설정이며 자동 스테이징·커밋을 뜻하지 않는다. 이미 제외 규칙과 별개로 추적 중인 파일이 있다면 규칙 변경만으로 추적이 해제되지는 않는다.
 
-## 문서 ID와 파일명
+## 문서 id와 파일명
 
 `document_id`는 `F000`~`F099` 범위의 문자열이다. 형식은 `F0[0-9]{2}`이다.
 각 ID와 실제 원본의 대응은 팀에서 확정한 목록을 따른다.
@@ -76,7 +76,7 @@ document_id: F001
 이 문서의 `F001`은 이름 규격을 설명하는 예시이며 특정 실제 원본에 ID를 배정한 것이 아니다.
 데이터 파이프라인의 JSON 입력 검증은 ID 범위와 JSON 파일명의 일치를 검사하며 목록의 원본 대응까지 확인하지 않는다. 파싱 파이프라인은 CSV와 원본 파일명을 매칭하고 목록에 등록되지 않은 파일은 실패로 기록한다.
 
-## JSON 안의 파일 참조
+## json 안의 파일 참조
 
 파일 참조는 프로젝트 루트 기준 상대 경로와 `/` 구분자를 사용한다.
 각자의 컴퓨터에만 유효한 절대 경로와 파싱 JSON 파일 위치 기준의 상대 경로는 사용하지 않는다.
@@ -114,7 +114,7 @@ RAG는 `{image_directory}/{document_id}/{content}`를 조합하고 파일을 읽
 ```
 
 위 JSON은 경로 필드의 발췌 예시다. 전체 입력에는 `metadata`의 필수 필드도 필요하다.
-입력 형식은 [data_pipeline 모듈 가이드](../src/data_pipeline/MODULE_GUIDE.md)를 따른다.
+입력 형식은 [data_pipeline 모듈 가이드](../../src/data_pipeline/MODULE_GUIDE.md)를 따른다.
 파싱 시 변환된 파일명을 기록하고 본문 이미지에 검색용 캡션을 생성한다. 빈 문자열은 의도적인 검색 제외를 뜻한다.
 
 파싱 JSON의 `source_path`는 원본 파일을 가리키며, 검색 결과의 `parsed_document_file`은 `{document_id}.json`이다.

@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -22,21 +22,29 @@ from .schemas import RagContext, RagResult, RagState, RetrievedChunk
 
 @contextmanager
 def open_rag_chain(
-    config: RagConfig, *, capture: dict[str, Any] | None = None
+    config: RagConfig,
+    *,
+    capture: dict[str, Any] | None = None,
+    retriever: Callable[[str], pd.DataFrame] | None = None,
 ) -> Iterator[Runnable[RagState, RagResult]]:
     """검증한 설정으로 재사용할 동기 RAG 체인을 열고 종료 시 API 연결을 닫는다.
 
     `with open_rag_chain(config) as chain` 안에서 run_rag()를 반복 호출한다.
     초기화·질문 처리 실패와 KeyboardInterrupt에도 클라이언트를 닫고 예외를 전달한다.
     capture를 지정하면 완료한 단계의 중간값을 담는다. 반복 실행 전 호출자가 비운다.
+    retriever를 지정하면 필터와 DB 검색을 건너뛰고 저장된 순위로 답변을 생성한다.
     메타데이터 필터를 켜면 고른 문서에서만 검색하고, 고르지 못하면 안내 문구로 답한다.
     """
-    collection = open_collection(config.retrieval)
+    collection = open_collection(config.retrieval) if retriever is None else None
     api_client = OpenAI(timeout=60.0, max_retries=2)
     try:
         model = create_model(config.generation, client=api_client)
         metadata_filter = None
-        if config.metadata_filter is not None and config.metadata_filter.enabled:
+        if (
+            retriever is None
+            and config.metadata_filter is not None
+            and config.metadata_filter.enabled
+        ):
             metadata_filter = MetadataFilter(config.metadata_filter, client=api_client)
 
         def selection_step(state):
@@ -53,6 +61,9 @@ def open_rag_chain(
             selection = state["selection"]
             if stop_message(state) is not None:
                 chunks = pd.DataFrame(columns=list(RetrievedChunk.__annotations__))
+            elif retriever is not None:
+                chunks = retriever(state["question"])
+                log_event(__name__, "retrieval_reused", result_count=len(chunks))
             else:
                 chunks = retrieve_chunks(
                     state["question"],

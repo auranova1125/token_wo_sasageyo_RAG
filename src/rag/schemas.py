@@ -31,7 +31,7 @@ class RetrievedChunk(TypedDict):
 class SourceReference(TypedDict):
     """컨텍스트의 인용 식별자와 원본 연결 정보. 메타데이터는 블록에 귀속하지 않는다."""
 
-    citation_id: str  # C1, C2, ...; 한 질문의 컨텍스트 안에서 고유
+    citation_id: str  # D1, D2, ...는 문서 메타데이터, C1, C2, ...는 청크 검색 순위
     evidence_type: Literal["content", "metadata", "image"]
     document_id: str
     file_name: str | None

@@ -22,7 +22,7 @@
 | `src/common/` | 공유 문서 형식·임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
 | `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
 | `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/baseline/data_pipeline.ipynb), [RAG](notebooks/baseline/rag.ipynb) |
-| `docs/` | 데이터 경로와 베이스라인 선택 기준 | [데이터 규격](docs/DATA_LAYOUT.md), [RAG 기준·실험 변인](docs/RAG_BASELINE.md) |
+| `docs/` | 실행 가이드, 실험 보고서, 파싱 기록 | [문서 목차](docs/index.md), [데이터 규격](docs/guides/data_layout.md), [RAG 기준](docs/guides/rag_baseline.md) |
 | `tests/` | 모의 API와 임시 DB를 사용하는 동작 검증 | 아래 검증 명령 참고 |
 
 파싱과 캡션 생성은 이 두 파이프라인의 선행 작업이다. 모듈 사이의 필드·자료형은 각 `schemas.py`, 처리 의미와 실패 정책은 모듈 가이드와 함수 독스트링을 기준으로 한다.
@@ -38,7 +38,7 @@ cp .env.example .env
 
 `.env`에 `OPENAI_API_KEY`를 설정한다. 적재·질답 CLI와 노트북이 자동으로 읽으며 이미 설정된 환경변수는 유지한다. 저장된 청크 조회에는 API 키가 필요하지 않다.
 
-기본 설정은 실제 원본과 파싱 결과를 사용한다. 합성 예시 자료는 `data/synthetic_examples/`에 보관한다. 벡터 DB는 적재 명령으로 생성하거나 별도로 공유받는다. 실제 원본·파싱 데이터는 계속 Git에서 제외한다. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/DATA_LAYOUT.md)을 따른다.
+기본 설정은 실제 원본과 파싱 결과를 사용한다. 합성 예시 자료는 `data/synthetic_examples/`에 보관한다. 벡터 DB는 적재 명령으로 생성하거나 별도로 공유받는다. 실제 원본·파싱 데이터는 계속 Git에서 제외한다. 입력·이미지·DB의 위치는 [데이터 경로 규격](docs/guides/data_layout.md)을 따른다.
 
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ uv run --locked python -m src.data_pipeline show-chunk <청크ID>
 uv run --locked python main.py
 ```
 
-질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. 출처의 `C1` 등은 컨텍스트 인용 ID이며 검색 순위가 아니다. 질문마다 대화 이력 없이 독립적으로 처리한다.
+질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. `D1`은 첫 번째 문서의 메타데이터, `C1`은 검색 1위 청크를 가리킨다. 질문마다 대화 이력 없이 독립적으로 처리한다.
 
 CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
 
@@ -110,7 +110,7 @@ CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처�
 
 두 파일의 `token_usage` 이벤트에 API 응답의 토큰 사용량을 기록한다. RAG 노트북에서는 질문별 임베딩·답변 생성의 입력·출력·합계를 확인할 수 있다.
 
-상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 한국 시간(Asia/Seoul, UTC+09:00)이다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/LOGGING_GUIDE.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
+상세 이벤트는 JSONL 파일에 기록하고, 터미널에는 경고·오류를 짧게 표시한다. RAG 노트북에서 `run_id`로 CLI 실행도 선택해 살펴볼 수 있다. 로그 조회와 결과 확인 셀은 API를 호출하지 않는다. 기록 시각은 한국 시간(Asia/Seoul, UTC+09:00)이다. 질문 선택부터 검색·컨텍스트·답변·실패 추적까지의 절차는 [로그 조회·분석 가이드](docs/guides/logging_guide.md), 함수와 저장 형식은 [공통 모듈 가이드](src/common/MODULE_GUIDE.md)를 참고한다.
 
 ## 개발과 검증
 
@@ -160,7 +160,9 @@ nbstripout --status
 
 [평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
 
-실험 결과는 `artifacts/experiments/{실험 ID}/answers/`에 저장한다. `RUN_EVALUATION = True`로 실행하면 검색·컨텍스트 지표를 계산하고 LLM-as-a-Judge 방식으로 답변을 평가한다. `evaluations/{평가 ID}/`에 문항별 지표와 판정 이유를 저장한다. 자세한 실행 절차는 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md), 결과 분석은 [베이스라인 노트북](notebooks/baseline/baseline_evaluation.ipynb)과 [평가 보고서](docs/RAG_BASELINE_EVALUATION.md)에서 확인한다.
+실험 결과는 `artifacts/experiments/{실험 ID}/answers/`에 저장한다. `RUN_EVALUATION = True`로 실행하면 검색·컨텍스트 지표를 계산하고 LLM-as-a-Judge 방식으로 답변을 평가한다. `evaluations/{평가 ID}/`에 문항별 지표와 판정 이유를 저장한다. 자세한 실행 절차는 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)에서 확인한다.
+
+후속 실험의 기준은 **본문 500자 · 중첩 50자 · k=10**이다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag_baseline_evaluation.md), [검색 개수 비교](docs/experiments/rag_top_k_evaluation.md), [청크 크기 비교](docs/experiments/rag_chunk_size_evaluation.md)에 정리했다.
 
 ## kordoc 파싱 환경
 

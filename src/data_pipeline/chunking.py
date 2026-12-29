@@ -70,7 +70,18 @@ def chunk_document(
                     reason="empty_text_content",
                 )
                 continue
-            content_segments = splitter.split_text(block["content"])
+            # 긴 본문 끝의 공백만 별도 조각으로 남을 수 있다.
+            segments = splitter.split_text(block["content"])
+            content_segments = [segment for segment in segments if segment.strip()]
+            if len(content_segments) != len(segments):
+                log_event(
+                    __name__,
+                    "chunk_skipped",
+                    context=block,
+                    document_id=document["document_id"],
+                    reason="empty_text_segment",
+                    skipped_count=len(segments) - len(content_segments),
+                )
         elif (
             block["type"] == "image"
             and block.get("attributes", {}).get("generated_image_caption") == ""

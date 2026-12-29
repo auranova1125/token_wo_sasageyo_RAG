@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 from pathlib import Path
 
+import pandas as pd
 from openai import OpenAI
 
 from src.common.logging_utils import log_event
@@ -19,6 +20,7 @@ from .results import (
     create_experiment,
     frame_records,
     load_answers,
+    load_json,
     load_snapshot,
     save_json,
     update_manifest,
@@ -39,10 +41,52 @@ def run_experiment(config: EvaluationConfig, *, progress=None) -> Path:
     )
     documents = load_corpus(config.documents_directory)
     index = inspect_index(rag_config, documents)
+    return run_prepared_experiment(
+        config,
+        rag_config,
+        questions,
+        documents,
+        index,
+        progress=progress,
+    )
+
+
+def run_prepared_experiment(
+    config,
+    rag_config,
+    questions,
+    documents,
+    index,
+    *,
+    progress=None,
+    retriever=None,
+    search_directory=None,
+    baseline=None,
+) -> Path:
+    """검증한 자료로 실험을 저장하고, 지정한 경우 고정 검색 결과를 재사용한다."""
     directory = create_experiment(config, rag_config, questions, documents, index)
+    if search_directory is not None:
+        update_manifest(
+            directory,
+            topk_search_id=search_directory.name,
+            baseline_id=baseline["experiment_id"],
+        )
+        if (
+            load_json(directory / "manifest.json")["corpus_sha256"]
+            != baseline["corpus_sha256"]
+        ):
+            update_manifest(directory, status="failed")
+            raise ValueError("기준 실험과 원본 이미지가 다릅니다.")
     log_event(__name__, "evaluation_experiment_started", experiment_id=directory.name)
     try:
-        run_cases(questions, rag_config, directory, progress=progress)
+        run_cases(
+            questions,
+            rag_config,
+            directory,
+            documents=pd.DataFrame(documents).set_index("document_id"),
+            progress=progress,
+            retriever=retriever,
+        )
     except KeyboardInterrupt:
         update_manifest(directory, status="interrupted")
         raise

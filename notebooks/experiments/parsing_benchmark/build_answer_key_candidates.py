@@ -1,6 +1,6 @@
 """정답지(answer_key.csv) 후보를 자동으로 채운다. 사람이 한컴오피스로 원본과 대조해 확정해야 한다.
 
-입력: data/processed/benchmark/hancom/D01.txt ~ D10.txt (experiments/hancom_export_text.py 결과)
+입력: data/processed/benchmark/hancom/D01.txt ~ D10.txt (notebooks/experiments/parsing_benchmark/hancom_export_text.py 결과)
 출력: data/processed/benchmark/answer_key.csv  (10문서 × 5항목 = 50줄, RFP 내용이므로 .gitignore 대상)
 
 - 항목마다 '이름 : 값' 형태의 줄을 우선순위 순서로 찾아 첫 번째 것을 후보로 쓴다.
@@ -9,7 +9,7 @@
 - 이미 answer_key.csv가 있으면 덮어쓰지 않는다 (사람이 채운 내용 보호). 다시 만들려면 --force.
 
 실행 (프로젝트 루트에서):
-    uv run python experiments/build_answer_key_candidates.py
+    uv run python notebooks/experiments/parsing_benchmark/build_answer_key_candidates.py
 """
 import re
 import sys
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 BENCH = ROOT / "data" / "processed" / "benchmark"
 OUT = BENCH / "answer_key.csv"
 
