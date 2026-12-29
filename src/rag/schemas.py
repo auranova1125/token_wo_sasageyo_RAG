@@ -6,6 +6,8 @@ from langchain_core.messages.content import ImageContentBlock, TextContentBlock
 
 from src.common.schemas import BlockType, DocumentMetadata, PositionInfo
 
+from .metadata_filter import DocumentSelection
+
 
 class RetrievedChunk(TypedDict):
     """검색 결과 DataFrame 한 행. 벡터 대신 본문과 원본 연결 정보를 유지한다."""
@@ -61,6 +63,7 @@ class RagState(TypedDict):
     """LCEL assign이 단계별 결과를 추가하는 내부 상태. 질문 사이에는 공유하지 않는다."""
 
     question: str
+    selection: NotRequired[DocumentSelection | None]
     chunks: NotRequired[pd.DataFrame]
     context: NotRequired[RagContext]
     answer: NotRequired[str]

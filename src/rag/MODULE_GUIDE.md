@@ -10,8 +10,9 @@
 | --- | --- | --- |
 | `config.py` | `load_config(path, *, project_root)` | YAML → 검증된 `RagConfig`. DB·API는 열지 않음 |
 | `schemas.py` | `RetrievedChunk`, `RagContext`, `SourceReference`, `RagResult`, `RagState` | 행·메시지·출처·반환값·내부 상태의 형식 |
+| `metadata_filter.py` | `MetadataFilter(config, *, client).select(question)` | 질문 → `DocumentSelection`. LLM이 뽑은 조건으로 검색할 문서를 고르거나, 고르지 못하면 안내 문구를 반환 |
 | `retrieval.py` | `open_collection(config)` | `RetrievalConfig` → 호환성을 확인한 기존 Chroma 컬렉션 |
-| `retrieval.py` | `retrieve_chunks(question, *, config, collection, client)` | 질문·기존 리소스 → 검색 순서의 청크 DataFrame |
+| `retrieval.py` | `retrieve_chunks(question, *, config, collection, client, document_ids=None)` | 질문·기존 리소스 → 검색 순서의 청크 DataFrame. `document_ids`를 주면 그 문서 안에서만 검색 |
 | `context.py` | `build_context(chunks, config, *, project_root)` | 검색 DataFrame → `RagContext(content, sources)` |
 | `generation.py` | `create_model(config, *, client)` | 생성 설정·호출자 소유 OpenAI 클라이언트 → 재사용할 `ChatOpenAI` |
 | `generation.py` | `build_messages(question, context)` | 질문·컨텍스트 → 시스템·사용자 메시지 목록 |
@@ -25,6 +26,7 @@
 open_rag_chain(config): 컬렉션·동기 API 클라이언트·모델 준비
   run_rag(question, chain)
     question
+      → assign(selection = MetadataFilter.select(...))  # 필터를 끄면 None. 안내 문구가 있으면 검색·답변 모델 호출을 건너뜀
       → assign(chunks = retrieve_chunks(...))
       → assign(context = build_context(...))
       → assign(answer = generate_answer(...))
@@ -62,13 +64,14 @@ CLI는 `ExitStack`으로 전체 질문 루프의 연결 수명을 관리한다. 
 
 ## 설정과 데이터 계약
 
-설정 파일은 프로젝트 루트의 `configs/` 바로 아래에 둔다. `RagConfig`는 프로젝트 루트와 세 설정으로 구성한다.
+설정 파일은 프로젝트 루트의 `configs/` 바로 아래에 둔다. `RagConfig`는 프로젝트 루트와 아래 설정으로 구성한다. `metadata_filter`는 선택 설정이며, 없으면 필터를 쓰지 않는다.
 
 | 설정 | 항목 |
 | --- | --- |
 | `RetrievalConfig` | `persist_directory`, `collection_name`, `embedding_model`, `top_k`, `distance_metric` |
 | `ContextConfig` | `metadata_fields`, 프로젝트 기준 상대 `image_directory` |
 | `GenerationConfig` | `model` |
+| `MetadataFilterConfig` | `enabled`, `model`, `documents_directory`(파싱 문서 위치) |
 
 DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 절대 경로·프로젝트 밖 경로를 허용하지 않는다. 설정 로딩은 DB를 만들지 않는다. DB를 열 때 컬렉션의 모델·차원·실제 HNSW 거리 기준을 검증한다. 저장 단계와 검색 단계의 설정이 맞아야 한다.
 
@@ -83,7 +86,7 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 검색 결과의 `metadata`, `position`, `attributes`는 딕셔너리다. 저장 조회 `read_chunks()`와 같은 디코더를 사용한다. `rank`는 Chroma 검색 순서이며 1부터 시작한다. 손상된 행이 제외돼도 원래 순위를 유지한다. 빈 결과에도 `RetrievedChunk` 컬럼을 유지한다.
 
-검색은 공통 `embed_texts()`로 질문을 임베딩해 `collection.query()`에 직접 전달한다. 기준 검색은 전체 타입 통합·`top_k=5`·cosine 거리이며 `distance = 1 - cosine_similarity`다. 작은 값이 가까우며 거리만으로 답변 정확성을 판단하지 않는다. 빈 컬렉션은 임베딩 API를 호출하지 않는다.
+검색은 공통 `embed_texts()`로 질문을 임베딩해 `collection.query()`에 직접 전달한다. 기준 검색은 전체 타입 통합·`top_k=10`·cosine 거리이며 `distance = 1 - cosine_similarity`다. 작은 값이 가까우며 거리만으로 답변 정확성을 판단하지 않는다. 빈 컬렉션은 임베딩 API를 호출하지 않는다.
 
 ## 컨텍스트와 출처
 
