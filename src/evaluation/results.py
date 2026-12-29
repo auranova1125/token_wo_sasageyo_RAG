@@ -41,18 +41,20 @@ def fingerprint(value: Any) -> str:
     return hashlib.sha256(canonical_json(value).encode()).hexdigest()
 
 
-def save_json(path: Path, value: Any) -> None:
-    """JSON을 임시 파일에 기록한 뒤 교체한다. 다른 실험의 파일은 변경하지 않는다."""
+def save_text(path: Path, text: str) -> None:
+    """실행 도중 열어도 완성된 파일만 보이도록 임시 파일을 교체한다."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(
-            value, ensure_ascii=False, indent=2, allow_nan=False, default=_json_default
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
+
+
+def save_json(path: Path, value: Any) -> None:
+    """실험 기록을 JSON으로 저장한다."""
+    text = json.dumps(
+        value, ensure_ascii=False, indent=2, allow_nan=False, default=_json_default
+    )
+    save_text(path, text + "\n")
 
 
 def load_json(path: str | Path) -> Any:

@@ -141,6 +141,11 @@ def test_automatic_evaluation_records_reason_tokens_and_skips_missing_answers(
         "skipped",
     ]
     assert records[0]["total_tokens"] == 30
+    report = (directory / "automatic.md").read_text()
+    assert "완료 2건 · 건너뜀 8건" in report
+    assert "원문에 근거한 답변 [C1]" in report
+    assert "원문 근거와 일치" in report
+    assert "| S009 | 건너뜀 |" in report
     assert len(records[0]["run_id"]) == 8
     assert client.responses.parse.call_count == 2
     request = client.responses.parse.call_args.kwargs
@@ -161,6 +166,10 @@ def test_model_failure_is_not_zero_and_next_case_still_runs(experiment, model):
     assert records[0]["status"] == "error"
     assert records[0]["judgment"] is None
     assert records[1]["status"] == "completed"
+    report = (directory / "automatic.md").read_text()
+    assert "| S001 | 오류 |" in report
+    assert "가짜 채점 오류" in report
+    assert "S003" not in report
 
 
 def test_all_skipped_does_not_even_open_api_client(experiment, model):
@@ -178,6 +187,7 @@ def test_interrupt_preserves_partial_score_and_closes_client(experiment, model):
     directory = next((experiment / "evaluations").iterdir())
     assert load_json(directory / "cases.json")[0]["status"] == "interrupted"
     assert load_json(directory / "manifest.json")["status"] == "interrupted"
+    assert "중단 1건" in (directory / "automatic.md").read_text()
     client.__exit__.assert_called_once()
 
 

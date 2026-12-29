@@ -28,6 +28,8 @@
 
 ### 2. 검색 결과와 답변 확인
 
+실험을 실행하거나 저장된 실험을 선택하면 노트북에 `answers.md`가 표시된다. 문항별 상태·소요 시간·토큰 수를 확인하고 문항 ID를 펼쳐 기대 답변과 실제 답변, 모델에 전달한 출처를 비교할 수 있다.
+
 **질문별 답변·검색 청크·실제 컨텍스트 확인**에서 기대 답변과 실제 답변을 비교한다. 검색표의 `rank`는 순위이고, `C1` 같은 인용 ID는 답변에 전달한 출처 번호다. `selected_chunk_id`를 입력하면 해당 청크의 원문과 임베딩 입력을 볼 수 있다. `SHOW_CONTEXT = True`이면 모델이 받은 본문과 이미지도 표시한다.
 
 **검색·컨텍스트 채점**에서 `RUN_RETRIEVAL_EVALUATION = True`로 실행한다. 기본 검색 설정은 `top_k = 5`이며 저장된 순위를 기준으로 k=1·3·5를 평가한다. `retrieval_scores`에서 질문별 점수를 보고, `evidence_scores`에서 선택한 질문의 근거 그룹별 충족 여부를 확인한다.
@@ -46,6 +48,8 @@ automatic_question_ids = ["Q01", "Q05", "Q09"]  # None이면 실험의 모든 �
 채점 모델은 `configs/evaluation.yaml`의 `judge_model`에서 선택한다. 완료된 답변마다 질문·기대 답변·허용 응답 행동·정답 원본·실제 컨텍스트·생성 답변을 한 번에 보내 다섯 항목을 채점한다. 이미지 정답과 실제로 전달한 이미지는 구분해 첨부한다. 답변 생성에 실패한 질문은 `skipped`로 기록한다.
 
 출력 표에서 `score`와 `reason`을 함께 읽고 `evidence`와 `issues`로 판단 근거와 오류 유형을 확인한다. `automatic_cases`에는 문항별 실행 상태·오류·소요 시간·채점 토큰 수가 있다. `automatic_evaluation_directory`가 이번 채점 결과의 경로다.
+
+자동 평가 셀은 선택한 문항의 `automatic.md`를 바로 표시한다. 요약 표에서 기대 행동과 관찰 행동, 다섯 항목의 점수를 비교하고 문항 ID를 펼쳐 실제 답변과 항목별 판정 이유를 확인한다.
 
 **이미 저장한 점수만 확인할 때**는 `RUN_AUTOMATIC_EVALUATION = False`로 두고 실험의 평가 목록에서 `kind`가 `automatic`인 행의 `directory`를 `automatic_evaluation_directory`에 넣는다. 검색 평가도 같은 방식으로 `retrieval_evaluation_directory`를 지정한다.
 
@@ -145,14 +149,17 @@ DB는 미리 적재되어 있어야 한다. `inspect_index()`는 기존 RAG의 �
 artifacts/evaluation/{실험 ID}/
   manifest.json                 실행 조건·생성 프롬프트·내용 식별값·상태
   questions.json                당시 질문·기대 답변·정답 근거
+  answers.md                    문항별 답변·출처·실행 상태
   documents/{document_id}.json  당시 파싱 JSON
   images/{document_id}/         존재하는 원본 이미지 사본
   runs/0001.json                질문별 검색·실제 컨텍스트·답변·이벤트·사용량
   evaluations/
     retrieval_{ID}/             manifest.json, cases.json, groups.json
     human_{ID}/                 manifest.json, cases.json
-    automatic_{ID}/             manifest.json, cases.json
+    automatic_{ID}/             manifest.json, cases.json, automatic.md
 ```
+
+두 Markdown 보고서는 문항별 결과를 저장할 때마다 갱신한다. 중간에 멈추면 처리한 문항의 결과와 남은 문항의 미실행 상태를 파일에서 확인할 수 있다.
 
 실험·재채점마다 고유 폴더를 만들고 이전 결과를 덮어쓰지 않는다. 질문 ID를 파일명으로 사용하지 않는다. 질문별 결과는 실행 직후 저장한다. 문서·질문·이미지 스냅샷이 바뀌면 재채점을 거부한다.
 

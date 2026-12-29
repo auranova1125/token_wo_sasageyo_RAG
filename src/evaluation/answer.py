@@ -19,6 +19,7 @@ from src.common.logging_utils import (
 )
 
 from .prompts import JUDGE_PROMPT_VERSION, JUDGE_SYSTEM_PROMPT, load_rubric
+from .reports import write_automatic_report
 from .results import create_evaluation, load_snapshot, save_json, update_manifest
 from .schemas import CRITERIA, AnswerJudgment
 
@@ -243,10 +244,13 @@ def evaluate_answers(
         ),
     )
     records = []
+    items = selected.to_dict(orient="records")
+    run_records = runs.to_dict(orient="records")
+    write_automatic_report(directory, items, run_records, records)
     try:
         with ExitStack() as resources:
             client = None
-            for question in selected.to_dict(orient="records"):
+            for question in items:
                 matching = runs.loc[runs["question_id"].eq(question["question_id"])]
                 run = matching.iloc[0].to_dict() if not matching.empty else {}
                 record = {
@@ -260,6 +264,7 @@ def evaluate_answers(
                     record["error"] = "실행 완료된 답변이 없습니다."
                     records.append(record)
                     save_json(directory / "cases.json", records)
+                    write_automatic_report(directory, items, run_records, records)
                     if progress is not None:
                         progress(question["question_id"], record["status"])
                     continue
@@ -344,6 +349,7 @@ def evaluate_answers(
                             )
                         records.append(record)
                         save_json(directory / "cases.json", records)
+                        write_automatic_report(directory, items, run_records, records)
                 if progress is not None:
                     progress(question["question_id"], record["status"])
     except KeyboardInterrupt:

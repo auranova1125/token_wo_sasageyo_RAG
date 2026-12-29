@@ -108,6 +108,12 @@ def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake
     assert runs.iloc[0]["retrieved_chunks"][0]["content_chars"] == 2
     assert runs.iloc[1]["retrieved_chunks"] is None
     assert runs.iloc[1]["context"] is None
+    report = (tmp_path / "answers.md").read_text()
+    assert "완료 2건 · 오류 1건" in report
+    assert "답변 [C1]" in report
+    assert "합성 검색 실패" in report
+    assert "runs/0003.json" in report
+    assert "AA==" not in report
     assert fake_rag[1] == [True]
 
 
@@ -121,6 +127,9 @@ def test_interrupt_saves_current_case_and_closes_chain(tmp_path, fake_rag):
     with pytest.raises(KeyboardInterrupt):
         execution.run_cases(questions, None, tmp_path)
     assert load_runs(tmp_path)["status"].tolist() == ["interrupted"]
+    report = (tmp_path / "answers.md").read_text()
+    assert "중단 1건 · 미실행 1건" in report
+    assert "| S2 | 미실행 |" in report
     assert fake_rag[1] == [True]
 
 
