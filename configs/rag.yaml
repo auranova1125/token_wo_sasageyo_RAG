@@ -1,10 +1,11 @@
 retrieval:
-  persist_directory: data/vector_store_500
+  persist_directory: data/vector_store_500_section  # 섹션 벡터를 섞은 DB
   collection_name: rfp_chunks
   distance_metric: cosine
   embedding_model: text-embedding-3-small
   top_k: 10
   multi_query: true
+  guided_search: true  # C 개선안. false: 기준 멀티쿼리
   rerank: true  # RRF 상위 30개 → 유형별 후보 보강 → v4 리랭킹 10개
   rerank_types: [schedule, diagram, table]  # Type-aware RRF 2절
 

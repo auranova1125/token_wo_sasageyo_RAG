@@ -116,6 +116,60 @@ def _parse_query_result(result: QueryResult) -> pd.DataFrame:
     return pd.DataFrame(chunks, columns=list(RetrievedChunk.__annotations__))
 
 
+def search_vector(
+    vector: Sequence[float],
+    *,
+    collection: Collection,
+    top_k: int,
+    document_ids: Sequence[str] | None = None,
+    preferred_types: Sequence[str] = (),
+    bonus: float = 0.0,
+    contains: Sequence[str] = (),
+) -> pd.DataFrame:
+    """벡터 하나로 검색한다. preferred_types의 청크는 cosine 점수에 bonus를 더해 정렬한다.
+
+    가산점은 순위에만 쓰고 distance에는 원래 거리를 남긴다. contains를 주면 그중 하나라도
+    본문에 적힌 청크만 찾는다. 가산점이 같은 청크끼리는 거리순이 바뀌지 않으므로, 선호 타입과
+    나머지에서 top_k개씩 찾아 합치면 전체를 채점한 상위 top_k개와 같다.
+    """
+    scope = []
+    if document_ids is not None:
+        scope.append({"document_id": {"$in": list(document_ids)}})
+    text_filter = None
+    if contains:
+        terms = [{"$contains": term} for term in contains]
+        text_filter = terms[0] if len(terms) == 1 else {"$or": terms}
+    searches = [(scope, 0.0)]
+    if preferred_types and bonus:
+        types = list(preferred_types)
+        searches = [
+            ([*scope, {"type": {"$in": types}}], bonus),
+            ([*scope, {"type": {"$nin": types}}], 0.0),
+        ]
+
+    limit = min(top_k, collection.count())
+    fields = ("ids", "metadatas", "documents", "distances")
+    found = []
+    for conditions, added in searches if limit else ():
+        where = None
+        if conditions:
+            where = conditions[0] if len(conditions) == 1 else {"$and": conditions}
+        result = collection.query(
+            query_embeddings=[list(vector)],
+            n_results=limit,
+            where=where,
+            where_document=text_filter,
+            include=["documents", "metadatas", "distances"],
+        )
+        for row in zip(*(result[field][0] for field in fields), strict=True):
+            found.append((row[-1] - added, row))
+    found.sort(key=lambda item: item[0])
+    rows = [row for _, row in found[:top_k]]
+    return _parse_query_result(
+        {field: [[row[i] for row in rows]] for i, field in enumerate(fields)}
+    )
+
+
 def retrieve_chunks(
     question: str,
     *,

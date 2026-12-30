@@ -495,8 +495,10 @@ def test_partial_table_failure_preserves_index_and_retry_returns_whole_table(
     table["content"] = "항목 | 값\n사업비 | 50\n검수 | 완료"
     document["blocks"] = [table]
     pipeline_config.input_path.write_text(json.dumps(document, ensure_ascii=False))
+    # 표를 나눈 요청 수를 세므로 섹션 요청은 끈다.
     config = replace(
-        pipeline_config, embedding=replace(pipeline_config.embedding, batch_size=1)
+        pipeline_config,
+        embedding=replace(pipeline_config.embedding, batch_size=1, section_weight=0.0),
     )
     previous = run_pipeline(config)
     retrieval = RetrievalConfig(
@@ -769,3 +771,63 @@ def test_invalid_chunking_is_logged_with_document_and_stage(
     assert chunking_error["document_id"] == "F001"
     assert events[-1]["stage"] == "chunking"
     api.assert_not_called()
+
+
+@pytest.fixture
+def section_chunks(chunks):
+    """표 둘은 같은 섹션, 하나는 섹션이 없고, 본문은 섹션이 있어도 섞지 않는다."""
+    rows = pd.concat([chunks.iloc[[0]]] * 4, ignore_index=True)
+    rows["chunk_id"] = ["text", "table-a", "diagram-b", "table-c"]
+    rows["type"] = ["text", "table", "diagram", "table"]
+    rows["content"] = ["본문", "표 하나", "도식 둘둘", "표"]
+    rows["position"] = [
+        {"section": s} for s in ("1. 개요", " 1. 개요 ", "1. 개요", None)
+    ]
+    return rows
+
+
+def test_section_vector_is_mixed_into_visual_blocks_only(section_chunks, api):
+    config = replace(CONFIG, section_weight=0.5)
+    result = embedding.embed_chunks(section_chunks, config)
+
+    def unit(vector):
+        return np.asarray(vector) / np.linalg.norm(vector)
+
+    def mixed(text):
+        return unit(unit([len(text), 0.5]) + 0.5 * unit([len("1. 개요"), 0.5]))
+
+    assert result.at[0, "embedding"] == [2.0, 0.5]
+    np.testing.assert_allclose(result.at[1, "embedding"], mixed("표 하나"))
+    np.testing.assert_allclose(result.at[2, "embedding"], mixed("도식 둘둘"))
+    assert result.at[3, "embedding"] == [1.0, 0.5]
+    assert result["embedding_text"].tolist() == section_chunks["content"].tolist()
+    assert result["section_weight"].eq(0.5).all()
+    client = api.return_value.__enter__.return_value
+    sent = [
+        text
+        for call in client.embeddings.create.call_args_list
+        for text in call.kwargs["input"]
+    ]
+    assert sent.count("1. 개요") == 1
+
+
+def test_failed_section_request_defers_only_mixed_chunks(section_chunks, api, caplog):
+    client = api.return_value.__enter__.return_value
+    respond = client.embeddings.create.side_effect
+
+    def create(**kwargs):
+        if "1. 개요" in kwargs["input"]:
+            raise APIConnectionError(
+                request=httpx.Request("POST", "https://example.invalid/embeddings")
+            )
+        return respond(**kwargs)
+
+    client.embeddings.create.side_effect = create
+    result = embedding.embed_chunks(section_chunks, replace(CONFIG, section_weight=0.5))
+    assert result["embedding"].isna().tolist() == [False, True, True, False]
+    failed = [
+        record.event_payload["chunk_id"]
+        for record in caplog.records
+        if record.event_payload["event"] == "embedding_failed"
+    ]
+    assert failed == ["table-a", "diagram-b"]

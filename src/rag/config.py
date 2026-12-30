@@ -22,6 +22,7 @@ class RetrievalConfig:
     distance_metric: str = "cosine"
     multi_query: bool = False
     rerank: bool = False
+    guided_search: bool = False
     rerank_types: tuple[str, ...] = ()
 
 
@@ -177,6 +178,14 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         raise ValueError(
             "retrieval.distance_metric은 cosine, l2, ip 중 하나여야 합니다."
         )
+    guided_search = retrieval.get("guided_search", False)
+    if type(guided_search) is not bool:
+        raise TypeError("retrieval.guided_search는 true 또는 false여야 합니다.")
+    # multi_query를 끄면 단일 검색을 쓰므로 guided_search도 적용하지 않는다.
+    if guided_search and multi_query and distance_metric != "cosine":
+        raise ValueError(
+            "guided_search는 retrieval.distance_metric=cosine이 필요합니다."
+        )
 
     context = _section(data, "context")
     image_directory = Path(_required_text(context, "image_directory", name="context"))
@@ -217,6 +226,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             distance_metric=distance_metric,
             multi_query=multi_query,
             rerank=rerank,
+            guided_search=guided_search,
             rerank_types=tuple(kind for kind in supported if kind in rerank_types),
         ),
         context=ContextConfig(

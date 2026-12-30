@@ -25,7 +25,7 @@
 
 설정은 [configs/rag.yaml](../../configs/rag.yaml)에서 읽는다. 저장과 검색 설정의 모델·차원·거리 기준이 일치해야 한다. 벡터 생성은 거리 기준과 독립적이며 Chroma 검색은 생성된 컬렉션의 HNSW `space`를 따른다.
 
-현재 `configs/rag.yaml`은 본문 500자·중첩 50자 DB에서 메타데이터 필터와 멀티쿼리 검색을 사용한다. 질문별 상위 10개를 RRF로 합쳐 최종 10개를 전달한다. [검색 개수 비교](../experiments/rag_top_k_evaluation.md) · [청크 크기 비교](../experiments/rag_chunk_size_evaluation.md)
+현재 `configs/rag.yaml`은 본문 500자·중첩 50자에 섹션 벡터를 섞은 DB에서 메타데이터 필터와 타입 가산점 멀티쿼리(C 개선안)를 사용한다. 검색어별 상위 30개를 RRF로 합치고, [유형별 후보 보강](../../notebooks/experiments/RAG/type_aware_rrf.ipynb) 후 리랭킹으로 최종 10개를 선택한다. [섹션 벡터와 타입 가산점](../experiments/rag_multi_field_embedding.md) · [검색 개수 비교](../experiments/rag_top_k_evaluation.md) · [청크 크기 비교](../experiments/rag_chunk_size_evaluation.md)
 
 별도 요약·절단·예산 최적화는 후속 작업이다. 제목·절을 답변에 제공하는 것만으로 기존 임베딩이나 검색 순위가 달라지지는 않는다.
 

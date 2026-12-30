@@ -76,9 +76,10 @@ def test_invalid_candidates_skip_model():
     model.invoke.assert_not_called()
 
 
+@pytest.mark.parametrize("guided", [False, True])
 @pytest.mark.parametrize("enabled", [(), ("schedule", "diagram", "table")])
 def test_pipeline_reranks_fused_candidates_before_context(
-    tmp_path, monkeypatch, enabled
+    tmp_path, monkeypatch, enabled, guided
 ):
     config = RagConfig(
         tmp_path,
@@ -89,6 +90,7 @@ def test_pipeline_reranks_fused_candidates_before_context(
             10,
             multi_query=True,
             rerank=True,
+            guided_search=guided,
             rerank_types=enabled,
         ),
         ContextConfig(("project_name",), tmp_path),
@@ -96,24 +98,37 @@ def test_pipeline_reranks_fused_candidates_before_context(
     )
     model = Mock(model_name="mock")
     last = 30 + len(enabled)
-    model.invoke.side_effect = [
-        AIMessage(content='["질문1", "질문2", "질문3"]'),
-        AIMessage(content=json.dumps([last, *range(1, 10)])),
-    ]
+    responses = []
+    if not guided:
+        responses.append(AIMessage(content='["질문1", "질문2", "질문3"]'))
+    responses.append(AIMessage(content=json.dumps([last, *range(1, 10)])))
+    model.invoke.side_effect = responses
     search = Mock(return_value=candidates(30))
     augmented = Mock(return_value=candidates(last))
     monkeypatch.setattr(pipeline, "augment_rrf_candidates", augmented)
     context = Mock(return_value=RagContext(content=[], sources=[]))
-    monkeypatch.setattr(pipeline, "open_collection", Mock(return_value=object()))
+    collection = Mock(metadata={"section_weight": 0.5})
+    monkeypatch.setattr(pipeline, "open_collection", Mock(return_value=collection))
     monkeypatch.setattr(pipeline, "OpenAI", Mock())
     monkeypatch.setattr(pipeline, "create_model", Mock(return_value=model))
     monkeypatch.setattr(multi_query, "retrieve_chunks", search)
+    guided_retrieval = Mock(return_value=candidates(30))
+    monkeypatch.setattr(pipeline, "retrieve_guided_chunks", guided_retrieval)
     monkeypatch.setattr(pipeline, "build_context", context)
     monkeypatch.setattr(pipeline, "generate_answer", Mock(return_value="답변"))
     capture = {}
     with pipeline.open_rag_chain(config, capture=capture) as chain:
         pipeline.run_rag("원본", chain)
-    assert [call.kwargs["config"].top_k for call in search.call_args_list] == [30] * 4
+    if guided:
+        search.assert_not_called()
+        guided_retrieval.assert_called_once()
+        assert guided_retrieval.call_args.kwargs["config"].top_k == 30
+        assert guided_retrieval.call_args.kwargs["collection"] is collection
+    else:
+        guided_retrieval.assert_not_called()
+        assert [call.kwargs["config"].top_k for call in search.call_args_list] == [
+            30
+        ] * 4
     if enabled:
         augmented.assert_called_once()
         assert augmented.call_args.args[0] == "원본"
@@ -122,13 +137,14 @@ def test_pipeline_reranks_fused_candidates_before_context(
     else:
         augmented.assert_not_called()
     assert config.retrieval.top_k == 10
-    assert model.invoke.call_count == 2
+    assert model.invoke.call_count == (1 if guided else 2)
     assert context.call_args.args[0] is capture["chunks"]
     assert capture["chunks"]["content"].tolist() == [
         f"근거 {last}",
         *[f"근거 {i}" for i in range(1, 10)],
     ]
 
+    guided_retrieval.reset_mock()
     augmented.reset_mock()
     model.invoke.reset_mock()
     with pipeline.open_rag_chain(
@@ -136,4 +152,5 @@ def test_pipeline_reranks_fused_candidates_before_context(
     ) as chain:
         pipeline.run_rag("원본", chain)
     model.invoke.assert_not_called()
+    guided_retrieval.assert_not_called()
     augmented.assert_not_called()
