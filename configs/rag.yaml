@@ -5,7 +5,8 @@ retrieval:
   embedding_model: text-embedding-3-small
   top_k: 10
   multi_query: true
-  rerank: false  # true: 질문별 30개 검색 → RRF 최대 30개 → v4 기본 목록형 10개
+  rerank: true  # RRF 상위 30개 → 유형별 후보 보강 → v4 리랭킹 10개
+  rerank_types: [schedule, diagram, table]  # Type-aware RRF 2절
 
 metadata_filter:
   enabled: true

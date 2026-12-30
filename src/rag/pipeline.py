@@ -21,6 +21,7 @@ from .multi_query import retrieve_multi_query_chunks
 from .reranking import CANDIDATE_K, rerank_chunks
 from .retrieval import open_collection, retrieve_chunks
 from .schemas import RagContext, RagResult, RagState, RetrievedChunk
+from .type_aware_rrf import augment_rrf_candidates
 
 
 @contextmanager
@@ -43,7 +44,9 @@ def open_rag_chain(
     # 후보 검색 깊이만 늘리고 평가 설정의 최종 top_k는 유지한다.
     search_config = config.retrieval
     if config.retrieval.rerank:
-        search_config = replace(config.retrieval, top_k=CANDIDATE_K, rerank=False)
+        search_config = replace(
+            config.retrieval, top_k=CANDIDATE_K, rerank=False, rerank_types=()
+        )
     collection = open_collection(config.retrieval) if retriever is None else None
     api_client = OpenAI(timeout=60.0, max_retries=2)
     try:
@@ -85,6 +88,17 @@ def open_rag_chain(
                         state["question"], model=model, **options
                     )
                     if config.retrieval.rerank:
+                        if config.retrieval.rerank_types:
+                            chunks = augment_rrf_candidates(
+                                state["question"],
+                                chunks,
+                                enabled=config.retrieval.rerank_types,
+                                model=model,
+                                collection=collection,
+                                client=api_client,
+                                embedding_model=config.retrieval.embedding_model,
+                                document_ids=options["document_ids"],
+                            )
                         chunks = rerank_chunks(state["question"], chunks, model=model)
                 else:
                     chunks = retrieve_chunks(state["question"], **options)

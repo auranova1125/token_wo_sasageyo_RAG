@@ -76,21 +76,33 @@ def test_invalid_candidates_skip_model():
     model.invoke.assert_not_called()
 
 
-def test_pipeline_reranks_fused_candidates_before_context(tmp_path, monkeypatch):
+@pytest.mark.parametrize("enabled", [(), ("schedule", "diagram", "table")])
+def test_pipeline_reranks_fused_candidates_before_context(
+    tmp_path, monkeypatch, enabled
+):
     config = RagConfig(
         tmp_path,
         RetrievalConfig(
-            tmp_path, "collection", "embedding", 10, multi_query=True, rerank=True
+            tmp_path,
+            "collection",
+            "embedding",
+            10,
+            multi_query=True,
+            rerank=True,
+            rerank_types=enabled,
         ),
         ContextConfig(("project_name",), tmp_path),
         GenerationConfig("mock"),
     )
     model = Mock(model_name="mock")
+    last = 30 + len(enabled)
     model.invoke.side_effect = [
         AIMessage(content='["질문1", "질문2", "질문3"]'),
-        AIMessage(content="[30,1,2,3,4,5,6,7,8,9]"),
+        AIMessage(content=json.dumps([last, *range(1, 10)])),
     ]
     search = Mock(return_value=candidates(30))
+    augmented = Mock(return_value=candidates(last))
+    monkeypatch.setattr(pipeline, "augment_rrf_candidates", augmented)
     context = Mock(return_value=RagContext(content=[], sources=[]))
     monkeypatch.setattr(pipeline, "open_collection", Mock(return_value=object()))
     monkeypatch.setattr(pipeline, "OpenAI", Mock())
@@ -102,17 +114,26 @@ def test_pipeline_reranks_fused_candidates_before_context(tmp_path, monkeypatch)
     with pipeline.open_rag_chain(config, capture=capture) as chain:
         pipeline.run_rag("원본", chain)
     assert [call.kwargs["config"].top_k for call in search.call_args_list] == [30] * 4
+    if enabled:
+        augmented.assert_called_once()
+        assert augmented.call_args.args[0] == "원본"
+        assert len(augmented.call_args.args[1]) == 30
+        assert augmented.call_args.kwargs["enabled"] == enabled
+    else:
+        augmented.assert_not_called()
     assert config.retrieval.top_k == 10
     assert model.invoke.call_count == 2
     assert context.call_args.args[0] is capture["chunks"]
     assert capture["chunks"]["content"].tolist() == [
-        "근거 30",
+        f"근거 {last}",
         *[f"근거 {i}" for i in range(1, 10)],
     ]
 
+    augmented.reset_mock()
     model.invoke.reset_mock()
     with pipeline.open_rag_chain(
         config, retriever=lambda _: capture["chunks"]
     ) as chain:
         pipeline.run_rag("원본", chain)
     model.invoke.assert_not_called()
+    augmented.assert_not_called()

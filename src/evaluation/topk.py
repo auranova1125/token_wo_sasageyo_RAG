@@ -29,6 +29,8 @@ def _experiment_config(config, manifest):
         rag.retrieval,
         persist_directory=config.project_root / settings["persist_directory"],
         multi_query=False,
+        rerank=False,
+        rerank_types=(),
     )
     return replace(rag, retrieval=retrieval, metadata_filter=None)
 

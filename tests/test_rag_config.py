@@ -27,7 +27,8 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     assert config.project_root == tmp_path
     assert config.retrieval.persist_directory == tmp_path / "data/vector_store_500"
     assert config.retrieval.multi_query is True
-    assert config.retrieval.rerank is False
+    assert config.retrieval.rerank is True
+    assert config.retrieval.rerank_types == ("schedule", "diagram", "table")
     assert config.retrieval.collection_name == "rfp_chunks"
     assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
@@ -151,6 +152,7 @@ def test_metadata_filter_config(tmp_path, config_data):
 
 
 def test_multi_query_is_optional_and_requires_boolean(tmp_path, config_data):
+    del config_data["retrieval"]["rerank"], config_data["retrieval"]["rerank_types"]
     del config_data["retrieval"]["multi_query"]
     config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
     assert not config.retrieval.multi_query
@@ -162,4 +164,31 @@ def test_multi_query_is_optional_and_requires_boolean(tmp_path, config_data):
 def test_metadata_filter_enabled_must_be_boolean(tmp_path, config_data):
     config_data["metadata_filter"]["enabled"] = "yes"
     with pytest.raises(TypeError, match="metadata_filter.enabled"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+def test_rerank_types_are_optional_and_follow_experiment_order(tmp_path, config_data):
+    retrieval = config_data["retrieval"]
+    retrieval.pop("rerank_types", None)
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.retrieval.rerank_types == ()
+    retrieval.update(rerank=True, rerank_types=["diagram", "schedule"])
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.retrieval.rerank_types == ("schedule", "diagram")
+    retrieval["rerank_types"] = ["table", "schedule", "diagram", "table"]
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.retrieval.rerank_types == ("schedule", "diagram", "table")
+
+
+@pytest.mark.parametrize(
+    ("enabled", "types", "error"),
+    [
+        (False, ["table"], ValueError),
+        (True, ["unknown"], ValueError),
+        (True, "table", TypeError),
+    ],
+)
+def test_invalid_rerank_type_settings(tmp_path, config_data, enabled, types, error):
+    config_data["retrieval"].update(rerank=enabled, rerank_types=types)
+    with pytest.raises(error, match="rerank"):
         load_config(write_config(tmp_path, config_data), project_root=tmp_path)
