@@ -23,6 +23,7 @@ class RetrievalConfig:
     multi_query: bool = False
     rerank: bool = False
     guided_search: bool = False
+    rerank_types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,17 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             f"v4 리랭킹은 retrieval.multi_query=true, top_k={RERANK_FINAL_K}이 필요합니다."
         )
 
+    rerank_types = retrieval.get("rerank_types", [])
+    if not isinstance(rerank_types, list):
+        raise TypeError("retrieval.rerank_types는 유형 목록이어야 합니다.")
+    supported = ("schedule", "diagram", "table")
+    if any(kind not in supported for kind in rerank_types):
+        raise ValueError(
+            "retrieval.rerank_types에는 schedule, diagram, table을 지정하세요."
+        )
+    if rerank_types and not rerank:
+        raise ValueError("유형별 후보 보강에는 retrieval.rerank=true가 필요합니다.")
+
     distance_metric = _required_text(retrieval, "distance_metric", name="retrieval")
     if distance_metric not in {"cosine", "l2", "ip"}:
         raise ValueError(
@@ -215,6 +227,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             multi_query=multi_query,
             rerank=rerank,
             guided_search=guided_search,
+            rerank_types=tuple(kind for kind in supported if kind in rerank_types),
         ),
         context=ContextConfig(
             metadata_fields=tuple(metadata_fields), image_directory=image_directory

@@ -22,6 +22,7 @@ from .multi_query import retrieve_multi_query_chunks
 from .reranking import CANDIDATE_K, rerank_chunks
 from .retrieval import open_collection, retrieve_chunks
 from .schemas import RagContext, RagResult, RagState, RetrievedChunk
+from .type_aware_rrf import augment_rrf_candidates
 
 
 @contextmanager
@@ -40,12 +41,14 @@ def open_rag_chain(
     메타데이터 필터를 켜면 고른 문서에서만 검색하고, 고르지 못하면 안내 문구로 답한다.
     멀티쿼리는 원본 질문으로 선택한 문서 범위에서 모든 검색을 수행한다.
     guided_search를 켜면 멀티쿼리 단계를 타입 가산점·문서별 검색어 방식으로 바꾼다.
-    리랭킹을 켜면 RRF 후보를 원본 질문으로 재정렬하고 최종 순위만 전달한다.
+    리랭킹을 켜면 RRF 후보를 유형별로 보강한 뒤 원본 질문으로 재정렬한다.
     """
     # 후보 검색 깊이만 늘리고 평가 설정의 최종 top_k는 유지한다.
     search_config = config.retrieval
     if config.retrieval.rerank:
-        search_config = replace(config.retrieval, top_k=CANDIDATE_K, rerank=False)
+        search_config = replace(
+            config.retrieval, top_k=CANDIDATE_K, rerank=False, rerank_types=()
+        )
     collection = open_collection(config.retrieval) if retriever is None else None
     guided = config.retrieval.multi_query and config.retrieval.guided_search
     if guided and collection is not None:
@@ -93,6 +96,17 @@ def open_rag_chain(
                     )
                     chunks = search(state["question"], model=model, **options)
                     if config.retrieval.rerank:
+                        if config.retrieval.rerank_types:
+                            chunks = augment_rrf_candidates(
+                                state["question"],
+                                chunks,
+                                enabled=config.retrieval.rerank_types,
+                                model=model,
+                                collection=collection,
+                                client=api_client,
+                                embedding_model=config.retrieval.embedding_model,
+                                document_ids=options["document_ids"],
+                            )
                         chunks = rerank_chunks(state["question"], chunks, model=model)
                 else:
                     chunks = retrieve_chunks(state["question"], **options)

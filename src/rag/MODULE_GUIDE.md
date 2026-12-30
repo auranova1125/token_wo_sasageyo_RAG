@@ -17,6 +17,7 @@
 | `multi_query.py` | `retrieve_multi_query_chunks(question, *, config, collection, client, model, document_ids=None)` | 같은 문서 범위에서 원본·재표현 질문을 검색해 합친 순위의 청크 DataFrame을 반환 |
 | `guided_search.py` | `retrieve_guided_chunks(question, *, config, collection, client, model, document_ids=None)` | 멀티쿼리와 같은 입출력. 타입 가산점, 사업명을 뺀 검색어, 문서별 검색어, 요구사항 번호 우선을 적용한 청크 DataFrame을 반환 |
 | `guided_search.py` | `check_section_vectors(collection)` | 섹션 벡터를 섞어 만든 DB가 아니면 `ValueError` |
+| `type_aware_rrf.py` | `augment_rrf_candidates(...)` | 원본 질문에서 유형을 감지하고 선택된 문서 안에서 유형별 유사도 1위 청크를 중복 없이 추가 |
 | `reranking.py` | `rerank_chunks(question, candidates, *, model)` | 원본 질문과 RRF에서 전달받은 후보 전체(최소 10개)를 함께 비교해 최종 순위 1~10을 부여한 청크 DataFrame을 반환 |
 | `context.py` | `build_context(chunks, config, *, project_root)` | 검색 DataFrame → `RagContext(content, sources)` |
 | `generation.py` | `create_model(config, *, client)` | 생성 설정·호출자 소유 OpenAI 클라이언트 → 재사용할 `ChatOpenAI` |
@@ -33,6 +34,7 @@ open_rag_chain(config): 컬렉션·동기 API 클라이언트·모델 준비
     question
       → assign(selection = MetadataFilter.select(...))  # 필터를 끄면 None. 안내 문구가 있으면 검색·답변 모델 호출을 건너뜀
       → assign(chunks = retrieve_guided_chunks(...))  # guided_search를 끄면 retrieve_multi_query_chunks(), 단일 검색은 retrieve_chunks()
+        → augment_rrf_candidates(...)  # rerank_types에 설정한 유형만 보강
         → rerank_chunks(...)  # retrieval.rerank가 켜진 경우에만 실행
       → assign(context = build_context(...))
       → assign(answer = generate_answer(...))
@@ -74,7 +76,7 @@ CLI는 `ExitStack`으로 전체 질문 루프의 연결 수명을 관리한다. 
 
 | 설정 | 항목 |
 | --- | --- |
-| `RetrievalConfig` | `persist_directory`, `collection_name`, `embedding_model`, `top_k`, `distance_metric`, `multi_query`, `rerank`, `guided_search` |
+| `RetrievalConfig` | `persist_directory`, `collection_name`, `embedding_model`, `top_k`, `distance_metric`, `multi_query`, `rerank`, `guided_search`, `rerank_types` |
 | `ContextConfig` | `metadata_fields`, 프로젝트 기준 상대 `image_directory` |
 | `GenerationConfig` | `model` |
 | `MetadataFilterConfig` | `enabled`, `model`, `documents_directory`(파싱 문서 위치) |
@@ -94,26 +96,38 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 검색은 공통 `embed_texts()`로 질문을 임베딩해 `collection.query()`에 직접 전달한다. 기준 검색은 전체 타입 통합·`top_k=10`·cosine 거리이며 `distance = 1 - cosine_similarity`다. 작은 값이 가까우며 거리만으로 답변 정확성을 판단하지 않는다. 빈 컬렉션은 임베딩 API를 호출하지 않는다.
 
-`retrieval.multi_query: true`, `guided_search: false`인 기준 멀티쿼리는 원본 질문과 재표현 3개를 같은 문서 범위에서 검색한다. 각 검색의 상위 10개를 `fuse_rankings()`로 합쳐 최종 10개를 전달한다. RRF 상수는 60이다. `metadata_filter.enabled`는 원본 질문에서 검색 범위를 한 번 결정한다. 안내 문구가 있으면 재표현과 검색·답변 생성을 건너뛴다.
+`retrieval.multi_query: true`, `guided_search: false`인 기준 멀티쿼리는 원본 질문과 재표현 3개를 같은 문서 범위에서 검색한다. 리랭킹을 켜면 각 검색에서 최대 30개를 가져와 `fuse_rankings()`로 합친 뒤 상위 30개를 전달한다. 리랭킹을 끄면 검색별 상위 10개를 합쳐 10개를 전달한다. RRF 상수는 60이다. `metadata_filter.enabled`는 원본 질문에서 검색 범위를 한 번 결정한다. 안내 문구가 있으면 재표현과 검색·답변 생성을 건너뛴다.
 
 ### 타입 가산점과 문서별 검색어 (C 개선안)
 
-`configs/rag.yaml`의 `retrieval.guided_search: true`로 켜며 현재 기본값이다. `multi_query: true`일 때만 적용하고 거리 기준은 `cosine`이어야 한다. 섹션 벡터를 섞은 DB가 필요하며, 아니면 체인을 열 때 중단한다.
+`configs/rag.yaml`의 `retrieval.guided_search: true`로 켜며 현재 기본값이다. `multi_query: true`일 때만 적용하고 거리 기준은 `cosine`이어야 한다. 섹션 벡터를 섞은 `data/vector_store_500_section/` DB를 사용한다. 기본 설정에서는 검색어별 상위 30개를 합쳐 후보 30개를 구성한 뒤 유형별 후보 보강과 리랭킹을 실행한다. 리랭킹을 끄면 후보 수는 10개다.
 
 1. 원본 질문과 생성한 검색어 3개를 쓴다. 검색어마다 근거가 있을 법한 자료 그룹을 고르고, 그 타입의 cosine 점수에 0.1을 더한다. 그룹이 둘이면 0.05씩이다. 원본 질문에는 더하지 않는다. 본문과 이미지는 한 그룹이라 항상 같은 값을 받는다.
 2. 검색할 문서가 정해졌으면 생성한 검색어에서 사업명과 기관명을 뺀다.
-3. 문서가 2개 이상, `top_k`개 이하이면 문서마다 검색어 3개를 따로 만들고 같은 순위끼리 번갈아 가져온다. 이 검색에는 가산점을 주지 않는다. 문서가 더 많으면 나누지 않고 함께 검색한다.
+3. 문서가 2개 이상이고 후보 수(기본 30개) 이하이면 문서마다 검색어 3개를 따로 만들고 같은 순위끼리 번갈아 가져온다. 이 검색에는 가산점을 주지 않는다. 문서가 후보 수보다 많으면 함께 검색한다.
 4. 문서가 정해졌고 질문에 `PSR-002` 같은 요구사항 번호가 있으면, 그 번호가 적힌 청크를 최대 3개까지 맨 앞에 둔다.
 
 문서가 정해지지 않으면 1번만 적용한다. 가산점은 순위에만 쓰고 `distance`에는 원래 거리를 남기므로 `rank`와 거리순이 다를 수 있다. 검색어 응답의 형식이 틀리면 한 번 다시 요청하고, 다시 틀리면 예외를 전달한다. 검색어, 고른 그룹, 최종 순위는 `multi_query_details` 로그에 남는다. 비교 결과와 한계는 [실험 보고서](../../docs/experiments/rag_multi_field_embedding.md)에 있다.
 
+### Type-aware RRF 2절 (프로젝트 기본값)
+
+`retrieval.rerank: true`, `multi_query: true`, `top_k: 10`에서 `retrieval.rerank_types`로 보강할 자료 유형을 고른다.
+
+- `[]` 또는 생략: 기존 v4 2절 기준군. 유형 감지·추가 검색을 생략한다.
+- `[schedule, diagram]`: 실험 1절. 일정과 다이어그램을 보강한다.
+- `[schedule, diagram, table]`: 실험 2절. 표까지 보강한다. 프로젝트 기본 설정이다.
+
+생성 모델이 원본 질문 한 건에서 필요한 자료 유형을 한 번에 판단한다. 감지된 유형 중 설정에 포함된 것만 일정 → 다이어그램 → 표 순으로 검색한다. 사용할 유형이 있으면 원본 질문을 한 번 더 임베딩해 유형별 검색에 공유한다. 문서 필터의 범위 안에서 각 유형의 유사도 1위만 찾는다. 필터가 전체 문서를 허용하면 전체가 대상이다.
+
+기본 RRF 후보와 순서를 보존한다. 유형별 1위 청크를 뒤에 붙이고, 같은 `chunk_id`가 이미 있으면 2위로 대체하지 않는다. 유형별 검색 결과가 없으면 건너뛴다. 기본 30개라면 1절은 30~32개, 2절은 30~33개를 리랭커에 전달한다. `type_aware_rrf_completed` 이벤트에서 감지 유형, 보강 전후 후보 수, 유형별 처리 내역(`added`, `duplicate`, `no_hit`)을 확인한다. 유형 감지·검색 호출 오류는 기존 체인의 오류 처리 경로로 전달한다.
+
 ### v4 2절 기본 목록형 리랭킹
 
-`configs/rag.yaml`의 `retrieval.rerank: true`로 켠다. 생략하거나 `false`로 두면 기존 통합 검색을 사용한다. 활성화 조건은 `multi_query: true`, `top_k: 10`이다. 원본과 재표현 3개로 각각 30개까지 검색하고 RRF가 반환한 후보 전체를 원본 질문과 함께 생성 모델에 한 번 더 전달한다. 후보에는 임시 번호와 문서 ID, 타입, 메타데이터, 위치, 본문, 부가 정보가 포함된다. 이미지는 이 단계에서 캡션 등 텍스트만 사용한다.
+프로젝트 기본 설정은 `retrieval.rerank: true`, `multi_query: true`, `top_k: 10`이다. 유형별 보강을 마친 후보 전체와 원본 질문을 생성 모델에 한 번에 전달한다. 후보에는 임시 번호와 문서 ID, 타입, 메타데이터, 위치, 본문, 부가 정보가 포함된다. 이미지는 이 단계에서 캡션 등 텍스트만 사용한다.
 
-`rank_basic_v4`는 1부터 시작하는 서로 다른 후보 번호 10개를 JSON 정수 배열로 받는다. 예를 들어 첫 번호가 7이면 RRF 7위 청크를 최종 1위(C1)로 사용한다. 후보 부족, 잘못된 응답, 모델 호출 실패는 호출자에게 전달하고 답변 생성을 건너뛴다. `multi_query_details.fused`에 RRF 순위가, `reranking_completed.number_order`에 선택된 번호가 남는다. 평가와 컨텍스트 구성에는 재정렬된 10개만 전달한다.
+`rank_basic_v4`는 1부터 시작하는 서로 다른 후보 번호 10개를 JSON 정수 배열로 받는다. 예를 들어 첫 번호가 7이면 RRF 7위 청크를 최종 1위(C1)로 사용한다. 후보 부족, 잘못된 응답, 모델 호출 실패는 호출자에게 전달하고 답변 생성을 건너뛴다. `multi_query_details.fused`에 보강 전 순위가, `type_aware_rrf_completed.trace`에 추가 후보가, `reranking_completed.number_order`에 최종 선택 번호가 남는다. 평가와 컨텍스트 구성에는 재정렬된 10개만 전달한다.
 
-독립 실험에서는 `retrieval.rerank`와 `retrieval.multi_query`를 끄거나 생략하면 단일 검색을 사용한다. `open_rag_chain(..., retriever=...)`에 저장 순위를 전달하면 필터·검색·리랭킹을 건너뛴다.
+1차 통합 검색을 재현하려면 `persist_directory: data/vector_store_500`, `guided_search: false`, `rerank_types: []`, `rerank: false`로 설정한다. 단일 검색 실험은 여기에 `multi_query: false`를 설정한다. `open_rag_chain(..., retriever=...)`에 저장 순위를 전달하면 필터·검색·리랭킹을 건너뛴다.
 
 ## 컨텍스트와 출처
 
