@@ -23,6 +23,7 @@ RAG 실험은 [평가 질문 30개](../evaluation/questions.md)와 [채점 기�
 | [rag 텍스트 청크 크기 비교](experiments/rag_chunk_size_evaluation.md) | [평가 노트북](../notebooks/experiments/topk_chunk/chunk_size_evaluation.ipynb)에서 비교한 여섯 조건과 500자·중첩 50자·k=10 선택 근거 |
 | [rag 1차 통합 평가](experiments/rag_integration_v1.md) | [통합 노트북](../notebooks/experiments/rag_integration/integration_v1.ipynb)에서 500자 단일 검색과 필터·멀티쿼리·RRF의 결합 결과 비교 |
 | [대화형 rag 에이전트 평가](experiments/agent_evaluation.md) | [평가 노트북](../notebooks/experiments/agent/agent_evaluation.ipynb)에서 독립 30문항과 대화 21턴의 재검색, 범위 변경, 응답 행동 분석 |
+| [대화형 rag 통합 평가](experiments/agent_v2.md) | [검증 노트북](../notebooks/experiments/agent/agent_v2.ipynb)에서 상황별 재검색, 30개 독립 질문, 21개 대화 턴과 후보 보존 재검증 결과 확인 |
 | [hwp 파서 비교 실험](experiments/parser_comparison.md) | olefile과 kordoc의 추출 품질, 처리 시간과 한계 |
 
 ## 파싱 기록
