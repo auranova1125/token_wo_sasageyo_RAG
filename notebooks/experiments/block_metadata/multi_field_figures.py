@@ -1,4 +1,4 @@
-"""multi_field_embedding.ipynb 6장과 7장의 그림을 그린다. 계산은 하지 않고 받은 표를 그대로 그린다."""
+"""multi_field_embedding.ipynb의 그림을 그린다. 계산은 하지 않고 받은 표를 그대로 그린다."""
 
 import matplotlib
 
@@ -391,4 +391,63 @@ def selection_scores(rows, targets, path):
     for x, color, label in ((0, BLUE, "실행한 만큼 모두 목표 이상"), (32, GRAY, "그 밖")):
         legend.scatter([x + 1], [0.5], s=65, color=color)
         legend.text(x + 3, 0.5, label, fontsize=11, color=INK, va="center")
+    _save(figure, path)
+
+
+def final_steps(steps, final, baseline, path):
+    """final, baseline: 단계마다 한 줄인 표. 검색 방안을 하나씩 더했을 때의 점수를 그린다."""
+    first, last = final["recall@10"].iloc[0], final["recall@10"].iloc[-1]
+    figure = _figure(12, 5.0, f"검색 방안 세 가지를 더하자 최종 조건의 recall@10이 {first:.1%}에서 {last:.1%}로 올랐다", "왼쪽에서 오른쪽으로 방안을 하나씩 더했다. 검색어 문장의 바탕과 질문 30개는 모두 같다. 단위는 %다.")
+    for position, column in enumerate(("recall@10", "recall@30", "Hit@30")):
+        axes = figure.add_axes([0.035 + position * 0.325, 0.16, 0.29, 0.53])
+        axes.set(xlim=(-0.4, len(steps) - 0.6), ylim=(58, 100))
+        axes.set_title(column, fontsize=13, fontweight="bold", color=INK, loc="left", pad=8)
+        for table, other, color in ((baseline, final, GRAY), (final, baseline, BLUE)):
+            values = [value * 100 for value in table[column]]
+            axes.plot(range(len(steps)), values, color=color, lw=2, marker="o", markersize=8, zorder=3)
+            for x, (value, rival) in enumerate(zip(values, other[column] * 100)):
+                if color == GRAY and abs(value - rival) < 1e-9:
+                    continue  # 두 점이 겹치면 숫자를 한 번만 적는다.
+                above = value > rival or abs(value - rival) < 1e-9
+                axes.text(x, value + (2.6 if above else -2.6), f"{value:.1f}", fontsize=10.5, fontweight="bold" if color == BLUE else "normal", color=INK, ha="center", va="center", zorder=4)
+        axes.set_xticks(range(len(steps)), steps, fontsize=9.5, color=SUB)
+        axes.set_yticks([])
+        axes.tick_params(length=0)
+        for side in ("top", "right", "left"):
+            axes.spines[side].set_visible(False)
+        axes.spines["bottom"].set_color(LINE)
+    legend = _blank(figure, [0.035, 0.765, 0.9, 0.05])
+    legend.set(xlim=(0, 100), ylim=(0, 1))
+    for x, color, label in ((0, BLUE, "최종 조건 (고친 식, β 0.1, λ 0)"), (34, GRAY, "A (기존 0.5:1)")):
+        legend.plot([x, x + 2.4], [0.5, 0.5], color=color, lw=2.4)
+        legend.scatter([x + 1.2], [0.5], s=45, color=color)
+        legend.text(x + 3.4, 0.5, label, fontsize=11, color=INK, va="center")
+    _save(figure, path)
+
+
+def final_formulas(rows, evidence_count, path):
+    """rows: [(이름, 방안 적용 전 점수, 적용 후 점수, 최종 조건인지)]"""
+    best = max(rows, key=lambda row: row[2]["recall@10"])[2]["recall@10"]
+    height = 2.0 + 0.55 * len(rows)
+    figure = _figure(12, height, f"검색 방안을 모두 더한 뒤에도 고친 식의 recall@10이 {best:.1%}로 가장 높다", "흰 점은 v3 검색어 그대로, 색 점은 검색 방안 세 가지를 모두 더한 점수다. 오른쪽 숫자는 모두 더한 뒤의 값이다.")
+    axes = _blank(figure, [0.025, 0.03, 0.95, 1 - 1.2 / height])
+    axes.set(xlim=(0, 100), ylim=(len(rows) - 0.4, -1.0))
+    left, right, low, high = 27, 66, 0.48, 0.92
+    place = lambda value: left + (value - low) / (high - low) * (right - left)
+    axes.text(left, -0.7, "recall@10", fontsize=11, color=SUB, va="center")
+    columns = [(75, "recall@30"), (84, "Hit@30"), (95, f"찾은 근거 ({evidence_count}개 중)")]
+    for x, label in columns:
+        axes.text(x, -0.7, label, fontsize=11, color=SUB, ha="center", va="center")
+    for row, (name, before, after, chosen) in enumerate(rows):
+        color, weight = (BLUE, "bold") if chosen else (GRAY, "normal")
+        start, end = place(before["recall@10"]), place(after["recall@10"])
+        axes.text(0, row, name, fontsize=12, fontweight=weight, color=INK, va="center")
+        axes.plot([left, right], [row, row], color=TRACK, lw=1, zorder=1)
+        axes.plot([start, end], [row, row], color=color, lw=2.4, zorder=2)
+        axes.scatter([start], [row], s=70, facecolor="white", edgecolor=color, linewidth=2, zorder=3)
+        axes.scatter([end], [row], s=80, color=color, zorder=3)
+        axes.text(start - 1.4, row, f"{before['recall@10'] * 100:.1f}", fontsize=10.5, color=SUB, ha="right", va="center", bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+        axes.text(end + 1.4, row, f"{after['recall@10'] * 100:.1f}", fontsize=11, fontweight=weight, color=INK, va="center", zorder=4, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+        for (x, _), text in zip(columns, (f"{after['recall@30']:.1%}", f"{after['Hit@30']:.1%}", f"{after['근거@10']:.0f}개")):
+            axes.text(x, row, text, fontsize=11.5, fontweight=weight, color=INK, ha="center", va="center")
     _save(figure, path)
