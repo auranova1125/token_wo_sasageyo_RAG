@@ -245,3 +245,60 @@ def merge_example(lists, final, answer, query_names, path):
     axes.add_patch(Rectangle((5.5, 12.2), 2.2, 0.6, color=ORANGE, lw=0))
     axes.text(8.6, 12.5, f"최종 10위로 들어간 청크: 순위는 더 낮지만 목록 {places[tenth]}개에 나옴", fontsize=11, color=INK, va="center")
     _save(figure, path)
+
+
+def beta_scores(table, baseline, evidence_count, path):
+    """table: 줄은 (평균 제거, β), 열은 찾은 근거와 recall. baseline: 조건 A의 같은 값."""
+    figure = _figure(12, 5.4, "가산점 β를 0.2로 키우자 찾은 근거가 A와 같은 27개가 됐고, 그 위로는 늘지 않았다", f"가로축은 β 값이다 (간격은 일정하지 않다). 점선은 기존 방식 A다. 정답 근거는 전체 {evidence_count}개다.")
+    series = [("안 함", BLUE, "평균 제거 안 함 (B, C 계열)"), ("함", ORANGE, "평균 제거 함 (D, E 계열)")]
+    betas = table.loc["안 함"].index.tolist()
+    for left, column, title, limits, form in ((0.05, "찾은 근거", "찾은 정답 근거 (개)", (20.4, 28.4), "{:.0f}"), (0.545, "recall", "recall (%)", (47.5, 68.5), "{:.1f}")):
+        axes = figure.add_axes([left, 0.10, 0.42, 0.56])
+        scale = 100 if column == "recall" else 1
+        axes.set(xlim=(-0.4, len(betas) - 0.5), ylim=limits)
+        figure.text(left, 0.70, title, fontsize=13, fontweight="bold", color=INK, va="center")
+        axes.axhline(baseline[column] * scale, color=INK, lw=1.2, linestyle=(0, (4, 3)))
+        axes.text(-0.35, baseline[column] * scale + (limits[1] - limits[0]) * 0.035, "A  " + form.format(baseline[column] * scale), fontsize=11, fontweight="bold", color=INK, va="center")
+        for (group, color, _), side in zip(series, (1, -1)):
+            values = [table.loc[(group, beta), column] * scale for beta in betas]
+            axes.plot(range(len(betas)), values, color=color, lw=2, marker="o", markersize=8, zorder=3)
+            for x, value in enumerate(values):
+                axes.text(x, value + side * (limits[1] - limits[0]) * 0.062, form.format(value), fontsize=10.5, color=INK, ha="center", va="center", zorder=4, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+        axes.set_xticks(range(len(betas)), [f"{beta:g}" for beta in betas], fontsize=11, color=SUB)
+        axes.set_yticks([])
+        axes.tick_params(length=0)
+        for side in ("top", "right", "left"):
+            axes.spines[side].set_visible(False)
+        axes.spines["bottom"].set_color(LINE)
+    legend = _blank(figure, [0.05, 0.765, 0.9, 0.05])
+    legend.set(xlim=(0, 100), ylim=(0, 1))
+    for x, (_, color, label) in zip((0, 27), series):
+        legend.plot([x, x + 2.4], [0.5, 0.5], color=color, lw=2.4)
+        legend.scatter([x + 1.2], [0.5], s=45, color=color)
+        legend.text(x + 3.4, 0.5, label, fontsize=11, color=INK, va="center")
+    _save(figure, path)
+
+
+def beta_ranks(ranks, found, kinds, path):
+    """ranks, found: 줄은 근거, 열은 A와 β 값. kinds: 근거마다의 타입."""
+    height = 2.0 + 0.47 * len(ranks)
+    figure = _figure(12, height, "β를 키우자 일정표 2개와 도식 1개를 새로 찾았고, 1위까지 올라가고도 빠진 근거가 있다", "숫자: 검색어 4개 중 가장 높은 정답 순위 (평균 제거 안 함). 표·일정표·도식 근거 중 결과가 바뀌었거나 10위 안에서 빠진 것만 모았다.")
+    axes = _blank(figure, [0.025, 0.02, 0.95, 1 - 1.4 / height])
+    axes.set(xlim=(0, 100), ylim=(len(ranks) + 0.05, -0.75))
+    styles = {"전달됨": (BLUE, "white"), "10위 안이지만 합칠 때 빠짐": ("#fbd0b9", INK), "10위 밖": (TRACK, SUB)}
+    for column, name in enumerate(ranks.columns):
+        x = 21 + column * 8.8
+        axes.text(x, -0.35, "A" if name == "A" else f"β {name:g}", fontsize=11.5, fontweight="bold", color=INK, ha="center", va="center")
+        for row, key in enumerate(ranks.index):
+            state = "전달됨" if found.loc[key, name] else "10위 안이지만 합칠 때 빠짐" if ranks.loc[key, name] <= 10 else "10위 밖"
+            fill, ink = styles[state]
+            axes.add_patch(Rectangle((x - 4.25, row + 0.05), 8.5, 0.9, color=fill, lw=0))
+            axes.text(x, row + 0.5, f"{ranks.loc[key, name]}위", fontsize=11.5, color=ink, ha="center", va="center")
+    for row, key in enumerate(ranks.index):
+        axes.text(0, row + 0.5, f"{key}  {kinds[key]}", fontsize=12, color=INK, va="center")
+    legend = _blank(figure, [0.025, 1 - 1.22 / height, 0.95, 0.24 / height])
+    legend.set(xlim=(0, 100), ylim=(0, 1))
+    for x, (label, (fill, _)) in zip((0, 13, 41), styles.items()):
+        legend.add_patch(Rectangle((x, 0.05), 2, 0.9, color=fill, lw=0))
+        legend.text(x + 2.8, 0.5, label, fontsize=11, color=INK, va="center")
+    _save(figure, path)
