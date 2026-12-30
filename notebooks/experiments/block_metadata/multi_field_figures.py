@@ -397,7 +397,7 @@ def selection_scores(rows, targets, path):
 def final_steps(steps, final, baseline, path):
     """final, baseline: 단계마다 한 줄인 표. 검색 방안을 하나씩 더했을 때의 점수를 그린다."""
     first, last = final["recall@10"].iloc[0], final["recall@10"].iloc[-1]
-    figure = _figure(12, 5.0, f"검색 방안 세 가지를 더하자 최종 조건의 recall@10이 {first:.1%}에서 {last:.1%}로 올랐다", "왼쪽에서 오른쪽으로 방안을 하나씩 더했다. 검색어 문장의 바탕과 질문 30개는 모두 같다. 단위는 %다.")
+    figure = _figure(12, 5.0, f"검색 방안 세 가지를 더하자 C 개선안의 recall@10이 {first:.1%}에서 {last:.1%}로 올랐다", "왼쪽에서 오른쪽으로 방안을 하나씩 더했다. 검색어 문장의 바탕과 질문 30개는 모두 같다. 단위는 %다.")
     for position, column in enumerate(("recall@10", "recall@30", "Hit@30")):
         axes = figure.add_axes([0.035 + position * 0.325, 0.16, 0.29, 0.53])
         axes.set(xlim=(-0.4, len(steps) - 0.6), ylim=(58, 100))
@@ -418,7 +418,7 @@ def final_steps(steps, final, baseline, path):
         axes.spines["bottom"].set_color(LINE)
     legend = _blank(figure, [0.035, 0.765, 0.9, 0.05])
     legend.set(xlim=(0, 100), ylim=(0, 1))
-    for x, color, label in ((0, BLUE, "최종 조건 (고친 식, β 0.1, λ 0)"), (34, GRAY, "A (기존 0.5:1)")):
+    for x, color, label in ((0, BLUE, "C 개선안 (길이 맞춤, β 0.1, λ 0)"), (34, GRAY, "A (기존 0.5:1)")):
         legend.plot([x, x + 2.4], [0.5, 0.5], color=color, lw=2.4)
         legend.scatter([x + 1.2], [0.5], s=45, color=color)
         legend.text(x + 3.4, 0.5, label, fontsize=11, color=INK, va="center")
@@ -426,10 +426,10 @@ def final_steps(steps, final, baseline, path):
 
 
 def final_formulas(rows, evidence_count, path):
-    """rows: [(이름, 방안 적용 전 점수, 적용 후 점수, 최종 조건인지)]"""
+    """rows: [(이름, 방안 적용 전 점수, 적용 후 점수, C 개선안인지)]"""
     best = max(rows, key=lambda row: row[2]["recall@10"])[2]["recall@10"]
     height = 2.0 + 0.55 * len(rows)
-    figure = _figure(12, height, f"검색 방안을 모두 더한 뒤에도 고친 식의 recall@10이 {best:.1%}로 가장 높다", "흰 점은 v3 검색어 그대로, 색 점은 검색 방안 세 가지를 모두 더한 점수다. 오른쪽 숫자는 모두 더한 뒤의 값이다.")
+    figure = _figure(12, height, f"검색 방안을 모두 더하면 C 개선안의 recall@10이 {best:.1%}로 가장 높다", "흰 점은 v3 검색어 그대로, 색 점은 검색 방안 세 가지를 모두 더한 점수다. 오른쪽 숫자는 모두 더한 뒤의 값이다.")
     axes = _blank(figure, [0.025, 0.03, 0.95, 1 - 1.2 / height])
     axes.set(xlim=(0, 100), ylim=(len(rows) - 0.4, -1.0))
     left, right, low, high = 27, 66, 0.48, 0.92
