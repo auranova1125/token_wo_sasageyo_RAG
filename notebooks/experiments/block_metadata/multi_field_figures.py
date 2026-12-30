@@ -1,0 +1,247 @@
+"""multi_field_embedding.ipynb 6장과 7장의 그림을 그린다. 계산은 하지 않고 받은 표를 그대로 그린다."""
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+
+plt.rcParams.update({"font.family": "Malgun Gothic", "axes.unicode_minus": False})
+INK, SUB, LINE, TRACK = "#191919", "#666666", "#c2c2c2", "#efefef"
+BLUE, LIGHT_BLUE, ORANGE, GRAY = "#257de0", "#b6d5f8", "#f47230", "#9c9c9c"
+CONDITIONS = ["A", "B", "C", "D", "E"]
+LABELS = {
+    "A": "A  기존 방식",
+    "B": "B  내용·섹션 점수 따로",
+    "C": "C  B + 타입 가산점",
+    "D": "D  B + 평균 제거",
+    "E": "E  B + 둘 다",
+    "이전 검색어 A": "참고  A에 이전 검색어",
+}
+VISUAL_GROUP = "표·일정표·도식"
+
+
+def _figure(width, height, title, subtitle):
+    """제목에 결과를, 부제에 보는 방법을 적은 빈 그림을 만든다. 높이는 인치다."""
+    figure = plt.figure(figsize=(width, height), facecolor="white")
+    figure.text(0.025, 1 - 0.38 / height, title, fontsize=17, fontweight="bold", color=INK, va="center")
+    figure.text(0.025, 1 - 0.78 / height, subtitle, fontsize=11, color=SUB, va="center")
+    return figure
+
+
+def _blank(figure, box):
+    axes = figure.add_axes(box)
+    axes.axis("off")
+    return axes
+
+
+def _save(figure, path):
+    figure.savefig(path, dpi=120, facecolor="white")
+    plt.close(figure)
+
+
+def scores(summary, rank_summary, evidence_count, path):
+    names = [*CONDITIONS, "이전 검색어 A"]
+    figure = _figure(12, 5.2, "A~E 중 기존 방식 A가 정답 근거를 가장 많이 찾았다", f"막대: 최종 10개로 전달된 정답 근거 (전체 {evidence_count}개). A~E는 검색어가 같고 계산 방법만 다르다.")
+    axes = _blank(figure, [0.025, 0.04, 0.95, 0.76])
+    axes.set(xlim=(0, 100), ylim=(6.5, -1.0))
+    columns = [(62, "recall"), (70.5, "precision"), (79, "Hit@30"), (87, "MRR@30"), (95.5, "A와 비교")]
+    axes.text(23, -0.62, "찾은 정답 근거", fontsize=11, color=SUB, va="center")
+    for x, label in columns:
+        axes.text(x, -0.62, label, fontsize=11, color=SUB, ha="center", va="center")
+    scale = 32 / evidence_count
+    for row, name in enumerate(names):
+        y = row + (0.35 if name == "이전 검색어 A" else 0)
+        strong = name == "A"
+        found = summary.loc[name, "찾은 근거"]
+        axes.text(0, y, LABELS[name], fontsize=12.5, fontweight="bold" if strong else "normal", color=INK if name in CONDITIONS else SUB, va="center")
+        axes.add_patch(Rectangle((23, y - 0.27), 32, 0.54, color=TRACK, lw=0))
+        axes.add_patch(Rectangle((23, y - 0.27), found * scale, 0.54, color=BLUE if strong else LIGHT_BLUE if name in CONDITIONS else "#d4d4d4", lw=0))
+        axes.text(23 + found * scale - 0.7, y, f"{found}개", fontsize=12, fontweight="bold", color="white" if strong else INK, ha="right", va="center")
+        gained, lost = summary.loc[name, "새로 찾음"], summary.loc[name, "잃음"]
+        values = [f"{summary.loc[name, 'recall']:.1%}", f"{summary.loc[name, 'precision']:.1%}", f"{rank_summary.loc[name, 'Hit@30']:.1%}", f"{rank_summary.loc[name, 'MRR@30']:.3f}", "기준" if strong else f"+{gained} / -{lost}"]
+        for (x, _), value in zip(columns, values):
+            axes.text(x, y, value, fontsize=12, fontweight="bold" if strong else "normal", color=INK if name in CONDITIONS else SUB, ha="center", va="center")
+    axes.plot([0, 100], [4.68, 4.68], color=LINE, lw=0.8)
+    axes.text(100, 6.2, "A와 비교: +새로 찾은 근거 / -잃은 근거", fontsize=10, color=SUB, ha="right", va="center")
+    _save(figure, path)
+
+
+def found_by_type(by_type, path):
+    types = ["표", "도식", "일정표", "본문", "이미지", "문서 정보"]
+    figure = _figure(12, 5.6, "조건에 따라 찾은 개수가 달라진 것은 표와 도식뿐이다", "칸의 숫자: 찾은 근거 / 전체 근거. 색이 진할수록 많이 찾은 것이다. 주황 글씨는 A보다 줄어든 개수다.")
+    axes = _blank(figure, [0.025, 0.03, 0.95, 0.79])
+    axes.set(xlim=(0, 100), ylim=(6.05, -0.62))
+    shades = ["#f5f7fa", "#cce3fd", "#9dc8f7", "#6aabf1", "#257de0"]
+    for column, name in enumerate(CONDITIONS):
+        axes.text(24 + column * 15.4, -0.3, LABELS[name].replace("  ", "\n", 1), fontsize=10.5, color=INK, ha="center", va="center", linespacing=1.3)
+    for row, kind in enumerate(types):
+        total = by_type.loc[kind, "전체"]
+        axes.text(0, row + 0.5, kind, fontsize=13, fontweight="bold", color=INK, va="center")
+        for column, name in enumerate(CONDITIONS):
+            found, base = by_type.loc[kind, name], by_type.loc[kind, "A"]
+            shade = 0 if found == 0 else min(4, 1 + int(found / total * 3.999))
+            x = 24 + column * 15.4
+            axes.add_patch(Rectangle((x - 7.5, row + 0.05), 15, 0.9, color=shades[shade], lw=0))
+            axes.text(x - (1.6 if found < base else 0), row + 0.5, f"{found} / {total}", fontsize=13, color="white" if shade == 4 else INK, ha="center", va="center")
+            if found < base:
+                axes.text(x + 4.4, row + 0.5, f"-{base - found}", fontsize=12, fontweight="bold", color="#b8400a", ha="center", va="center")
+    _save(figure, path)
+
+
+def rank_by_group(hits, reciprocal, totals, path):
+    """hits, reciprocal: 줄은 묶음, 열은 조건인 표. totals: 묶음별 근거 수."""
+    figure = _figure(12, 5.0, "30위까지 넓혀도 B~E는 표·일정표·도식을 A보다 덜 찾았다", "왼쪽: 30위 안에 든 정답 근거의 비율. 오른쪽: 정답이 얼마나 위에 있는지 (모두 1위면 1, 30위 안에 없으면 0). 근거마다 계산했다.")
+    groups = [("본문", GRAY), (VISUAL_GROUP, BLUE)]
+    for left, title, table, limit in ((0.20, "Hit@30", hits, 1.0), (0.64, "MRR@30", reciprocal, 0.30)):
+        axes = figure.add_axes([left, 0.05, 0.31, 0.64])
+        axes.set(xlim=(0, limit), ylim=(4.55, -0.55))
+        axes.axis("off")
+        axes.text(0, -0.78, title, fontsize=13, fontweight="bold", color=INK, va="center")
+        for row, name in enumerate(CONDITIONS):
+            if title == "Hit@30":
+                axes.text(-0.04, row, LABELS[name], fontsize=12, fontweight="bold" if name == "A" else "normal", color=INK, ha="right", va="center")
+            for offset, (group, color) in zip((-0.19, 0.19), groups):
+                value = table.loc[group, name]
+                share = value / totals[group] if title == "Hit@30" else value
+                axes.barh(row + offset, share, height=0.34, color=color)
+                label = f"{share:.0%}  ({value}/{totals[group]}개)" if title == "Hit@30" else f"{value:.3f}"
+                axes.text(share + limit * 0.015, row + offset, label, fontsize=10.5, color=INK, va="center")
+        axes.plot([0, 0], [-0.5, 4.5], color=LINE, lw=1)
+    legend = _blank(figure, [0.20, 0.765, 0.6, 0.05])
+    legend.set(xlim=(0, 100), ylim=(0, 1))
+    for x, (group, color) in zip((0, 24), groups):
+        legend.add_patch(Rectangle((x, 0.2), 2, 0.6, color=color, lw=0))
+        legend.text(x + 3, 0.5, f"{group} (근거 {totals[group]}개)", fontsize=11, color=INK, va="center")
+    _save(figure, path)
+
+
+def method_effects(effects, path):
+    figure = _figure(12, 5.4, "새 방법을 넣어 recall이 오른 비교는 6개 중 1개다", "막대: 방법을 넣기 전과 비교한 recall 변화. 질문 1개가 바뀌면 약 3.4%p 움직인다. Q07-2는 Q07의 두 번째 정답 근거다.")
+    axes = _blank(figure, [0.025, 0.03, 0.95, 0.79])
+    axes.set(xlim=(0, 100), ylim=(6.0, -1.0))
+    axes.text(0, -0.72, "비교", fontsize=11, color=SUB, va="center")
+    axes.text(9, -0.72, "넣은 방법", fontsize=11, color=SUB, va="center")
+    axes.text(69, -0.72, "달라진 정답 근거", fontsize=11, color=SUB, va="center")
+    zero, scale = 57, 1.55
+    for row, (name, item) in enumerate(effects.iterrows()):
+        y, value = row + (0.3 if name == "E−A" else 0), item["recall (%p)"]
+        axes.text(0, y, name.replace("−", " - "), fontsize=13, fontweight="bold", color=INK, va="center")
+        axes.text(9, y, item["바꾼 것"].replace(" (", "\n("), fontsize=11, color=INK, va="center", linespacing=1.3)
+        start = zero if value >= 0 else zero + value * scale
+        axes.add_patch(Rectangle((start, y - 0.24), abs(value) * scale, 0.48, color=BLUE if value >= 0 else ORANGE, lw=0))
+        axes.text(zero + value * scale + (0.8 if value >= 0 else -0.8), y, f"{value:+.1f}%p", fontsize=12, fontweight="bold", color=INK, ha="left" if value >= 0 else "right", va="center")
+        notes = [f"{label} {item[column]}" for label, column in (("찾음:", "새로 찾은 근거"), ("잃음:", "잃은 근거")) if item[column] != "-"]
+        text = "\n".join(notes)
+        if len(notes) == 1 and text.count(",") > 2:
+            parts = text.split(", ")
+            text = ", ".join(parts[:3]) + ",\n" + ", ".join(parts[3:])
+        axes.text(69, y, text, fontsize=10.5, color=INK, va="center", linespacing=1.35)
+    axes.plot([zero, zero], [-0.35, 5.7], color=LINE, lw=1)
+    axes.plot([0, 100], [4.65, 4.65], color=LINE, lw=0.8)
+    _save(figure, path)
+
+
+def survival(counts, path):
+    """counts[(묶음, 조건)] = (전체, 10위 안, 최종)"""
+    figure = _figure(12, 6.4, "가산점을 주면(C, E) 표·일정표·도식이 10위 안에 더 들었지만, 합칠 때 다시 빠졌다", "정답 근거가 단계마다 몇 개 남는지 센 것이다. 10위 안: 검색어 4개 중 하나라도 10위 안에 든 근거. 최종: 목록 4개를 합친 10개에 든 근거.")
+    steps = [("전체", TRACK), ("10위 안", LIGHT_BLUE), ("최종", BLUE)]
+    for band, (group, bottom) in enumerate(((VISUAL_GROUP, 0.47), ("본문", 0.05))):
+        figure.text(0.025, bottom + 0.16, f"{group}\n(근거 {counts[group, 'A'][0]}개)", fontsize=12.5, fontweight="bold", color=INK, va="center", linespacing=1.5)
+        for column, name in enumerate(CONDITIONS):
+            axes = figure.add_axes([0.17 + column * 0.166, bottom, 0.145, 0.31])
+            axes.axis("off")
+            axes.set(xlim=(-0.5, 2.5), ylim=(-2.4, 18))
+            if band == 0:
+                axes.text(1, 20.6, LABELS[name].replace("  ", "\n", 1), fontsize=11, fontweight="bold", color=INK, ha="center", va="center", linespacing=1.3)
+            for step, ((label, color), value) in enumerate(zip(steps, counts[group, name])):
+                axes.bar(step, value, width=0.86, color=color)
+                axes.text(step, value + 0.35, str(value), fontsize=13, fontweight="bold", color=INK, ha="center", va="bottom")
+                axes.text(step, -0.5, label, fontsize=9.5, color=SUB, ha="center", va="top")
+            dropped = counts[group, name][1] - counts[group, name][2]
+            if dropped:
+                axes.text(1.97, counts[group, name][1] + 2.9, f"합칠 때 -{dropped}", fontsize=10.5, fontweight="bold", color="#b8400a", ha="center", va="bottom")
+    _save(figure, path)
+
+
+def boost_ranks(boost, path):
+    """정답 순위가 B에서 C로 어떻게 바뀌었는지 그린다. 가로축은 로그 눈금이다."""
+    figure = _figure(12, 5.7, "정답 타입을 고른 검색어가 있으면 순위가 오르고, 없으면 내려갔다", "일정표·도식 정답의 순위 (검색어 4개 중 가장 높은 것). 빈 동그라미가 가산점을 주기 전(B), 색칠한 동그라미가 준 뒤(C)다. 왼쪽일수록 높은 순위다.")
+    axes = figure.add_axes([0.25, 0.11, 0.71, 0.70])
+    rows = boost.sort_values(["정답 타입을 고른 검색어", "C 순위"], key=lambda column: column if column.name == "C 순위" else -(column > 0).astype(int))
+    axes.set_xscale("log")
+    axes.set(xlim=(0.9, 200), ylim=(len(rows) + 0.15, -0.6))
+    axes.axvspan(0.9, 10.5, color="#f0f6fe", lw=0)
+    axes.text(1.0, -0.38, "10위 안", fontsize=11, fontweight="bold", color="#1757ac", ha="left", va="center")
+    for number, (name, item) in enumerate(rows.iterrows()):
+        chosen = item["정답 타입을 고른 검색어"] > 0
+        y = number + (0.0 if chosen else 0.35)
+        color = BLUE if chosen else ORANGE
+        axes.annotate("", xy=(item["C 순위"], y), xytext=(item["B 순위"], y), arrowprops={"arrowstyle": "-", "color": color, "lw": 2.4})
+        axes.scatter(item["B 순위"], y, s=95, facecolor="white", edgecolor=color, linewidth=2, zorder=3)
+        axes.scatter(item["C 순위"], y, s=95, color=color, zorder=3)
+        up = item["C 순위"] < item["B 순위"]
+        axes.text(item["B 순위"] * (1.13 if up else 0.885), y, f"{item['B 순위']}위", fontsize=11, color=SUB, ha="left" if up else "right", va="center")
+        axes.text(item["C 순위"] * (0.885 if up else 1.13), y, f"{item['C 순위']}위", fontsize=12, fontweight="bold", color=INK, ha="right" if up else "left", va="center")
+        axes.text(0.82, y, f"{name}  {item['타입']}", fontsize=12, color=INK, ha="right", va="center")
+    split = (rows["정답 타입을 고른 검색어"] > 0).sum()
+    axes.axhline(split - 0.33, color=LINE, lw=0.8)
+    figure.text(0.025, 0.11 + 0.70 * (1 - (split / 2 + 0.1) / (len(rows) + 0.75)), "정답 타입을\n고른 검색어\n있음", fontsize=11, fontweight="bold", color="#1757ac", va="center", linespacing=1.4)
+    figure.text(0.025, 0.11 + 0.70 * (1 - (split + 1.45) / (len(rows) + 0.75)), "없음", fontsize=11, fontweight="bold", color="#b8400a", va="center")
+    axes.set_xticks([1, 3, 10, 30, 100], ["1위", "3위", "10위", "30위", "100위"], fontsize=10.5, color=SUB)
+    axes.minorticks_off()
+    axes.set_yticks([])
+    axes.tick_params(length=0)
+    for side in ("top", "right", "left", "bottom"):
+        axes.spines[side].set_visible(False)
+    _save(figure, path)
+
+
+def merge_example(lists, final, answer, query_names, path):
+    """lists: 검색어마다 [(청크, 타입)] 10개. final: [(순위, 청크, 타입, 점수)]. answer: 정답 청크."""
+    places = {chunk: sum(chunk in [c for c, _ in found] for found in lists) for _, chunk, _, _ in final}
+    tenth = final[9][1]
+    answer_rank = next(rank for rank, chunk, _, _ in final if chunk == answer)
+    list_rank = min([c for c, _ in found].index(answer) + 1 for found in lists if answer in [c for c, _ in found])
+    figure = _figure(12, 7.5, f"Q17의 정답 도식은 한 목록에서 {list_rank}위였지만, 합친 뒤 {answer_rank}위로 밀려 빠졌다", "검색어 4개의 상위 10개 목록을 합쳐 최종 10개를 고르는 과정이다 (조건 C). 목록에 나올 때마다 1 ÷ (60 + 순위)점을 더한다.")
+    axes = _blank(figure, [0.025, 0.02, 0.95, 0.85])
+    axes.set(xlim=(0, 100), ylim=(13.0, -1.75))
+
+    def colors(chunk):
+        if chunk == answer:
+            return BLUE, "white", "bold"
+        if chunk == tenth:
+            return ORANGE, INK, "bold"
+        return TRACK, SUB, "normal"
+
+    axes.text(29.5, -1.4, "① 검색어마다 뽑은 상위 10개", fontsize=12.5, fontweight="bold", color=INK, ha="center", va="center")
+    axes.text(81, -1.4, "② 합친 순위", fontsize=12.5, fontweight="bold", color=INK, ha="center", va="center")
+    for column, (name, found) in enumerate(zip(query_names, lists)):
+        x = 5.5 + column * 12.2
+        axes.text(x + 5.7, -0.52, name, fontsize=10.5, color=INK, ha="center", va="center", linespacing=1.2)
+        for row, (chunk, kind) in enumerate(found):
+            fill, ink, weight = colors(chunk)
+            axes.add_patch(Rectangle((x, row + 0.06), 11.4, 0.88, color=fill, lw=0))
+            axes.text(x + 5.7, row + 0.5, f"정답 {kind}" if chunk == answer else kind, fontsize=11, color=ink, fontweight=weight, ha="center", va="center")
+    for row in range(10):
+        axes.text(4.2, row + 0.5, f"{row + 1}위", fontsize=10.5, color=SUB, ha="right", va="center")
+    axes.text(58.5, 5, "→", fontsize=26, color=GRAY, ha="center", va="center")
+    for x, label in ((71.5, "타입"), (83, "나온 목록"), (94, "더한 점수")):
+        axes.text(x, -0.52, label, fontsize=10.5, color=SUB, ha="center", va="center")
+    for rank, chunk, kind, points in final:
+        if rank > 10 and chunk != answer:
+            continue
+        y = rank - 0.5 if rank <= 10 else 11.6
+        fill, ink, weight = colors(chunk)
+        axes.add_patch(Rectangle((66, y - 0.44), 11.4, 0.88, color=fill, lw=0))
+        axes.text(71.7, y, f"정답 {kind}" if chunk == answer else kind, fontsize=11, color=ink, fontweight=weight, ha="center", va="center")
+        axes.text(65, y, f"{rank}위", fontsize=10.5, color=INK if weight == "bold" else SUB, fontweight=weight, ha="right", va="center")
+        axes.text(83, y, f"{places[chunk]}개", fontsize=11, color=INK, fontweight=weight, ha="center", va="center")
+        axes.text(94, y, f"{points:.4f}", fontsize=11, color=INK, fontweight=weight, ha="center", va="center")
+    axes.plot([61, 99], [10.55, 10.55], color=INK, lw=1.2, linestyle=(0, (4, 3)))
+    axes.text(61, 12.55, "점선 위의 10개만 LLM에 전달된다.", fontsize=10.5, color=SUB, va="center")
+    axes.add_patch(Rectangle((5.5, 11.2), 2.2, 0.6, color=BLUE, lw=0))
+    axes.text(8.6, 11.5, "정답 도식: 목록 1개에만 나옴", fontsize=11, color=INK, va="center")
+    axes.add_patch(Rectangle((5.5, 12.2), 2.2, 0.6, color=ORANGE, lw=0))
+    axes.text(8.6, 12.5, f"최종 10위로 들어간 청크: 순위는 더 낮지만 목록 {places[tenth]}개에 나옴", fontsize=11, color=INK, va="center")
+    _save(figure, path)
