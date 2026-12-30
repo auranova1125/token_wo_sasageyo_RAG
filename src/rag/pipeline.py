@@ -1,5 +1,6 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import Any
 
 import pandas as pd
@@ -17,6 +18,7 @@ from .context import build_context
 from .generation import create_model, generate_answer
 from .metadata_filter import MetadataFilter
 from .multi_query import retrieve_multi_query_chunks
+from .reranking import CANDIDATE_K, rerank_chunks
 from .retrieval import open_collection, retrieve_chunks
 from .schemas import RagContext, RagResult, RagState, RetrievedChunk
 
@@ -36,7 +38,12 @@ def open_rag_chain(
     retriever를 지정하면 필터와 DB 검색을 건너뛰고 저장된 순위로 답변을 생성한다.
     메타데이터 필터를 켜면 고른 문서에서만 검색하고, 고르지 못하면 안내 문구로 답한다.
     멀티쿼리는 원본 질문으로 선택한 문서 범위에서 모든 검색을 수행한다.
+    리랭킹을 켜면 RRF 후보를 원본 질문으로 재정렬하고 최종 순위만 전달한다.
     """
+    # 후보 검색 깊이만 늘리고 평가 설정의 최종 top_k는 유지한다.
+    search_config = config.retrieval
+    if config.retrieval.rerank:
+        search_config = replace(config.retrieval, top_k=CANDIDATE_K, rerank=False)
     collection = open_collection(config.retrieval) if retriever is None else None
     api_client = OpenAI(timeout=60.0, max_retries=2)
     try:
@@ -68,7 +75,7 @@ def open_rag_chain(
                 log_event(__name__, "retrieval_reused", result_count=len(chunks))
             else:
                 options = {
-                    "config": config.retrieval,
+                    "config": search_config,
                     "collection": collection,
                     "client": api_client,
                     "document_ids": selection.document_ids if selection else None,
@@ -77,6 +84,8 @@ def open_rag_chain(
                     chunks = retrieve_multi_query_chunks(
                         state["question"], model=model, **options
                     )
+                    if config.retrieval.rerank:
+                        chunks = rerank_chunks(state["question"], chunks, model=model)
                 else:
                     chunks = retrieve_chunks(state["question"], **options)
             if capture is not None:
