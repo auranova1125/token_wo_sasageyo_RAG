@@ -88,7 +88,14 @@ class Evidence:
         ids = dict.fromkeys(re.findall(r"\[([DC]\d+)\]", answer))
         return [sources[key] for key in ids if key in sources]
 
-    def record(self, query: str, result: SearchResult) -> None:
+    def record(
+        self,
+        query: str,
+        result: SearchResult,
+        *,
+        method: str = "rag",
+        missing: str = "",
+    ) -> None:
         """도구 내부 RRF의 순위와 최종 컨텍스트의 번호를 별개로 기록한다."""
         ids = {s.get("chunk_id"): s["citation_id"] for s in self.context.sources}
         hits = [
@@ -106,6 +113,8 @@ class Evidence:
         search = SearchRound(
             number=len(self.searches) + 1,
             query=query,
+            method=method,
+            missing=missing,
             document_ids=selection.document_ids if selection else None,
             candidates=selection.candidates if selection else (),
             selection_reason=selection.reason if selection else None,

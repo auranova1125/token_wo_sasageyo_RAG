@@ -12,6 +12,9 @@ from langgraph.runtime import Runtime
 
 from src.common.logging_utils import log_event, log_run
 from src.rag.config import RagConfig
+from src.rag.schemas import SearchResult
+from src.rag.search.followup import keyword_search, neighbor_search
+from src.rag.search.metadata_filter import DocumentSelection
 from src.rag.search.tool import RagSearch, open_rag_search
 
 from .decision import AgentModel, decide, plan
@@ -28,24 +31,54 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     documents = state.get("documents")
     if documents is not None:
         documents = tuple(documents)
+    method = state.get("method", "rag")
     log_event(
         __name__,
         "agent_search_started",
+        method=method,
+        missing=state.get("missing", ""),
         number=len(turn.evidence.searches) + 1,
         query=state["query"],
         scope=scope,
         previous_document_ids=documents,
         reason=state["reason"],
     )
-    result = turn.tool.search(
-        state["query"],
-        scope=scope,
-        document_ids=documents,
-        candidates=tuple(state.get("candidates", ())),
+    if method == "rag":
+        result = turn.tool.search(
+            state["query"],
+            scope=scope,
+            document_ids=documents,
+            candidates=tuple(state.get("candidates", ())),
+        )
+    else:
+        excluded = set(turn.evidence.chunk_citations)
+        if method == "keyword":
+            chunks = keyword_search(
+                turn.tool.collection,
+                documents[0],
+                state["keywords"],
+                excluded,
+                turn.tool.config.retrieval.top_k,
+            )
+        else:
+            source = next(
+                s
+                for s in turn.evidence.context.sources
+                if s["citation_id"] == state["anchor"]
+            )
+            chunks = neighbor_search(
+                turn.tool.collection,
+                source,
+                turn.tool.config.metadata_filter.documents_directory,
+                excluded,
+            )
+        result = SearchResult(DocumentSelection("확정한 문서 범위", documents), chunks)
+    turn.evidence.add(turn.tool, result.chunks)
+    turn.evidence.record(
+        state["query"], result, method=method, missing=state.get("missing", "")
     )
     selection = result.selection
     if selection and selection.message:
-        turn.evidence.record(state["query"], result)
         return {
             "action": "clarify",
             "message": selection.message,
@@ -55,8 +88,6 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
         }
     if selection is not None:
         documents = selection.document_ids
-    turn.evidence.add(turn.tool, result.chunks)
-    turn.evidence.record(state["query"], result)
     return {"action": "decide", "documents": documents, "candidates": ()}
 
 

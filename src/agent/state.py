@@ -23,6 +23,8 @@ class Hit(TypedDict):
 
 class SearchRound(TypedDict):
     number: int
+    method: str
+    missing: str
     query: str
     document_ids: tuple[str, ...] | None
     candidates: tuple[str, ...]
@@ -52,6 +54,10 @@ class AgentState(TypedDict, total=False):
     question: str
     standalone: str
     scope: str
+    method: str
+    keywords: list[str]
+    anchor: str
+    missing: str
     query: str
     action: str
     reason: str

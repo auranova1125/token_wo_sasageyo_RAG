@@ -5,6 +5,7 @@ from langgraph.runtime import Runtime
 
 from src.common.logging_utils import log_event
 from src.common.model import build_messages, generate_text
+from src.rag.citation_review import review_citations
 from src.rag.schemas import RagContext
 
 from .state import AgentState, Turn
@@ -50,6 +51,10 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
                 f"\n검색 결과 점검: {state['reason']}"
             )
         answer = generate_answer(question, context, model=turn.model.answer_model)
+        if turn.tool.config.generation.citation_review:
+            answer = review_citations(
+                state["standalone"], context, answer, model=turn.model.answer_model
+            )
     cited = turn.evidence.cited_sources(answer) if action != "clarify" else []
     history = [
         *state.get("history", []),

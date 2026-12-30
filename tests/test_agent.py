@@ -35,7 +35,16 @@ def plan(question, scope="new", *, citations=None):
 
 
 def decide(action="answer", query=""):
-    return Decision(action=action, query=query, reason="근거 판단", clarification="")
+    return Decision(
+        action=action,
+        query=query,
+        reason="근거 판단",
+        clarification="",
+        method="rag",
+        keywords=[],
+        anchor="",
+        missing="",
+    )
 
 
 def conditions(**values):
@@ -206,7 +215,15 @@ def test_pending_question_survives_restart_and_other_threads_are_isolated(setup)
     [
         ([decide("abstain")], 1),
         ([decide("search", "  질문 ")], 1),
-        ([decide("search", "둘"), decide("search", "셋"), decide("search", "넷")], 3),
+        (
+            [
+                decide("search", "둘"),
+                decide("search", "셋"),
+                decide("search", "넷"),
+                decide("search", "다섯"),
+            ],
+            4,
+        ),
     ],
 )
 def test_search_stops_and_keeps_partial_evidence(setup, actions, count):
@@ -362,3 +379,53 @@ def test_no_evidence_does_not_generate_an_answer(setup):
     assert result.behavior == "abstain"
     assert not result.sources
     setup.generate.assert_not_called()
+
+
+def test_agent_can_search_terms_then_expand_another_source(setup, monkeypatch):
+    first = decide("search").model_copy(
+        update={
+            "method": "keyword",
+            "keywords": ["교체 인력", "인건비"],
+            "missing": "부담 주체",
+        }
+    )
+    second = decide("search").model_copy(
+        update={"method": "neighbor", "anchor": "C2", "missing": "투입공수"}
+    )
+    lookup = Mock(return_value=pd.DataFrame([chunk("F001", "b")]))
+    adjacent = Mock(return_value=pd.DataFrame([chunk("F001", "c")]))
+    monkeypatch.setattr(pipeline, "keyword_search", lookup)
+    monkeypatch.setattr(pipeline, "neighbor_search", adjacent)
+    question = "고려대 교체 인력의 인건비와 투입공수"
+    setup.prepare([plan(question)], [first, second, decide()])
+    with pipeline.open_agent(setup.config) as agent:
+        result = pipeline.run_agent(question, agent, thread_id="t")
+    assert [s["method"] for s in result.searches] == ["rag", "keyword", "neighbor"]
+    assert [s["hits"][0]["citation_id"] for s in result.searches] == ["C1", "C2", "C3"]
+    assert lookup.call_args.args[1] == "F001"
+    assert lookup.call_args.args[3] == {"a"}
+    assert adjacent.call_args.args[1]["chunk_id"] == "b"
+    assert adjacent.call_args.args[3] == {"a", "b"}
+    assert setup.retrieve.call_count == 1
+
+
+def test_review_precedes_history_and_source_reuse(setup, monkeypatch):
+    from dataclasses import replace
+
+    setup.prepare([plan("고려대")], [decide()])
+    setup.retrieve.return_value = pd.DataFrame(
+        [chunk("F001", "a"), chunk("F001", "b", 2)]
+    )
+    review = Mock(return_value="검수 완료 [C2]")
+    monkeypatch.setattr(generation, "review_citations", review)
+    with pipeline.open_agent(setup.config) as agent:
+        agent.tool.config = replace(
+            setup.config,
+            generation=replace(setup.config.generation, citation_review=True),
+        )
+        result = pipeline.run_agent("고려대", agent, thread_id="t")
+        saved = agent.graph.get_state({"configurable": {"thread_id": "t"}}).values
+    assert result.answer == saved["history"][-1]["answer"] == "검수 완료 [C2]"
+    assert result.cited_ids == ["C2"]
+    assert saved["last_sources"][0]["chunk_id"] == "b"
+    review.assert_called_once()
