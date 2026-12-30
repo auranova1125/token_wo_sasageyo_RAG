@@ -21,6 +21,7 @@ class Evidence:
     searches: list[SearchRound] = field(default_factory=list)
     document_citations: dict[str, str] = field(default_factory=dict)
     chunk_citations: dict[str, str] = field(default_factory=dict)
+    captured_chunks: list[pd.DataFrame] | None = None
 
     def add(
         self, tool: RagSearch, chunks: pd.DataFrame, *, metadata_only: bool = False
@@ -111,4 +112,8 @@ class Evidence:
             hits=hits,
         )
         self.searches.append(search)
+        if self.captured_chunks is not None and not result.chunks.empty:
+            self.captured_chunks.append(
+                result.chunks.assign(search_round=search["number"])
+            )
         log_event(__name__, "agent_search_completed", **search)

@@ -75,7 +75,7 @@ def _source_label(qid: str, source: dict) -> str:
     label = _citation_link(qid, source["citation_id"], external=True)
     label += f" · {source['type']}"
     if source["rank"] is not None:
-        label += f" · {source['rank']}위"
+        label += " · " + source.get("rank_label", f"{source['rank']}위")
     return label
 
 
@@ -144,6 +144,7 @@ def _answer_sources(
                 else "미전달"
             )
             rank = f"{row['rank']}위" if row["rank"] is not None else "—"
+            rank = row.get("rank_label", rank)
             lines.append(f"| {citation} | {rank} | {_source_columns(directory, row)} |")
         lines.append("")
     return lines
@@ -164,7 +165,9 @@ def write_answer_report(
         "",
         "[전체 실행 기록](answers.json)",
         "",
-        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다. 기존 실험의 인용 ID는 저장된 출처표를 따른다.",
+        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. 에이전트에서 C 뒤의 숫자는 근거 추가 순서이며 검색 순위는 회차별로 표시한다."
+        if any("searches" in row for row in records)
+        else "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다. 기존 실험의 인용 ID는 저장된 출처표를 따른다.",
         "",
         "## 문항 목록",
         "",
@@ -344,11 +347,15 @@ def _evaluation_details(record: dict, sources: dict) -> list[str]:
                 f"| {METRICS[item['criterion']]} | {score} | {reason} | {evidence} | {issues} |"
             )
         lines.append("")
+    if not record["retrieval"]:
+        return lines
     lines.extend(
         [
             "**검색 결과**",
             "",
-            "| k | Hit | MRR | 근거 충족률 | 누락 근거 |",
+            "| 회차 · k | Hit | MRR | 근거 충족률 | 누락 근거 |"
+            if "search_round" in record["retrieval"][0]
+            else "| k | Hit | MRR | 근거 충족률 | 누락 근거 |",
             "| ---: | --- | ---: | ---: | --- |",
         ]
     )
@@ -361,8 +368,11 @@ def _evaluation_details(record: dict, sources: dict) -> list[str]:
             or "—"
         )
         mrr_text = f"{mrr:.3f}" if mrr is not None else "—"
+        k_label = str(result["k"])
+        if "search_round" in result:
+            k_label = f"{result['search_round']}차 · {k_label}"
         lines.append(
-            f"| {result['k']} | {hit} | {mrr_text} | "
+            f"| {k_label} | {hit} | {mrr_text} | "
             f"{format(coverage, '.0%') if coverage is not None else '—'} | {missing} |"
         )
     lines.append("")

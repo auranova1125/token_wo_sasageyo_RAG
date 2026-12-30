@@ -113,7 +113,7 @@ def run_agent(
     with log_run(
         __name__, "agent_run", thread_id=thread_id, question=question
     ) as run_id:
-        evidence = Evidence()
+        evidence = Evidence(captured_chunks=[] if capture is not None else None)
         state = agent.graph.invoke(
             {"question": question},
             {"configurable": {"thread_id": thread_id}},
@@ -122,6 +122,7 @@ def run_agent(
         if capture is not None:
             capture["context"] = evidence.context
             capture["searches"] = evidence.searches
+            capture["round_chunks"] = evidence.captured_chunks
         result = AgentResult(
             answer=state["history"][-1]["answer"],
             sources=evidence.context.sources,

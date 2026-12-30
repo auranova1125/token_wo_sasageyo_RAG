@@ -1,7 +1,7 @@
 """평가 실행의 스냅샷·실패 격리·실제 컨텍스트 보관을 검사한다."""
 
 import json
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, Mock
 import pandas as pd
 import pytest
 
+from src.agent.state import AgentResult
 from src.common.logging_utils import capture_events, log_event, log_run
 from src.evaluation import execution, pipeline
 from src.evaluation.config import EvaluationConfig
@@ -116,6 +117,41 @@ def test_cases_keep_partial_failures_usage_and_actual_image_bytes(tmp_path, fake
     assert not (tmp_path / "runs").exists()
     assert "AA==" not in report
     assert fake_rag[1] == [True]
+
+
+def test_agent_evaluation_keeps_turns_together_and_isolates_failures(
+    tmp_path, monkeypatch
+):
+    questions = pd.DataFrame(
+        [{"question_id": qid, "question": qid} for qid in ("A1", "A2", "A3", "B1")]
+    )
+    monkeypatch.setattr(execution, "open_agent", lambda *a, **kw: nullcontext(object()))
+
+    def run(question, agent, *, thread_id, capture):
+        with log_run("src.agent.pipeline", "agent_run", thread_id=thread_id) as run_id:
+            if question == "A2":
+                raise RuntimeError("검색 실패")
+            capture.update(context=RagContext([], []), round_chunks=[], searches=[])
+            return AgentResult(
+                "어느 사업인가요?", [], "clarify", [], [], thread_id, run_id
+            )
+
+    monkeypatch.setattr(execution, "run_agent", run)
+    execution.run_cases(
+        questions,
+        None,
+        tmp_path,
+        agent_scenarios={"A1": "A", "A2": "A", "A3": "A", "B1": "B"},
+    )
+    runs = load_answers(tmp_path)
+    assert runs.status.tolist() == ["completed", "error", "skipped", "completed"]
+    assert runs.loc[:2, "thread_id"].nunique() == 1
+    assert runs.thread_id.nunique() == 2
+    assert runs.loc[1, "prior_turns"] == [
+        {"question": "A1", "answer": "어느 사업인가요?"}
+    ]
+    assert runs.loc[3, "prior_turns"] == []
+    assert runs.loc[0, "retrieved_chunks"] == []
 
 
 def test_interrupt_saves_current_case_and_closes_chain(tmp_path, fake_rag):

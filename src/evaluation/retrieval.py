@@ -283,20 +283,45 @@ def evaluate_retrieval(
         metrics = _context_metrics(
             groups, context if isinstance(context, dict) else None, documents
         )
-        retrieval = [
-            _search_metrics(
-                groups,
-                chunks.loc[chunks["rank"].le(k)] if not chunks.empty else chunks,
-                documents,
-                k=k,
-                available=available,
-            )
-            for k in ks
-        ]
+        if "searches" in run:
+            # 서로 다른 도구 호출의 순위는 합치지 않는다. 컨텍스트는 누적본으로 채점한다.
+            retrieval = []
+            for search in run["searches"]:
+                number = search["number"]
+                rows = (
+                    chunks.loc[chunks["search_round"].eq(number)]
+                    if not chunks.empty
+                    else chunks
+                )
+                for k in ks:
+                    selected = rows.loc[rows["rank"].le(k)] if not rows.empty else rows
+                    result = _search_metrics(
+                        groups, selected, documents, k=k, available=available
+                    )
+                    retrieval.append({"search_round": number, **result})
+        else:
+            retrieval = [
+                _search_metrics(
+                    groups,
+                    chunks.loc[chunks["rank"].le(k)] if not chunks.empty else chunks,
+                    documents,
+                    k=k,
+                    available=available,
+                )
+                for k in ks
+            ]
         failures = []
         if not available:
             failures.append("execution_error" if run else "not_run")
-        if retrieval[-1]["missing_retrieval_groups"]:
+        if "searches" in run:
+            missing = any(
+                item["description"] in metrics["missing_context_groups"]
+                for item in groups
+                if any(ref["kind"] != "metadata" for ref in item["alternatives"])
+            )
+        else:
+            missing = bool(retrieval[-1]["missing_retrieval_groups"])
+        if missing:
             failures.append("retrieval_missing")
         if metrics["missing_context_groups"]:
             failures.append("context_missing")
