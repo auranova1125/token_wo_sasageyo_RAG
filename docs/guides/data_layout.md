@@ -39,7 +39,8 @@ data/
 | `data/raw/data_list.csv`, `data/raw/data_list.xlsx` | 원천 문서 목록과 메타데이터 |
 | `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
 | `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
-| `data/vector_store_500_section/` | 기본 검색용 500자·중첩 50자 Chroma DB. 표·일정표·도식 벡터에 섹션 벡터를 섞음 |
+| `data/vector_store_500_section_table3000/` | 기본 검색용 Chroma DB. 본문 500자·중첩 50자, 일반 표 최대 3,000자. 표·일정표·도식에 섹션 벡터를 섞음 |
+| `data/vector_store_500_section/` | 긴 일반 표를 분할하기 전의 섹션 벡터 비교용 DB |
 | `data/vector_store_500/` | 섹션 벡터를 섞지 않은 500자·중첩 50자 DB. `guided_search: false`에서 사용 |
 | `data/vector_store/` | 기존 1,500자 DB. 독립 검색 실험에서 사용 |
 | `data/synthetic_examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
@@ -157,7 +158,7 @@ storage:
 input_path: data/parsed
 
 storage:
-  persist_directory: data/vector_store_500_section
+  persist_directory: data/vector_store_500_section_table3000
   collection_name: rfp_chunks
 ```
 
