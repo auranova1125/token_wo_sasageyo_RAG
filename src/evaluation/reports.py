@@ -348,6 +348,9 @@ def _evaluation_details(record: dict, sources: dict) -> list[str]:
                 f"| {METRICS[item['criterion']]} | {score} | {reason} | {evidence} | {issues} |"
             )
         lines.append("")
+    if not record["retrieval"]:
+        lines.extend(["**검색 결과** 검색 회차 없음", ""])
+        return lines
     lines.extend(
         [
             "**검색 결과**",

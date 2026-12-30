@@ -361,3 +361,12 @@ def test_rebuild_links_actual_citations_without_changing_json(
     assert "[C2](../../answers/answers.md#s001-c2) · 블록 · 텍스트 · 2위" in evaluations
     assert "[C2](../../answers/answers.md#s001-c2), C20" in evaluations
     assert "S002" not in evaluations
+
+
+def test_report_handles_agent_turn_without_search(experiment, model):
+    path = experiment / "answers" / "answers.json"
+    answers = load_json(path)
+    answers[0]["searches"] = []
+    save_json(path, answers)
+    result = pipeline.evaluate_experiment(experiment, question_ids=["S001"])
+    assert "검색 회차 없음" in (result / "evaluations.md").read_text()
