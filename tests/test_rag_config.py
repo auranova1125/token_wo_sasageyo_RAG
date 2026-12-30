@@ -27,6 +27,7 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     assert config.project_root == tmp_path
     assert config.retrieval.persist_directory == tmp_path / "data/vector_store_500"
     assert config.retrieval.multi_query is True
+    assert config.retrieval.rerank is False
     assert config.retrieval.collection_name == "rfp_chunks"
     assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
@@ -46,6 +47,17 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
         "file_name",
     )
     assert not config.retrieval.persist_directory.exists()
+
+
+def test_rerank_requires_multi_query_and_final_ten(tmp_path, config_data):
+    retrieval = config_data["retrieval"]
+    retrieval["rerank"] = True
+    path = write_config(tmp_path, config_data)
+    assert load_config(path, project_root=tmp_path).retrieval.rerank
+    for change in ({"multi_query": False}, {"top_k": 30}, {"rerank": "false"}):
+        config_data["retrieval"] = {**retrieval, **change}
+        with pytest.raises((ValueError, TypeError)):
+            load_config(write_config(tmp_path, config_data), project_root=tmp_path)
 
 
 def test_relative_paths_resolve_from_project_root_not_cwd(

@@ -8,6 +8,8 @@ import yaml
 from src.common.logging_utils import log_event
 from src.common.schemas import DocumentMetadata
 
+RERANK_FINAL_K = 10
+
 
 @dataclass(frozen=True)
 class RetrievalConfig:
@@ -19,6 +21,7 @@ class RetrievalConfig:
     top_k: int
     distance_metric: str = "cosine"
     multi_query: bool = False
+    rerank: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,6 +152,13 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
     multi_query = retrieval.get("multi_query", False)
     if type(multi_query) is not bool:
         raise TypeError("retrieval.multi_query는 true 또는 false여야 합니다.")
+    rerank = retrieval.get("rerank", False)
+    if type(rerank) is not bool:
+        raise TypeError("retrieval.rerank는 true 또는 false여야 합니다.")
+    if rerank and (not multi_query or top_k != RERANK_FINAL_K):
+        raise ValueError(
+            f"v4 리랭킹은 retrieval.multi_query=true, top_k={RERANK_FINAL_K}이 필요합니다."
+        )
 
     distance_metric = _required_text(retrieval, "distance_metric", name="retrieval")
     if distance_metric not in {"cosine", "l2", "ip"}:
@@ -194,6 +204,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             top_k=top_k,
             distance_metric=distance_metric,
             multi_query=multi_query,
+            rerank=rerank,
         ),
         context=ContextConfig(
             metadata_fields=tuple(metadata_fields), image_directory=image_directory
