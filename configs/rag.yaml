@@ -1,5 +1,5 @@
 retrieval:
-  persist_directory: data/vector_store_500_section  # 섹션 벡터를 섞은 DB
+  persist_directory: data/vector_store_500_section_table3000
   collection_name: rfp_chunks
   distance_metric: cosine
   embedding_model: text-embedding-3-small
@@ -29,3 +29,5 @@ context:
 
 generation:
   model: gpt-6-luna
+  prompt_version: rfp-rag-baseline-v4
+  citation_review: true

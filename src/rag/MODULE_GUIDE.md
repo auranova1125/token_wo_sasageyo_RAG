@@ -22,7 +22,8 @@
 | `context.py` | `build_context(chunks, config, *, project_root)` | 검색 DataFrame → `RagContext(content, sources)` |
 | `generation.py` | `create_model(config, *, client)` | 생성 설정·호출자 소유 OpenAI 클라이언트 → 재사용할 `ChatOpenAI` |
 | `generation.py` | `build_messages(question, context)` | 질문·컨텍스트 → 시스템·사용자 메시지 목록 |
-| `generation.py` | `generate_answer(question, context, *, model)` | 질문·컨텍스트·모델 → 답변 문자열. 근거 없음 분기와 호출·검증 담당 |
+| `generation.py` | `generate_answer(question, context, *, model, prompt_version)` | 질문·컨텍스트·모델 → 답변 문자열. 근거 없음 분기와 호출·검증 담당 |
+| `citation_review.py` | `review_citations(question, context, draft, *, model)` | 인용 묶음별 판정과 원문 근거를 확인한 뒤 번호만 교체 |
 | `generation.py` | `validate_answer(answer)` | 비어 있지 않은 답변 → 원래 문자열. 빈 답변은 `ValueError` |
 | `prompts.py` | `SYSTEM_PROMPT`, `PROMPT_VERSION` | 근거 해석·답변 지시와 로그에 기록할 프롬프트 버전 |
 | `pipeline.py` | `open_rag_chain(config)` | 설정 → `with` 구문 안에서 사용하는 재사용 체인 |
@@ -38,6 +39,7 @@ open_rag_chain(config): 컬렉션·동기 API 클라이언트·모델 준비
         → rerank_chunks(...)  # retrieval.rerank가 켜진 경우에만 실행
       → assign(context = build_context(...))
       → assign(answer = generate_answer(...))
+        → review_citations(...)  # 검수를 켜고 출처가 있을 때만 수행
       → RagResult(answer, context.sources)
 with 종료: 소유한 API 클라이언트 닫기
 ```
@@ -100,7 +102,7 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 ### 타입 가산점과 문서별 검색어 (C 개선안)
 
-`configs/rag.yaml`의 `retrieval.guided_search: true`로 켜며 현재 기본값이다. `multi_query: true`일 때만 적용하고 거리 기준은 `cosine`이어야 한다. 섹션 벡터를 섞은 `data/vector_store_500_section/` DB를 사용한다. 기본 설정에서는 검색어별 상위 30개를 합쳐 후보 30개를 구성한 뒤 유형별 후보 보강과 리랭킹을 실행한다. 리랭킹을 끄면 후보 수는 10개다.
+`configs/rag.yaml`의 `retrieval.guided_search: true`로 켜며 현재 기본값이다. `multi_query: true`일 때만 적용하고 거리 기준은 `cosine`이어야 한다. 섹션 벡터를 섞은 `data/vector_store_500_section_table3000/` DB를 사용한다. 기본 설정에서는 검색어별 상위 30개를 합쳐 후보 30개를 구성한 뒤 유형별 후보 보강과 리랭킹을 실행한다. 리랭킹을 끄면 후보 수는 10개다.
 
 1. 원본 질문과 생성한 검색어 3개를 쓴다. 검색어마다 근거가 있을 법한 자료 그룹을 고르고, 그 타입의 cosine 점수에 0.1을 더한다. 그룹이 둘이면 0.05씩이다. 원본 질문에는 더하지 않는다. 본문과 이미지는 한 그룹이라 항상 같은 값을 받는다.
 2. 검색할 문서가 정해졌으면 생성한 검색어에서 사업명과 기관명을 뺀다.
@@ -156,6 +158,10 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 답변은 `gpt-6-luna`의 Responses API를 사용한다. `store=False`이며 temperature·출력 토큰 상한·reasoning 요청 옵션은 별도로 지정하지 않아 기존 모델 기본 동작을 유지한다. 메시지는 매 질문 새로 만들고 이전 질답은 추가하지 않는다.
 
 프롬프트는 의미가 같은 표현·부정 조건·표와 도식의 관계·근거를 종합한 설명을 허용한다. 문서 고유의 금액·기한·의무를 추정해 채우지 않고, 실제 이미지와 생성 캡션의 역할을 구분한다. 버전은 `prompts.py`에서 관리한다.
+
+`generation.prompt_version`의 기본값은 `rfp-rag-baseline-v4`다. `rfp-rag-v5-trial`은 요청 항목과 절차의 끝, 공통·추가 항목, 주장별 출처를 확인하도록 지시한다. `generation.citation_review`는 프로젝트 설정에서 `true`다. 옵션을 생략하면 기존 호출과 호환되도록 검수를 끈다.
+
+검수를 켜면 초안과 동일한 참고자료를 한 번 더 전달한다. 인용 묶음에 R 번호를 매기고 모두 한 번씩 판정한다. 잘못된 인용은 새 출처의 원문에 근거 구절이 존재할 때만 바꾼다. 검수 모델은 주장과 근거의 의미를 판정하고 코드는 원문 일치와 출처 ID를 확인한다. 판정과 변경 내역은 `citation_review_completed`에 기록한다. 검수 호출이 실패하면 `citation_review_failed`를 기록하고 초안에서 확인되지 않는 출처 번호만 `[출처 확인 불가]`로 표시한다.
 
 | 상황 | 처리 |
 | --- | --- |

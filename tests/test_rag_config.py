@@ -26,7 +26,8 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
 
     assert config.project_root == tmp_path
     assert (
-        config.retrieval.persist_directory == tmp_path / "data/vector_store_500_section"
+        config.retrieval.persist_directory
+        == tmp_path / "data/vector_store_500_section_table3000"
     )
     assert config.retrieval.multi_query is True
     assert config.retrieval.guided_search is True
@@ -75,7 +76,8 @@ def test_relative_paths_resolve_from_project_root_not_cwd(
     config = load_config(path, project_root=tmp_path)
 
     assert (
-        config.retrieval.persist_directory == tmp_path / "data/vector_store_500_section"
+        config.retrieval.persist_directory
+        == tmp_path / "data/vector_store_500_section_table3000"
     )
 
 
