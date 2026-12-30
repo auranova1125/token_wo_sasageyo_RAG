@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from dataclasses import dataclass
 from ipaddress import ip_address
@@ -19,6 +20,7 @@ class ChunkingConfig:
 class EmbeddingConfig:
     model: str
     batch_size: int
+    section_weight: float = 0.0  # 표·일정표·도식 벡터에 섞는 섹션 벡터의 비율
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,11 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
 
     if embedding.batch_size <= 0:
         raise ValueError("embedding.batch_size는 0보다 커야 합니다.")
+    weight = embedding.section_weight
+    if type(weight) not in (int, float):
+        raise TypeError("embedding.section_weight는 숫자여야 합니다.")
+    if not math.isfinite(weight) or weight < 0:
+        raise ValueError("embedding.section_weight는 0 이상이어야 합니다.")
 
     storage_data = data["storage"]
     if not isinstance(storage_data, dict):

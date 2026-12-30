@@ -16,6 +16,7 @@ from src.common.logging_utils import log_event, log_run
 from .config import RagConfig
 from .context import build_context
 from .generation import create_model, generate_answer
+from .guided_search import check_section_vectors, retrieve_guided_chunks
 from .metadata_filter import MetadataFilter
 from .multi_query import retrieve_multi_query_chunks
 from .reranking import CANDIDATE_K, rerank_chunks
@@ -38,6 +39,7 @@ def open_rag_chain(
     retriever를 지정하면 필터와 DB 검색을 건너뛰고 저장된 순위로 답변을 생성한다.
     메타데이터 필터를 켜면 고른 문서에서만 검색하고, 고르지 못하면 안내 문구로 답한다.
     멀티쿼리는 원본 질문으로 선택한 문서 범위에서 모든 검색을 수행한다.
+    guided_search를 켜면 멀티쿼리 단계를 타입 가산점·문서별 검색어 방식으로 바꾼다.
     리랭킹을 켜면 RRF 후보를 원본 질문으로 재정렬하고 최종 순위만 전달한다.
     """
     # 후보 검색 깊이만 늘리고 평가 설정의 최종 top_k는 유지한다.
@@ -45,6 +47,9 @@ def open_rag_chain(
     if config.retrieval.rerank:
         search_config = replace(config.retrieval, top_k=CANDIDATE_K, rerank=False)
     collection = open_collection(config.retrieval) if retriever is None else None
+    guided = config.retrieval.multi_query and config.retrieval.guided_search
+    if guided and collection is not None:
+        check_section_vectors(collection)
     api_client = OpenAI(timeout=60.0, max_retries=2)
     try:
         model = create_model(config.generation, client=api_client)
@@ -81,9 +86,12 @@ def open_rag_chain(
                     "document_ids": selection.document_ids if selection else None,
                 }
                 if config.retrieval.multi_query:
-                    chunks = retrieve_multi_query_chunks(
-                        state["question"], model=model, **options
+                    search = (
+                        retrieve_guided_chunks
+                        if guided
+                        else retrieve_multi_query_chunks
                     )
+                    chunks = search(state["question"], model=model, **options)
                     if config.retrieval.rerank:
                         chunks = rerank_chunks(state["question"], chunks, model=model)
                 else:

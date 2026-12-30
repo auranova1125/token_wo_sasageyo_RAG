@@ -25,9 +25,12 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     config = load_config(path, project_root=tmp_path)
 
     assert config.project_root == tmp_path
-    assert config.retrieval.persist_directory == tmp_path / "data/vector_store_500"
+    assert (
+        config.retrieval.persist_directory == tmp_path / "data/vector_store_500_section"
+    )
     assert config.retrieval.multi_query is True
     assert config.retrieval.rerank is False
+    assert config.retrieval.guided_search is True
     assert config.retrieval.collection_name == "rfp_chunks"
     assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
@@ -70,7 +73,9 @@ def test_relative_paths_resolve_from_project_root_not_cwd(
 
     config = load_config(path, project_root=tmp_path)
 
-    assert config.retrieval.persist_directory == tmp_path / "data/vector_store_500"
+    assert (
+        config.retrieval.persist_directory == tmp_path / "data/vector_store_500_section"
+    )
 
 
 def test_absolute_database_path_is_preserved(tmp_path, config_data):
@@ -163,3 +168,16 @@ def test_metadata_filter_enabled_must_be_boolean(tmp_path, config_data):
     config_data["metadata_filter"]["enabled"] = "yes"
     with pytest.raises(TypeError, match="metadata_filter.enabled"):
         load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+
+def test_guided_search_is_optional_and_requires_cosine(tmp_path, config_data):
+    retrieval = config_data["retrieval"]
+    for change in ({"distance_metric": "l2"}, {"guided_search": "true"}):
+        config_data["retrieval"] = {**retrieval, **change}
+        with pytest.raises((ValueError, TypeError), match="guided_search"):
+            load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+
+    config_data["retrieval"] = dict(retrieval)
+    del config_data["retrieval"]["guided_search"]
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert config.retrieval.guided_search is False
