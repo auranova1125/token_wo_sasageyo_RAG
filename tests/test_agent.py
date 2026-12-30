@@ -429,3 +429,29 @@ def test_review_precedes_history_and_source_reuse(setup, monkeypatch):
     assert result.cited_ids == ["C2"]
     assert saved["last_sources"][0]["chunk_id"] == "b"
     review.assert_called_once()
+
+
+def test_clarification_keeps_multiple_candidates_for_the_next_turn(setup):
+    setup.prepare(
+        [
+            plan("고려대와 철도 비교"),
+            plan("그 사업의 마감", "clarify"),
+            plan("고려대 마감", "narrow"),
+        ],
+        [decide(), decide()],
+    )
+    setup.extract.side_effect = [
+        conditions(project_names=["고려대", "철도"]),
+        conditions(project_names=["고려대"]),
+    ]
+    with pipeline.open_agent(setup.config) as agent:
+        pipeline.run_agent("두 사업 비교", agent, thread_id="a")
+        result = pipeline.run_agent("그 사업의 마감은?", agent, thread_id="a")
+        assert result.behavior == "clarify"
+        state = agent.graph.get_state({"configurable": {"thread_id": "a"}}).values
+        assert not state["documents"]
+        assert set(state["candidates"]) == {"F001", "F002"}
+        result = pipeline.run_agent("고려대", agent, thread_id="a")
+        assert result.behavior == "answer"
+        assert result.searches[0]["document_ids"] == ("F001",)
+        assert "다른 사업" not in setup.extract.call_args.kwargs["instructions"]

@@ -67,5 +67,8 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     }
     # 새 대상을 되묻는 경우 직전 사업을 다음 질문에 자동으로 이어받지 않는다.
     if state["scope"] == "clarify":
+        previous = tuple(state.get("documents") or ())
+        # 여러 사업 중 하나를 선택하는 턴에서만 종전 범위를 후보로 남긴다.
+        updates["candidates"] = previous if len(previous) > 1 else ()
         updates["documents"] = ()
     return updates
