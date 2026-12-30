@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, Mock
 import pytest
 from pydantic import ValidationError
 
-from src.evaluation import answer, pipeline
+from src.evaluation import answer, pipeline, reports
 from src.evaluation.results import fingerprint, load_json, save_json
 from src.evaluation.schemas import CRITERIA, AnswerJudgment
 
@@ -135,6 +135,30 @@ def test_evaluation_records_reason_tokens_and_skips_missing_answers(experiment, 
     client.__exit__.assert_called_once()
     assert load_json(directory / "manifest.json")["prompt_version"] == "judge-v2"
     factory.assert_called_once_with(timeout=60.0, max_retries=2)
+
+
+def test_regrade_preserves_original_and_rebuilds_with_revised_keys(experiment, model):
+    original = load_json(experiment / "questions.json")
+    revised = load_json(experiment / "questions.json")
+    revised[0]["reference_answer"] = "수정한 기대 답변"
+    path = experiment / "revised.json"
+    save_json(path, revised)
+    result = pipeline.evaluate_experiment(experiment, questions_path=path)
+    assert load_json(experiment / "questions.json") == original
+    assert load_json(result / "questions.json") == revised
+    manifest = load_json(result / "manifest.json")
+    assert manifest["source_dataset_sha256"] == fingerprint(original)
+    assert manifest["dataset_sha256"] == fingerprint(revised)
+    revised[0]["question"] = "다른 질문"
+    save_json(path, revised)
+    with pytest.raises(ValueError, match="질문 원문"):
+        pipeline.evaluate_experiment(experiment, questions_path=path)
+    reports.rebuild_reports(experiment)
+    assert "수정한 기대 답변" in (result / "evaluations.md").read_text()
+    assert "수정한 기대 답변" not in (experiment / "answers" / "answers.md").read_text()
+    save_json(result / "questions.json", revised)
+    with pytest.raises(ValueError, match="정답지 스냅샷"):
+        reports.rebuild_reports(experiment)
 
 
 def test_model_failure_is_not_zero_and_next_case_still_runs(experiment, model):

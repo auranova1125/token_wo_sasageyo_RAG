@@ -9,7 +9,7 @@ import pandas as pd
 
 from .analysis import METRICS, evaluation_table
 from .report_sources import describe_sources, expected_sources, image_link
-from .results import frame_records, load_json, load_snapshot, save_text
+from .results import fingerprint, frame_records, load_json, load_snapshot, save_text
 from .schemas import CRITERIA
 
 _STATUS = {
@@ -75,7 +75,7 @@ def _source_label(qid: str, source: dict) -> str:
     label = _citation_link(qid, source["citation_id"], external=True)
     label += f" · {source['type']}"
     if source["rank"] is not None:
-        label += " · " + source.get("rank_label", f"{source['rank']}위")
+        label += f" · {source['rank']}위"
     return label
 
 
@@ -143,8 +143,11 @@ def _answer_sources(
                 if cid
                 else "미전달"
             )
-            rank = f"{row['rank']}위" if row["rank"] is not None else "—"
-            rank = row.get("rank_label", rank)
+            rank = (
+                row.get("rank_label", f"{row['rank']}위")
+                if row["rank"] is not None
+                else "—"
+            )
             lines.append(f"| {citation} | {rank} | {_source_columns(directory, row)} |")
         lines.append("")
     return lines
@@ -165,9 +168,7 @@ def write_answer_report(
         "",
         "[전체 실행 기록](answers.json)",
         "",
-        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. 에이전트에서 C 뒤의 숫자는 근거 추가 순서이며 검색 순위는 회차별로 표시한다."
-        if any("searches" in row for row in records)
-        else "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다. 기존 실험의 인용 ID는 저장된 출처표를 따른다.",
+        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다.",
         "",
         "## 문항 목록",
         "",
@@ -347,8 +348,6 @@ def _evaluation_details(record: dict, sources: dict) -> list[str]:
                 f"| {METRICS[item['criterion']]} | {score} | {reason} | {evidence} | {issues} |"
             )
         lines.append("")
-    if not record["retrieval"]:
-        return lines
     lines.extend(
         [
             "**검색 결과**",
@@ -387,6 +386,10 @@ def write_evaluation_report(
 ) -> Path:
     """검색·컨텍스트·답변 평가를 한 문항씩 비교하는 보고서를 저장한다."""
     table = evaluation_table(records)
+    revised = (directory / "questions.json").is_file()
+    answer_label = (
+        "실제 답변·출처표 보기" if revised else "기대 답변·실제 답변·출처표 보기"
+    )
     lines = [
         "# 평가 현황",
         "",
@@ -394,6 +397,14 @@ def write_evaluation_report(
         "",
         "[실험 답변](../../answers/answers.md) · [평가 기록](evaluations.json)",
         "",
+        *(
+            [
+                "[재채점에 사용한 정답지](questions.json) · 실험 답변에는 최초 정답지가 표시됩니다.",
+                "",
+            ]
+            if revised
+            else []
+        ),
         *_metric_summary(table),
         *_case_links(table),
         "## 문항 목록",
@@ -437,7 +448,15 @@ def write_evaluation_report(
             [
                 escape(question["question"], quote=False),
                 "",
-                f"[기대 답변·실제 답변·출처표 보기](../../answers/answers.md#{_anchor(qid)})",
+                *(
+                    [
+                        f"**재채점 기대 답변** {escape(question['reference_answer'], quote=False)}",
+                        "",
+                    ]
+                    if revised
+                    else []
+                ),
+                f"[{answer_label}](../../answers/answers.md#{_anchor(qid)})",
                 "",
                 f"리콜 {recall} · 프리시전 {precision} · 전체 확보 {covered} · 기대 행동 {expected} · 실제 행동 {observed} · {match}",
                 "",
@@ -471,17 +490,25 @@ def rebuild_reports(experiment_directory: str | Path) -> list[Path]:
     directory = Path(experiment_directory)
     manifest, questions, runs, documents = load_snapshot(directory)
     items = questions.to_dict(orient="records")
-    by_id = {question["question_id"]: question for question in items}
     records = frame_records(runs)
     answers = {run["question_id"]: run for run in records}
     paths = [write_answer_report(directory / "answers", items, records, documents)]
     for path in sorted((directory / "evaluations").glob("*/evaluations.json")):
         evaluation = load_json(path.parent / "manifest.json")
-        if any(
+        source_hash = evaluation.get(
+            "source_dataset_sha256", evaluation["dataset_sha256"]
+        )
+        if source_hash != manifest["dataset_sha256"] or any(
             evaluation[key] != manifest[key]
-            for key in ("experiment_id", "dataset_sha256", "corpus_sha256")
+            for key in ("experiment_id", "corpus_sha256")
         ):
             raise ValueError(f"실험과 평가 기록이 일치하지 않습니다. {path.parent}")
+        evaluation_items = items
+        if (path.parent / "questions.json").is_file():
+            evaluation_items = load_json(path.parent / "questions.json")
+        if fingerprint(evaluation_items) != evaluation["dataset_sha256"]:
+            raise ValueError(f"평가의 정답지 스냅샷이 변경되었습니다. {path.parent}")
+        by_id = {question["question_id"]: question for question in evaluation_items}
         results = load_json(path)
         selected = [by_id[row["question_id"]] for row in results]
         paths.append(write_evaluation_report(path.parent, selected, answers, results))
