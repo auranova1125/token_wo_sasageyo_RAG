@@ -302,3 +302,93 @@ def beta_ranks(ranks, found, kinds, path):
         legend.add_patch(Rectangle((x, 0.05), 2, 0.9, color=fill, lw=0))
         legend.text(x + 2.8, 0.5, label, fontsize=11, color=INK, va="center")
     _save(figure, path)
+
+
+def missing_ranks(before, after, kinds, path):
+    """before, after: 줄은 근거, 열은 검색어 4개의 순위인 표. 조건 A와 β 0.2를 나란히 놓는다."""
+    height = 2.2 + 0.56 * len(before)
+    figure = _figure(12, height, "30위 밖으로 빠진 정답 5개는 모두 검색어 하나에서는 30위 안에 있었다", "숫자: 정답의 검색어별 순위. A의 30개 안에는 있고 β 0.2(처음 식)의 30개에는 없는 근거다. 색칠한 칸이 30위 안이다.")
+    axes = _blank(figure, [0.025, 0.02, 0.95, 1 - 1.15 / height])
+    axes.set(xlim=(0, 100), ylim=(len(before) + 0.05, -1.35))
+    for start, title, table in ((19, "A  기존 방식", before), (62, "β 0.2  (처음 식)", after)):
+        axes.text(start + 18, -1.0, title, fontsize=12.5, fontweight="bold", color=INK, ha="center", va="center")
+        for column, name in enumerate(table.columns):
+            x = start + column * 9.2
+            axes.text(x + 4.4, -0.35, name, fontsize=10.5, color=SUB, ha="center", va="center")
+            for row, key in enumerate(table.index):
+                rank = table.loc[key, name]
+                axes.add_patch(Rectangle((x, row + 0.06), 8.8, 0.88, color=BLUE if rank <= 30 else TRACK, lw=0))
+                axes.text(x + 4.4, row + 0.5, f"{rank}위", fontsize=11.5, color="white" if rank <= 30 else SUB, ha="center", va="center")
+    for row, key in enumerate(before.index):
+        axes.text(0, row + 0.5, f"{key}  {kinds[key]}", fontsize=12, color=INK, va="center")
+    _save(figure, path)
+
+
+def formula_scores(old, new, baseline, path):
+    """old, new: 줄은 β, 열은 recall@10과 Hit@30인 표. baseline: 조건 A의 같은 값."""
+    figure = _figure(12, 5.4, "길이를 다시 맞추자 모든 β에서 두 점수가 올랐다. Hit@30은 β를 키우면 여전히 내려간다", "가로축은 β 값이다 (간격은 일정하지 않다). 점선은 기존 방식 A다. 평균 제거는 하지 않았다.")
+    betas = old.index.tolist()
+    for left, column, limits in ((0.05, "recall@10", (54, 72)), (0.545, "Hit@30", (64, 91))):
+        axes = figure.add_axes([left, 0.10, 0.42, 0.56])
+        axes.set(xlim=(-0.4, len(betas) - 0.5), ylim=limits)
+        figure.text(left, 0.70, f"{column} (%)", fontsize=13, fontweight="bold", color=INK, va="center")
+        span = limits[1] - limits[0]
+        axes.axhline(baseline[column] * 100, color=INK, lw=1.2, linestyle=(0, (4, 3)))
+        axes.text(len(betas) - 0.55, baseline[column] * 100 + span * 0.035, f"A  {baseline[column] * 100:.1f}", fontsize=11, fontweight="bold", color=INK, ha="right", va="center", bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+        for table, color, side in ((new, BLUE, 1), (old, GRAY, -1)):
+            values = [table.loc[beta, column] * 100 for beta in betas]
+            axes.plot(range(len(betas)), values, color=color, lw=2, marker="o", markersize=8, zorder=3)
+            for x, value in enumerate(values):
+                below = side < 0 or abs(value - baseline[column] * 100) < span * 0.02
+                axes.text(x, value + (-1 if below else 1) * span * 0.065, f"{value:.1f}", fontsize=10.5, color=INK, ha="center", va="center", zorder=4, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+        axes.set_xticks(range(len(betas)), [f"{beta:g}" for beta in betas], fontsize=11, color=SUB)
+        axes.set_yticks([])
+        axes.tick_params(length=0)
+        for side in ("top", "right", "left"):
+            axes.spines[side].set_visible(False)
+        axes.spines["bottom"].set_color(LINE)
+    legend = _blank(figure, [0.05, 0.765, 0.9, 0.05])
+    legend.set(xlim=(0, 100), ylim=(0, 1))
+    for x, color, label in ((0, BLUE, "고친 식 (길이를 1로 맞춤)"), (27, GRAY, "처음 식 (B, C 계열)")):
+        legend.plot([x, x + 2.4], [0.5, 0.5], color=color, lw=2.4)
+        legend.scatter([x + 1.2], [0.5], s=45, color=color)
+        legend.text(x + 3.4, 0.5, label, fontsize=11, color=INK, va="center")
+    _save(figure, path)
+
+
+def selection_scores(rows, targets, path):
+    """rows: [(방법, 실행마다의 {타입 정확도, recall@10, Hit@30} 목록)]. targets: 미리 정한 목표."""
+    height = 2.3 + 0.52 * len(rows)
+    figure = _figure(12, height, "문서 목차를 보여 주면 타입을 더 맞혔지만, 두 목표를 함께 넘은 방법은 없다", "점 하나가 실행 한 번이다. 점선은 미리 정한 목표다. 검색어 문장은 모두 같고 타입을 고르는 프롬프트만 다르다 (고친 식, β 0.1).")
+    columns = [("타입 정확도", (0.38, 0.72), None), ("recall@10", (0.58, 0.73), targets["recall@10"]), ("Hit@30", (0.72, 0.88), targets["Hit@30"])]
+    bottom, top = 0.05, 1 - 1.55 / height
+    for position, (column, limits, target) in enumerate(columns):
+        left = 0.25 + position * 0.25
+        axes = figure.add_axes([left, bottom, 0.215, top - bottom])
+        axes.set(xlim=limits, ylim=(len(rows) - 0.4, -0.6))
+        axes.axis("off")
+        title = column if target is None else f"{column}  (목표 {target:.1%})"
+        figure.text(left, top + 0.27 / height, title, fontsize=12, fontweight="bold", color=INK, va="center")
+        if target is not None:
+            axes.axvline(target, color=INK, lw=1.2, linestyle=(0, (4, 3)))
+        for row, (name, runs) in enumerate(rows):
+            axes.plot(limits, [row, row], color=TRACK, lw=1, zorder=1)
+            values = sorted(run[column] for run in runs if run[column] is not None)
+            if not values:
+                axes.text(limits[0], row, "타입을 쓰지 않음", fontsize=10.5, color=SUB, va="center", bbox={"facecolor": "white", "edgecolor": "none", "pad": 2})
+                continue
+            passed = target is not None and values[0] >= target - 1e-9
+            axes.plot([values[0], values[-1]], [row, row], color=BLUE if passed else GRAY, lw=2.4, zorder=2)
+            axes.scatter(values, [row] * len(values), s=75, color=BLUE if passed else GRAY, edgecolor="white", linewidth=1.2, zorder=3)
+            label = f"{values[0] * 100:.1f}" if values[-1] - values[0] < 1e-9 else f"{values[0] * 100:.1f}~{values[-1] * 100:.1f}"
+            axes.text(values[-1] + (limits[1] - limits[0]) * 0.035, row, label, fontsize=10.5, color=INK, va="center", zorder=4, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+    axes = _blank(figure, [0.025, bottom, 0.22, top - bottom])
+    axes.set(xlim=(0, 1), ylim=(len(rows) - 0.4, -0.6))
+    for row, (name, runs) in enumerate(rows):
+        axes.text(0, row, name + (f"  ({len(runs)}번)" if len(runs) > 1 else ""), fontsize=11.5, color=INK, va="center")
+    legend = _blank(figure, [0.25, top + 0.42 / height, 0.7, 0.24 / height])
+    legend.set(xlim=(0, 100), ylim=(0, 1))
+    for x, color, label in ((0, BLUE, "실행한 만큼 모두 목표 이상"), (32, GRAY, "그 밖")):
+        legend.scatter([x + 1], [0.5], s=65, color=color)
+        legend.text(x + 3, 0.5, label, fontsize=11, color=INK, va="center")
+    _save(figure, path)
