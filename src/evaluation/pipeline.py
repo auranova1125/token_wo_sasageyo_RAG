@@ -18,6 +18,7 @@ from .reports import write_evaluation_report
 from .results import (
     create_evaluation,
     create_experiment,
+    fingerprint,
     frame_records,
     load_answers,
     load_json,
@@ -112,11 +113,28 @@ def evaluate_experiment(
     ks: tuple[int, ...] | None = None,
     model: str | None = None,
     question_ids=None,
+    questions_path: str | Path | None = None,
     progress=None,
 ) -> Path:
-    """저장된 답변을 평가한다. 검색·컨텍스트는 코드로, 답변은 평가 모델로 판정한다."""
+    """저장된 답변을 평가한다. questions_path는 질문 문구가 같은 수정 정답지에만 사용한다.
+
+    수정 정답지는 평가 폴더에 별도로 보관하며 실험의 질문과 답변은 그대로 유지한다.
+    """
     experiment_directory = Path(experiment_directory)
     manifest, questions, runs, documents = load_snapshot(experiment_directory)
+    if questions_path is not None:
+        revised = load_questions(
+            questions_path, documents_directory=experiment_directory / "documents"
+        )
+        originals = questions.set_index("question_id")["question"]
+        if (
+            not revised.set_index("question_id")["question"]
+            .sort_index()
+            .equals(originals.sort_index())
+        ):
+            raise ValueError("재채점에는 같은 질문 ID와 질문 원문이 필요합니다.")
+        questions = revised
+    dataset = questions.to_dict(orient="records")
     if question_ids is not None:
         unknown = set(question_ids) - set(questions["question_id"])
         if unknown:
@@ -141,13 +159,16 @@ def evaluate_experiment(
         record.update(status="pending", judgment=None, behavior_match=None, error=None)
 
     directory = create_evaluation(experiment_directory)
+    if questions_path is not None:
+        save_json(directory / "questions.json", dataset)
     save_json(
         directory / "manifest.json",
         {
             "schema_version": 2,
             "evaluation_id": directory.name,
             "experiment_id": manifest["experiment_id"],
-            "dataset_sha256": manifest["dataset_sha256"],
+            "source_dataset_sha256": manifest["dataset_sha256"],
+            "dataset_sha256": fingerprint(dataset),
             "corpus_sha256": manifest["corpus_sha256"],
             "question_ids": questions["question_id"].tolist(),
             "ks": ks,

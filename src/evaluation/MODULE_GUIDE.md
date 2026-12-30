@@ -51,7 +51,7 @@ evaluate_experiment(experiment_directory)
 | 함수 | 반환값 |
 | --- | --- |
 | `run_experiment(config, *, progress=None)` | 새 실험 경로 |
-| `evaluate_experiment(directory, *, ks=None, model=None, question_ids=None, progress=None)` | 새 평가 경로 |
+| `evaluate_experiment(directory, *, ks=None, model=None, question_ids=None, questions_path=None, progress=None)` | 새 평가 경로 |
 | `rebuild_reports(directory)` | 기존 실험·평가 JSON으로 Markdown만 다시 생성하고 파일 경로 목록 반환 |
 | `load_answers(directory)` | 실패·중단을 포함한 문항별 실행 DataFrame |
 | `load_snapshot(directory)` | 실험 manifest, 질문, 답변, 원본 문서 |
@@ -75,11 +75,14 @@ artifacts/experiments/{실험 ID}/
     answers.md                  답변 현황과 전달한 출처
   evaluations/{평가 ID}/
     manifest.json               대상 문항·모델·프롬프트 버전·평가 기준·상태
+    questions.json              수정 정답지를 지정했을 때만 저장하는 평가용 사본
     evaluations.json            문항별 검색·컨텍스트·응답 행동·답변 점수
     evaluations.md              핵심 지표·판정 이유·누락 근거·검색 상세
 ```
 
 실험 ID는 한국 시각과 8자리 난수, 평가 ID는 8자리 난수다. `run_id`는 문항별 로그를 조회할 때 쓰는 식별자다. JSON과 Markdown은 문항마다 임시 파일을 교체하는 방식으로 갱신한다.
+
+기대 답변이나 정답 근거를 수정했다면 `evaluate_experiment(directory, questions_path="evaluation/questions.json")`으로 저장된 답변을 재채점할 수 있다. 질문 ID와 문구가 모두 동일해야 한다. 수정한 근거는 실험 당시의 원본에서 검사한다. 평가 manifest의 `source_dataset_sha256`은 최초 질문 세트, `dataset_sha256`은 채점에 사용한 정답지를 가리킨다. 평가 비교에는 같은 정답지와 원본을 사용한 결과를 선택한다.
 
 `answers.json`에는 검색 청크·순위·거리·원문과 임베딩 입력, 실제 `context.content`와 `sources`, 답변, 이벤트, 사용량이 있다. 이미지 입력은 Base64로 보존한다. 결과는 원문과 이미지를 포함하므로 비공개 데이터 관리 기준을 따른다. `load_snapshot()`은 질문·문서·이미지 해시와 실행 기록의 질문 ID·원문을 검사한다.
 
