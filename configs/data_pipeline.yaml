@@ -3,6 +3,7 @@ input_path: data/parsed
 chunking:
   chunk_size: 500
   chunk_overlap: 50
+  table_max_chars: 3000
 
 embedding:
   model: text-embedding-3-small
@@ -10,6 +11,6 @@ embedding:
   section_weight: 0.5  # 표·일정표·도식 벡터에 섹션 경로 벡터를 1:0.5로 섞음. 0이면 내용만 사용
 
 storage:
-  persist_directory: data/vector_store_500_section
+  persist_directory: data/vector_store_500_section_table3000
   collection_name: rfp_chunks
   distance_metric: cosine
