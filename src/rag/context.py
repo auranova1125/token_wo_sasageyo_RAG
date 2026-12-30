@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+from collections.abc import Mapping
 from io import BytesIO
 from pathlib import Path
 
@@ -39,30 +40,46 @@ def _read_image(image_path: Path, *, project_root: Path) -> ImageContentBlock:
     }
 
 
-def build_context(
-    chunks: pd.DataFrame, config: ContextConfig, *, project_root: Path
-) -> RagContext:
-    """RetrievedChunk 행을 모델 입력 content와 추적용 sources로 구성한다.
+def document_rows(chunks: pd.DataFrame, config: ContextConfig) -> list[pd.Series]:
+    """모델에 전달할 메타데이터가 있는 문서의 첫 행을 검색 순서대로 반환한다."""
+    if chunks.empty:
+        return []
+    return [
+        row
+        for _, row in chunks.drop_duplicates("document_id").iterrows()
+        if any(
+            row["metadata"].get(field) is not None for field in config.metadata_fields
+        )
+    ]
 
-    비이미지 본문은 전체를 전달한다. 이미지는 설정 경로/문서 ID/파일명으로 읽는다.
-    이미지 읽기 실패는 로그·누락 안내를 남기고 다른 청크를 계속 처리한다.
+
+def build_context(
+    chunks: pd.DataFrame,
+    config: ContextConfig,
+    *,
+    project_root: Path,
+    document_citations: Mapping[str, str],
+    chunk_citations: Mapping[str, str],
+) -> RagContext:
+    """호출자가 지정한 출처 ID로 이번에 추가할 텍스트·이미지·출처를 구성한다.
+
+    문서와 청크의 ID를 따로 지정한다. 누락된 이미지는 안내를 남기고 다른 근거를 처리한다.
     """
     context = RagContext(content=[], sources=[])
     if chunks.empty:
         log_event(__name__, "context_built", source_count=0, image_count=0)
         return context
 
-    # 문서 메타데이터는 문서별로 한 번만 제공하며 특정 본문 블록에 귀속하지 않는다.
-    for _, chunk in chunks.drop_duplicates("document_id").iterrows():
+    for chunk in document_rows(chunks, config):
+        if chunk["document_id"] not in document_citations:
+            continue
         metadata = {
             field: chunk["metadata"][field]
             for field in config.metadata_fields
             if chunk["metadata"].get(field) is not None
         }
-        if not metadata:
-            continue
         source: SourceReference = {
-            "citation_id": f"D{len(context.sources) + 1}",
+            "citation_id": document_citations[chunk["document_id"]],
             "evidence_type": "metadata",
             "document_id": chunk["document_id"],
             "file_name": chunk["metadata"].get("file_name"),
@@ -83,6 +100,8 @@ def build_context(
 
     # 검색 순서를 유지한다. 표·일정표·도식은 content 전체를 그대로 전달한다.
     for _, chunk in chunks.iterrows():
+        if chunk["chunk_id"] not in chunk_citations:
+            continue
         is_image = chunk["type"] == "image"
         if is_image:
             image_path = (
@@ -122,7 +141,7 @@ def build_context(
             continue
 
         source = {
-            "citation_id": f"C{chunk['rank']}",
+            "citation_id": chunk_citations[chunk["chunk_id"]],
             "evidence_type": "image" if is_image else "content",
             "document_id": chunk["document_id"],
             "file_name": chunk["metadata"].get("file_name"),

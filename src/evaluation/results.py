@@ -67,7 +67,7 @@ def create_experiment(
     config, rag_config, questions: pd.DataFrame, documents: list[dict], index: dict
 ) -> Path:
     """고유 실험 폴더를 만들고 실제 질문·원본·설정·프롬프트 사본을 저장한다."""
-    from src.rag.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+    from src.rag.generation import PROMPT_VERSION, SYSTEM_PROMPT
 
     created_at = datetime.now(KST)
     identifier = created_at.strftime("%y%m%d_%H%M") + "_" + uuid4().hex[:8]

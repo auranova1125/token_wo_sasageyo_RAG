@@ -1,24 +1,42 @@
-from collections.abc import Callable, Iterator
+"""단일 질문과 독립 멀티쿼리 실험의 실행 경로."""
+
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from langchain_core.runnables import (
-    Runnable,
-    RunnableLambda,
-    RunnablePassthrough,
-)
-from openai import OpenAI
+from langchain_core.runnables import Runnable, RunnableLambda, RunnablePassthrough
 
 from src.common.logging_utils import log_event, log_run
 
-from .config import RagConfig
-from .context import build_context
-from .generation import create_model, generate_answer
-from .metadata_filter import MetadataFilter
-from .multi_query import retrieve_multi_query_chunks
-from .retrieval import open_collection, retrieve_chunks
-from .schemas import RagContext, RagResult, RagState, RetrievedChunk
+from .config import ContextConfig, RagConfig
+from .context import build_context, document_rows
+from .generation import generate_answer
+from .schemas import RagContext, RagResult, RagState
+from .search.multi_query import TOP_K
+from .search.tool import open_rag_search
+
+
+def build_ranked_context(
+    chunks: pd.DataFrame, config: ContextConfig, *, project_root: Path
+) -> RagContext:
+    """단일 검색에서 문서 등장 순서와 원래 청크 순위로 출처 번호를 매긴다."""
+    documents = document_rows(chunks, config)
+    document_citations = {
+        row["document_id"]: f"D{index}" for index, row in enumerate(documents, 1)
+    }
+    chunk_citations = {
+        row.chunk_id: f"C{row.rank}" for row in chunks.itertuples(index=False)
+    }
+    return build_context(
+        chunks,
+        config,
+        project_root=project_root,
+        document_citations=document_citations,
+        chunk_citations=chunk_citations,
+    )
 
 
 @contextmanager
@@ -27,98 +45,67 @@ def open_rag_chain(
     *,
     capture: dict[str, Any] | None = None,
     retriever: Callable[[str], pd.DataFrame] | None = None,
-) -> Iterator[Runnable[RagState, RagResult]]:
-    """검증한 설정으로 재사용할 동기 RAG 체인을 열고 종료 시 API 연결을 닫는다.
+    rephrase_model: str | None = None,
+) -> Generator[Runnable[RagState, RagResult], None, None]:
+    """독립 질문용 체인을 연다. capture는 각 단계의 결과를 담으며 호출자가 비운다."""
+    with open_rag_search(
+        config, retriever=retriever, rephrase_model=rephrase_model
+    ) as (tool, model):
 
-    `with open_rag_chain(config) as chain` 안에서 run_rag()를 반복 호출한다.
-    초기화·질문 처리 실패와 KeyboardInterrupt에도 클라이언트를 닫고 예외를 전달한다.
-    capture를 지정하면 완료한 단계의 중간값을 담는다. 반복 실행 전 호출자가 비운다.
-    retriever를 지정하면 필터와 DB 검색을 건너뛰고 저장된 순위로 답변을 생성한다.
-    메타데이터 필터를 켜면 고른 문서에서만 검색하고, 고르지 못하면 안내 문구로 답한다.
-    멀티쿼리는 원본 질문으로 선택한 문서 범위에서 모든 검색을 수행한다.
-    """
-    collection = open_collection(config.retrieval) if retriever is None else None
-    api_client = OpenAI(timeout=60.0, max_retries=2)
-    try:
-        model = create_model(config.generation, client=api_client)
-        metadata_filter = None
-        if (
-            retriever is None
-            and config.metadata_filter is not None
-            and config.metadata_filter.enabled
-        ):
-            metadata_filter = MetadataFilter(config.metadata_filter, client=api_client)
-
-        def selection_step(state):
-            if metadata_filter is None:
-                return None
-            return metadata_filter.select(state["question"])
-
-        def stop_message(state):
-            """문서를 고르지 못했을 때의 안내 문구. 있으면 검색과 답변을 건너뛴다."""
-            selection = state["selection"]
-            return selection.message if selection is not None else None
-
-        def retrieval_step(state):
-            selection = state["selection"]
-            if stop_message(state) is not None:
-                chunks = pd.DataFrame(columns=list(RetrievedChunk.__annotations__))
-            elif retriever is not None:
-                chunks = retriever(state["question"])
-                log_event(__name__, "retrieval_reused", result_count=len(chunks))
-            else:
-                options = {
-                    "config": config.retrieval,
-                    "collection": collection,
-                    "client": api_client,
-                    "document_ids": selection.document_ids if selection else None,
-                }
-                if config.retrieval.multi_query:
-                    chunks = retrieve_multi_query_chunks(
-                        state["question"], model=model, **options
-                    )
-                else:
-                    chunks = retrieve_chunks(state["question"], **options)
+        def search_step(state):
+            result = tool.search(state["question"])
             if capture is not None:
-                capture["chunks"] = chunks
-            return chunks
+                capture["chunks"] = result.chunks
+            return result
 
         def context_step(state):
-            if stop_message(state) is not None:
+            result = state["search"]
+            if result.selection and result.selection.message is not None:
                 context = RagContext(content=[], sources=[])
             else:
-                context = build_context(
-                    state["chunks"],
-                    config.context,
-                    project_root=config.project_root,
+                context = build_ranked_context(
+                    result.chunks, config.context, project_root=config.project_root
                 )
             if capture is not None:
                 capture["context"] = context
             return context
 
         def answer_step(state):
-            answer = stop_message(state)
+            selection = state["search"].selection
+            answer = selection.message if selection else None
             if answer is None:
                 answer = generate_answer(
                     state["question"], state["context"], model=model
                 )
             if capture is not None:
                 capture["answer"] = answer
-            return answer
+            return RagResult(answer=answer, sources=state["context"].sources)
 
         yield (
-            RunnablePassthrough.assign(selection=RunnableLambda(selection_step))
-            | RunnablePassthrough.assign(chunks=RunnableLambda(retrieval_step))
+            RunnablePassthrough.assign(search=RunnableLambda(search_step))
             | RunnablePassthrough.assign(context=RunnableLambda(context_step))
-            | RunnablePassthrough.assign(answer=RunnableLambda(answer_step))
-            | RunnableLambda(
-                lambda state: RagResult(
-                    answer=state["answer"], sources=state["context"].sources
-                )
-            )
+            | RunnableLambda(answer_step)
         )
-    finally:
-        api_client.close()
+
+
+@contextmanager
+def open_multi_query_chain(
+    config: RagConfig,
+    *,
+    capture: dict[str, Any] | None = None,
+    rephrase_model: str | None = None,
+) -> Generator[Runnable[RagState, RagResult], None, None]:
+    """독립 멀티쿼리 실험의 필터 제외와 k 설정을 유지하며 공통 체인을 사용한다."""
+    k = config.retrieval.top_k if config.retrieval.multi_query else TOP_K
+    experiment = replace(
+        config,
+        metadata_filter=None,
+        retrieval=replace(config.retrieval, multi_query=True, top_k=k),
+    )
+    with open_rag_chain(
+        experiment, capture=capture, rephrase_model=rephrase_model
+    ) as chain:
+        yield chain
 
 
 def run_rag(question: str, chain: Runnable[RagState, RagResult]) -> RagResult:

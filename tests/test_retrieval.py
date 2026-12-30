@@ -14,9 +14,9 @@ from openai import APIConnectionError
 from src.common.schemas import DocumentMetadata
 from src.data_pipeline.config import StorageConfig
 from src.data_pipeline.storage import read_chunks, save_chunks
-from src.rag import retrieval
 from src.rag.config import RetrievalConfig
 from src.rag.schemas import RetrievedChunk
+from src.rag.search import retrieval
 
 
 @pytest.fixture
@@ -179,7 +179,7 @@ def test_missing_collection_is_not_created(config, collection, client):
 def test_open_collection_checks_metric_and_logs_search_policy(
     config, collection, client, caplog
 ):
-    with caplog.at_level(logging.INFO, logger="src.rag.retrieval"):
+    with caplog.at_level(logging.INFO, logger="src.rag.search.retrieval"):
         opened = retrieval.open_collection(config)
     ready = caplog.records[-1].event_payload
     assert ready["distance_metric"] == opened.configuration["hnsw"]["space"] == "cosine"

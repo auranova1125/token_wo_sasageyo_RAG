@@ -18,7 +18,8 @@
 | `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE_GUIDE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
 | `src/evaluation/` | 질문 세트 실행·검색 및 답변 평가 | [모듈 가이드](src/evaluation/MODULE_GUIDE.md), [평가 노트북](notebooks/baseline/evaluation.ipynb) |
-| `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
+| `src/rag/` | 검색 도구·컨텍스트 구성·단일 질문 실행 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
+| `src/agent/` | 대화 상태·재검색·되묻기·최종 답변 생성 | [모듈 가이드](src/agent/MODULE_GUIDE.md) |
 | `src/common/` | 공유 문서 형식·임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
 | `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
 | `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/baseline/data_pipeline.ipynb), [RAG](notebooks/baseline/rag.ipynb) |
@@ -95,6 +96,8 @@ uv run --locked python main.py
 ```
 
 질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. `D1`은 첫 번째 문서의 메타데이터, `C1`은 검색 1위 청크를 가리킨다. 질문마다 대화 이력 없이 독립적으로 처리한다.
+
+대화형 에이전트는 `uv run --locked python main.py --agent`로 실행한다. 같은 대화에서 후속 질문을 이어가거나 `/new`로 새 대화를 시작할 수 있다. 기존 대화는 `--agent --thread-id <ID>`로 다시 연다. 검색 회차별 순위와 인용 번호를 따로 확인할 수 있다. [대화형 에이전트 사용법](src/agent/MODULE_GUIDE.md)
 
 CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
 

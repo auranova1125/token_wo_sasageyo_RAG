@@ -1,11 +1,16 @@
+import argparse
 import logging
+import sys
 from contextlib import ExitStack
 from pathlib import Path
 from time import perf_counter
+from uuid import uuid4
 
 from dotenv import load_dotenv
 from prompt_toolkit import PromptSession
 
+from src.agent.pipeline import open_agent, run_agent
+from src.agent.state import AgentResult
 from src.common.logging_utils import (
     configure_logging,
     format_run_summary,
@@ -24,6 +29,15 @@ LOG_PATH = PROJECT_ROOT / "artifacts" / "logs" / "rag.jsonl"
 def print_result(result: RagResult) -> None:
     """답변과 모델에 제공한 전체 근거의 출처를 표시한다."""
     print(f"\n답변:\n{result.answer}")
+    if isinstance(result, AgentResult):
+        for search in result.searches:
+            print(f"\n검색 {search['number']}회차 | {search['query']}")
+            for hit in search["hits"]:
+                citation = hit["citation_id"] or "미전달"
+                print(
+                    f"  {hit['rank']}위 | {citation} | {hit['document_id']} | "
+                    f"{hit['block_id']} | {hit['type']} | {hit['chunk_id']}"
+                )
     if not result.sources:
         return
 
@@ -33,6 +47,11 @@ def print_result(result: RagResult) -> None:
             f"[{source['citation_id']}] 문서 {source['document_id']}",
             f"원본: {source['source_path']}",
         ]
+        if isinstance(result, AgentResult):
+            if source["citation_id"] in result.cited_ids:
+                details.append("인용")
+            else:
+                details.append("미인용")
         if source.get("block_id"):
             details.append(f"블록: {source['block_id']}")
         position = source.get("position") or {}
@@ -52,14 +71,31 @@ def print_result(result: RagResult) -> None:
         print(" | ".join(details))
 
 
-def main() -> None:
-    """질문을 독립적으로 처리하는 RAG 콘솔 진입점."""
+def main(argv: list[str] | None = None) -> None:
+    """독립 질문을 기본으로 처리하고 --agent에서 대화를 이어간다."""
+    parser = argparse.ArgumentParser(description="RFP 문서 질의응답")
+    parser.add_argument("--agent", action="store_true", help="대화형 에이전트 사용")
+    parser.add_argument("--thread-id", help="다시 열 대화의 ID")
+    args = parser.parse_args(argv or [])
+    if args.thread_id is not None and (not args.agent or not args.thread_id.strip()):
+        parser.error("--thread-id에는 --agent와 비어 있지 않은 대화 ID가 필요합니다.")
+    thread_id = args.thread_id or uuid4().hex
     load_dotenv(PROJECT_ROOT / ".env", override=False)
     with ExitStack() as resources:
         try:
-            configure_logging(LOG_PATH, logger_name="src.rag")
+            configure_logging(LOG_PATH, logger_name="src" if args.agent else "src.rag")
             config = load_config(CONFIG_PATH, project_root=PROJECT_ROOT)
-            chain = resources.enter_context(open_rag_chain(config))
+            if args.agent:
+                agent = resources.enter_context(open_agent(config))
+                if (
+                    args.thread_id
+                    and not agent.graph.get_state(
+                        {"configurable": {"thread_id": thread_id}}
+                    ).values
+                ):
+                    raise ValueError(f"해당 대화를 찾을 수 없습니다. {thread_id}")
+            else:
+                chain = resources.enter_context(open_rag_chain(config))
         except Exception as error:
             log_event(
                 "src.rag.cli",
@@ -73,7 +109,10 @@ def main() -> None:
             raise SystemExit(1) from error
 
         print(f"로그 파일: {LOG_PATH}")
-        print("RAG 질문 입력을 시작합니다. 각 질문은 대화 이력 없이 처리합니다.")
+        if args.agent:
+            print(f"대화 ID: {thread_id} | 새 대화: /new")
+        else:
+            print("RAG 질문 입력을 시작합니다. 각 질문은 대화 이력 없이 처리합니다.")
         print("종료: 종료, exit, quit 또는 Ctrl+C / Ctrl+D")
         session = PromptSession()
 
@@ -89,11 +128,18 @@ def main() -> None:
                 break
             if not question:
                 continue
+            if args.agent and question == "/new":
+                thread_id = uuid4().hex
+                print(f"대화 ID: {thread_id}")
+                continue
 
             started = perf_counter()
             log_offset = LOG_PATH.stat().st_size if LOG_PATH.is_file() else 0
             try:
-                result = run_rag(question, chain)
+                if args.agent:
+                    result = run_agent(question, agent, thread_id=thread_id)
+                else:
+                    result = run_rag(question, chain)
                 print_result(result)
             except KeyboardInterrupt:
                 print("\n종료합니다.")
@@ -113,4 +159,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

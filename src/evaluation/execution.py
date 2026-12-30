@@ -11,7 +11,7 @@ import pandas as pd
 from src.common.logging_utils import capture_events, log_event, summarize_token_usage
 from src.data_pipeline.document_input import load_documents
 from src.rag.pipeline import open_rag_chain, run_rag
-from src.rag.retrieval import open_collection
+from src.rag.search.retrieval import open_collection
 
 from .reports import write_answer_report
 from .results import fingerprint, save_json

@@ -10,9 +10,10 @@ from langchain_core.runnables import RunnableLambda
 from langchain_openai import ChatOpenAI
 from openai import OpenAI
 
+from src.common import model as common_model
 from src.rag import generation
 from src.rag.config import GenerationConfig
-from src.rag.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+from src.rag.generation import SYSTEM_PROMPT
 from src.rag.schemas import RagContext
 
 CONFIG = GenerationConfig(model="gpt-6-luna")
@@ -54,10 +55,10 @@ def test_messages_include_question_and_original_image_but_not_sources(context):
 
 def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, caplog):
     constructor = Mock()
-    monkeypatch.setattr(generation, "ChatOpenAI", constructor)
-    with caplog.at_level(logging.INFO, logger="src.rag.generation"):
+    monkeypatch.setattr(common_model, "ChatOpenAI", constructor)
+    with caplog.at_level(logging.INFO, logger="src.common.model"):
         client = Mock()
-        model = generation.create_model(CONFIG, client=client)
+        model = common_model.create_model(CONFIG.model, client=client)
     assert model is constructor.return_value
     constructor.assert_called_once_with(
         model="gpt-6-luna",
@@ -72,15 +73,15 @@ def test_create_model_only_initializes_resource_and_logs_settings(monkeypatch, c
     constructor.return_value.invoke.assert_not_called()
     event = caplog.records[-1].event_payload
     assert event["event"] == "generation_ready"
-    assert event["prompt_version"] == PROMPT_VERSION
+    assert event["model"] == CONFIG.model
 
 
 def test_initialization_failure_is_logged(monkeypatch, caplog):
     monkeypatch.setattr(
-        generation, "ChatOpenAI", Mock(side_effect=ValueError("모델 설정 오류"))
+        common_model, "ChatOpenAI", Mock(side_effect=ValueError("모델 설정 오류"))
     )
     with pytest.raises(ValueError, match="설정 오류"):
-        generation.create_model(CONFIG, client=Mock())
+        common_model.create_model(CONFIG.model, client=Mock())
     assert (
         caplog.records[-1].event_payload["event"] == "generation_initialization_failed"
     )
@@ -115,7 +116,7 @@ def test_generate_answer_owns_evidence_branch_and_logs(context, caplog, has_sour
 @pytest.mark.parametrize("answer", ["", "  "])
 def test_empty_model_output_is_not_accepted(answer):
     with pytest.raises(ValueError, match="답변이 비어"):
-        generation.validate_answer(answer)
+        common_model.validate_answer(answer)
 
 
 @pytest.mark.parametrize("invalid", ["question", "content"])
@@ -151,7 +152,7 @@ def test_chatopenai_serializes_original_image_for_responses_api(context):
 
 def test_generation_reuses_caller_client_for_responses_without_opening_another(context):
     with OpenAI(api_key="test-key") as client:
-        model = generation.create_model(CONFIG, client=client)
+        model = common_model.create_model(CONFIG.model, client=client)
         assert model.root_client is client
         payload = model._get_request_payload(
             generation.build_messages("이미지 설명은?", context)
@@ -251,7 +252,7 @@ def test_responses_sdk_usage_reaches_log_through_chatopenai(context, caplog):
     with OpenAI(
         api_key="test-key", http_client=httpx.Client(transport=transport)
     ) as client:
-        model = generation.create_model(CONFIG, client=client)
+        model = common_model.create_model(CONFIG.model, client=client)
         with caplog.at_level(logging.INFO, logger="src.rag.generation"):
             assert (
                 generation.generate_answer("질문", context, model=model)

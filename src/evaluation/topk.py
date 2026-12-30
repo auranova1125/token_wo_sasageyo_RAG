@@ -11,9 +11,9 @@ from openai import OpenAI
 
 from src.common.logging_utils import KST, capture_events, log_run
 from src.rag.config import load_config
-from src.rag.context import build_context
-from src.rag.prompts import PROMPT_VERSION, SYSTEM_PROMPT
-from src.rag.retrieval import open_collection, retrieve_chunks
+from src.rag.generation import PROMPT_VERSION, SYSTEM_PROMPT
+from src.rag.pipeline import build_ranked_context
+from src.rag.search.retrieval import open_collection, retrieve_chunks
 
 from .execution import inspect_index
 from .pipeline import run_prepared_experiment
@@ -131,7 +131,7 @@ def compare_contexts(
         inputs = []
         for record in records:
             selected = [row for row in record["retrieved_chunks"] if row["rank"] <= k]
-            context = build_context(
+            context = build_ranked_context(
                 pd.DataFrame(selected),
                 context_config,
                 project_root=baseline,

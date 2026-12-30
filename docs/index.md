@@ -1,6 +1,6 @@
 # 프로젝트 문서
 
-설치와 실행 명령은 [프로젝트 README](../README.md)에서 확인한다. 모듈별 함수와 입출력은 [파싱](../src/parsing/MODULE_GUIDE.md) · [데이터 준비](../src/data_pipeline/MODULE_GUIDE.md) · [RAG](../src/rag/MODULE_GUIDE.md) · [평가](../src/evaluation/MODULE_GUIDE.md) · [공통 기능](../src/common/MODULE_GUIDE.md)에 정리했다.
+설치와 실행 명령은 [프로젝트 README](../README.md)에서 확인한다. 모듈별 함수와 입출력은 [파싱](../src/parsing/MODULE_GUIDE.md) · [데이터 준비](../src/data_pipeline/MODULE_GUIDE.md) · [RAG](../src/rag/MODULE_GUIDE.md) · [에이전트](../src/agent/MODULE_GUIDE.md) · [평가](../src/evaluation/MODULE_GUIDE.md) · [공통 기능](../src/common/MODULE_GUIDE.md)에 정리했다.
 
 ## 실행 가이드
 
@@ -8,6 +8,7 @@
 | --- | --- |
 | [데이터 경로와 파일 규격](guides/data_layout.md) | 원본, 파싱 JSON, 이미지, 벡터 DB의 위치와 공유 범위 |
 | [rag 베이스라인 설계](guides/rag_baseline.md) | 검색 설정, 컨텍스트 구성, 답변과 인용 규칙 |
+| [대화형 rag 에이전트 알고리즘](guides/conversational_rag_algorithm.md) | 대화 상태 복원, 사업 범위 결정, 검색 도구 호출, 재검색과 답변 분기 |
 | [실행 로그 조회와 분석](guides/logging_guide.md) | 실행 ID로 검색 결과, 답변, 토큰 사용량과 실패 원인 추적 |
 
 ## 실험 보고서

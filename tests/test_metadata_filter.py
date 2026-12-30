@@ -12,7 +12,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 
-from src.rag import metadata_filter, pipeline
+from src.rag import pipeline
 from src.rag.config import (
     ContextConfig,
     GenerationConfig,
@@ -20,7 +20,9 @@ from src.rag.config import (
     RagConfig,
     RetrievalConfig,
 )
-from src.rag.metadata_filter import (
+from src.rag.schemas import RagContext, RetrievedChunk
+from src.rag.search import metadata_filter, tool
+from src.rag.search.metadata_filter import (
     AMBIGUOUS,
     NO_CONDITION,
     NOT_FOUND,
@@ -30,7 +32,6 @@ from src.rag.metadata_filter import (
     load_catalog,
     select_documents,
 )
-from src.rag.schemas import RagContext, RetrievedChunk
 
 DOCUMENTS = {
     "F001": {
@@ -254,11 +255,11 @@ def rag(tmp_path, documents_directory, monkeypatch):
     respond = Mock(return_value=AIMessage(content="답변 [C1]"))
     model = RunnableLambda(lambda messages: respond(messages))
     model.model_name = "gpt-6-luna"
-    monkeypatch.setattr(pipeline, "OpenAI", Mock(return_value=client))
-    monkeypatch.setattr(pipeline, "open_collection", Mock())
-    monkeypatch.setattr(pipeline, "retrieve_chunks", retrieve)
-    monkeypatch.setattr(pipeline, "build_context", Mock(return_value=context))
-    monkeypatch.setattr(pipeline, "create_model", Mock(return_value=model))
+    monkeypatch.setattr(tool, "OpenAI", Mock(return_value=client))
+    monkeypatch.setattr(tool, "open_collection", Mock())
+    monkeypatch.setattr(tool, "retrieve_chunks", retrieve)
+    monkeypatch.setattr(pipeline, "build_ranked_context", Mock(return_value=context))
+    monkeypatch.setattr(tool, "create_model", Mock(return_value=model))
 
     def config(enabled=True):
         return RagConfig(
@@ -309,7 +310,7 @@ def test_disabled_filter_does_not_call_llm(rag):
 
 
 def test_saved_rankings_bypass_filter_and_database(rag, monkeypatch):
-    monkeypatch.setattr(pipeline, "open_collection", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(tool, "open_collection", Mock(side_effect=AssertionError))
     saved = Mock(return_value=pd.DataFrame({"chunk_id": ["c1"]}))
     with pipeline.open_rag_chain(rag.config(), retriever=saved) as chain:
         result = pipeline.run_rag("제출 서류는?", chain)
@@ -324,7 +325,7 @@ def test_integrated_search_uses_selected_documents_once(rag, monkeypatch, stop):
     config = rag.config()
     config = replace(config, retrieval=replace(config.retrieval, multi_query=True))
     search = Mock(return_value=rag.retrieve.return_value)
-    monkeypatch.setattr(pipeline, "retrieve_multi_query_chunks", search)
+    monkeypatch.setattr(tool, "retrieve_multi_query_chunks", search)
     rag.reply(project_names=[HAKSA], organizations=["기관 다"] if stop else None)
     with pipeline.open_rag_chain(config) as chain:
         result = pipeline.run_rag("제출 서류는?", chain)

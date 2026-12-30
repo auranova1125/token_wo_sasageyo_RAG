@@ -14,8 +14,8 @@ from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
 from src.data_pipeline.storage import decode_chunk_metadata
 
-from .config import RetrievalConfig
-from .schemas import RetrievedChunk
+from ..config import RetrievalConfig
+from ..schemas import RetrievedChunk
 
 _CHUNK_ADAPTER = TypeAdapter(RetrievedChunk)
 

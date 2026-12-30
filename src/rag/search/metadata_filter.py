@@ -7,14 +7,14 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from openai import OpenAI
 from pydantic import BaseModel
 
 from src.common.logging_utils import log_event
 
-from .config import MetadataFilterConfig
+from ..config import MetadataFilterConfig
 
 FILTER_PROMPT_VERSION = "metadata-filter-v7"
 
@@ -103,6 +103,7 @@ class DocumentSelection:
 
 
 Catalog = dict[str, DocumentInfo]
+SearchScope = Literal["new", "inherit", "narrow", "expand", "all"]
 
 NO_CONDITION = "조건 없음"
 NOT_FOUND = "맞는 사업 없음"
@@ -393,16 +394,51 @@ class MetadataFilter:
             document_count=len(self._catalog),
         )
 
-    def select(self, question: str) -> DocumentSelection:
-        """API 오류는 로그를 남기고 전달한다. 조용히 전체 검색으로 바꾸지 않는다."""
+    def project_names(self, document_ids: tuple[str, ...]) -> dict[str, str]:
+        """대화에서 확인한 문서 ID에 해당하는 현재 사업명을 반환한다."""
+        return {
+            key: self._catalog[key].project_name
+            for key in document_ids
+            if key in self._catalog
+        }
+
+    def select(
+        self,
+        question: str,
+        *,
+        scope: SearchScope = "all",
+        previous: tuple[str, ...] = (),
+        candidates: tuple[str, ...] = (),
+    ) -> DocumentSelection:
+        """대화의 범위 변경 요청을 실제 문서 ID 또는 되묻기 안내로 변환한다."""
+        if scope == "inherit":
+            if previous and all(key in self._catalog for key in previous):
+                return DocumentSelection("이전 사업 유지", previous)
+            return DocumentSelection(
+                "사업 미지정", (), message="어느 사업에 대해 질문하셨나요?"
+            )
+
+        catalog = self._catalog
+        instructions = self._instructions
+        if scope == "narrow":
+            allowed = candidates or previous
+            catalog = {
+                key: self._catalog[key] for key in allowed if key in self._catalog
+            }
+            if not catalog:
+                return DocumentSelection(
+                    "사업 미지정", (), message="어느 사업에 대해 질문하셨나요?"
+                )
+            instructions = build_instructions(catalog)
+
         try:
             conditions = extract_conditions(
                 question,
-                instructions=self._instructions,
+                instructions=instructions,
                 model=self._model,
                 client=self._client,
             )
-            selection = select_documents(conditions, self._catalog)
+            selection = select_documents(conditions, catalog)
         except Exception as error:
             log_event(
                 __name__,
@@ -411,10 +447,29 @@ class MetadataFilter:
                 reason=f"{type(error).__name__}: {error}",
             )
             raise
+        if scope == "narrow":
+            matched = selection.document_ids
+            if matched is None or len(matched) > 1:
+                choices = matched or tuple(catalog)
+                message = _guide(AMBIGUOUS, conditions, choices, catalog)
+                selection = DocumentSelection(AMBIGUOUS, (), choices, message)
+            elif selection.message and not selection.candidates:
+                choices = tuple(catalog)
+                message = _guide(selection.reason, conditions, choices, catalog)
+                selection = DocumentSelection(selection.reason, (), choices, message)
+        elif scope in {"new", "expand"} and selection.document_ids is None:
+            selection = DocumentSelection(
+                "사업 미지정", (), message="어느 사업에 대해 질문하셨나요?"
+            )
+        elif scope == "expand" and selection.document_ids:
+            combined = tuple(dict.fromkeys((*previous, *selection.document_ids)))
+            selection = DocumentSelection("사업 범위 확대", combined)
+
         log_event(
             __name__,
             "metadata_filter_completed",
             prompt_version=FILTER_PROMPT_VERSION,
+            scope=scope,
             conditions=conditions.model_dump(mode="json", exclude_none=True),
             result=selection.reason,
             document_ids=selection.document_ids,
