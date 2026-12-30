@@ -2,6 +2,14 @@
 
 [평가 노트북](../../notebooks/baseline/evaluation.ipynb)에서 질문을 RAG에 보내 **실험**을 실행하고, 저장한 답변으로 **평가**를 실행한다. 검색과 컨텍스트는 코드로 계산하고, 답변과 응답 행동은 평가 모델이 판정한다. 평가를 반복해도 RAG를 다시 실행하지 않는다.
 
+## 에이전트 평가
+
+[에이전트 평가 노트북](../../notebooks/experiments/agent/agent_evaluation.ipynb)은 기존 30문항과 [연속 대화 질문](../../evaluation/agent_questions.md)을 별도 실험으로 실행한다. `run_agent_experiment(config)`은 질문마다 새 스레드를 만든다. `dialogue_path`에 [대화 세트](../../evaluation/agent_questions.json)를 지정하면 시나리오마다 새 스레드를 만들고, 같은 시나리오의 질문을 순서대로 전달한다.
+
+에이전트는 질문만 받는다. 기대 범위·문서 ID·근거는 평가에서 사용한다. `answers.json`에는 회차별 순위와 출처, 실제 누적 컨텍스트, 직전 대화, 행동, 토큰 사용량을 저장한다. 이력은 해당 실험의 `checkpoints.sqlite3`에 남는다. 한 질문이 실패하면 그 시나리오의 남은 질문을 건너뛰고 다음 시나리오를 실행한다.
+
+`evaluate_experiment()`는 회차별로 검색 지표를 계산하고 전체 컨텍스트의 필수 근거 충족 여부를 한 번 평가한다. 대화의 후속 질문은 평가 모델에 앞선 질답도 전달한다. 실제 검색 범위는 노트북에서 기대 문서 ID와 비교한다.
+
 ## 노트북 사용법
 
 프로젝트 루트 또는 `notebooks/baseline/`에서 노트북을 연다. 기본 실행은 질문·기대 답변·근거를 검토하고 실험 목록을 읽는다. API를 쓰는 단계는 프로젝트 루트의 `.env` 또는 실행 환경에서 `OPENAI_API_KEY`를 읽는다.
