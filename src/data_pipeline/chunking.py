@@ -10,6 +10,7 @@ from src.common.logging_utils import log_event
 from src.common.schemas import ParsedDocument
 
 from .schemas import Chunk
+from .table_chunking import MAX_CHARS, table_segments
 
 
 def chunk_document(
@@ -17,12 +18,17 @@ def chunk_document(
     *,
     chunk_size: int,
     chunk_overlap: int,
+    table_max_chars: int | None = MAX_CHARS,
 ) -> pd.DataFrame:
     """검증된 ParsedDocument를 Chunk 행의 DataFrame으로 변환한다.
 
-    텍스트만 글자 수로 나누고 표·일정표·도식·이미지는 한 블록을 한 청크로 유지한다.
+    텍스트는 중첩해 나누고 긴 일반 표는 행과 병합 범위를 고려해 나눈다.
     표지·목차와 빈 텍스트, 캡션이 빈 문자열인 이미지는 제외하며 빈 결과에도 Chunk 컬럼을 유지한다.
     """
+    if table_max_chars is not None and (
+        type(table_max_chars) is not int or table_max_chars <= 0
+    ):
+        raise ValueError("table_max_chars는 양수 또는 null이어야 합니다.")
     if chunk_size <= 0 or not 0 <= chunk_overlap < chunk_size:
         log_event(
             __name__,
@@ -96,19 +102,31 @@ def chunk_document(
             )
             continue
         else:
-            # 표·일정표·도식·이미지는 빈 텍스트여도 블록 전체를 유지한다.
             content_segments = [block["content"]]
 
-        for sequence_in_block, content in enumerate(content_segments):
+        split = (
+            block["type"] == "table"
+            and table_max_chars is not None
+            and len(block["content"]) > table_max_chars
+        )
+        if split:
+            segments = table_segments(block, table_max_chars)
+        else:
+            segments = (
+                (text, block.get("attributes", {})) for text in content_segments
+            )
+        for sequence_in_block, (content, attributes) in enumerate(segments):
+            # 분할 표는 실험 DB와 동일한 직렬화 규칙을 사용해 기존 벡터를 재사용한다.
             identity = json.dumps(
                 [
                     document["document_id"],
                     block["block_id"],
-                    block["type"],
+                    *([] if split else [block["type"]]),
                     sequence_in_block,
                     content,
                 ],
                 ensure_ascii=False,
+                separators=(",", ":") if split else None,
             )
             chunk_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
@@ -122,7 +140,7 @@ def chunk_document(
                 "source_path": document["source_path"],
                 "metadata": deepcopy(document["metadata"]),
                 "position": deepcopy(block.get("position", {})),
-                "attributes": deepcopy(block.get("attributes", {})),
+                "attributes": deepcopy(attributes),
                 "parsed_document_sha256": document_sha256,
                 "chunk_size": chunk_size,
                 "chunk_overlap": chunk_overlap,

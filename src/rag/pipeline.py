@@ -13,6 +13,7 @@ from openai import OpenAI
 
 from src.common.logging_utils import log_event, log_run
 
+from .citation_review import review_citations
 from .config import RagConfig
 from .context import build_context
 from .generation import create_model, generate_answer
@@ -131,8 +132,15 @@ def open_rag_chain(
             answer = stop_message(state)
             if answer is None:
                 answer = generate_answer(
-                    state["question"], state["context"], model=model
+                    state["question"],
+                    state["context"],
+                    model=model,
+                    prompt_version=config.generation.prompt_version,
                 )
+                if config.generation.citation_review and state["context"].sources:
+                    answer = review_citations(
+                        state["question"], state["context"], answer, model=model
+                    )
             if capture is not None:
                 capture["answer"] = answer
             return answer

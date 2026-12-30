@@ -8,13 +8,15 @@ from openai import OpenAI
 from src.common.logging_utils import log_event
 
 from .config import GenerationConfig
-from .prompts import PROMPT_VERSION, SYSTEM_PROMPT
+from .prompts import ANSWER_PROMPTS, PROMPT_VERSION, SYSTEM_PROMPT
 from .schemas import RagContext
 
 NO_EVIDENCE_ANSWER = "현재 제공된 자료에서 답변 근거를 확인할 수 없습니다."
 
 
-def build_messages(question: str, context: RagContext) -> list[BaseMessage]:
+def build_messages(
+    question: str, context: RagContext, *, system_prompt: str = SYSTEM_PROMPT
+) -> list[BaseMessage]:
     """질문과 RagContext.content로 시스템·사용자 메시지 두 개를 반환한다.
 
     content 안의 인용 정보와 실제 이미지를 포함한다. sources와 대화 이력은 별도로 넣지 않는다.
@@ -25,7 +27,7 @@ def build_messages(question: str, context: RagContext) -> list[BaseMessage]:
     if not context.content:
         raise ValueError("모델에 전달할 컨텍스트가 없습니다.")
     return [
-        SystemMessage(content=SYSTEM_PROMPT),
+        SystemMessage(content=system_prompt),
         HumanMessage(
             content_blocks=[
                 {"type": "text", "text": f"사용자 질문:\n{question}\n\n참고자료:"},
@@ -87,14 +89,20 @@ def create_model(config: GenerationConfig, *, client: OpenAI) -> ChatOpenAI:
         __name__,
         "generation_ready",
         model=config.model,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=config.prompt_version,
         api="responses",
         store=False,
     )
     return model
 
 
-def generate_answer(question: str, context: RagContext, *, model: ChatOpenAI) -> str:
+def generate_answer(
+    question: str,
+    context: RagContext,
+    *,
+    model: ChatOpenAI,
+    prompt_version: str = PROMPT_VERSION,
+) -> str:
     """질문과 컨텍스트로 답변 문자열을 반환하며 모델은 생성·종료하지 않는다.
 
     sources가 없으면 API 호출 없이 안내한다. 그 외에는 LCEL 체인으로 호출하고
@@ -104,14 +112,18 @@ def generate_answer(question: str, context: RagContext, *, model: ChatOpenAI) ->
         __name__,
         "generation_started",
         model=model.model_name,
-        prompt_version=PROMPT_VERSION,
+        prompt_version=prompt_version,
     )
     try:
         if not context.sources:
             answer = NO_EVIDENCE_ANSWER
         else:
             answer_chain = (
-                (lambda question: build_messages(question, context))
+                (
+                    lambda question: build_messages(
+                        question, context, system_prompt=ANSWER_PROMPTS[prompt_version]
+                    )
+                )
                 | model
                 | _log_token_usage
                 | StrOutputParser()

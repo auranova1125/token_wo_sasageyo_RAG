@@ -67,6 +67,7 @@ input_path: data/parsed
 chunking:
   chunk_size: 500
   chunk_overlap: 50
+  table_max_chars: 3000
 
 embedding:
   model: text-embedding-3-small
@@ -74,7 +75,7 @@ embedding:
   section_weight: 0.5
 
 storage:
-  persist_directory: data/vector_store_500_section
+  persist_directory: data/vector_store_500_section_table3000
   collection_name: rfp_chunks
   distance_metric: cosine
 ```
@@ -85,7 +86,7 @@ storage:
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 합성 예시 JSON은 Git으로 공유하며, 실제 데이터와 생성된 DB는 추적에서 제외한다. DB는 적재 실행으로 생성하거나 별도로 준비한다.
-기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_500_section/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
+기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_500_section_table3000/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
 
@@ -152,7 +153,7 @@ storage:
 | `toc` | 청크 생성 제외 | 없음 |
 
 서로 다른 블록의 콘텐츠를 합치지 않는다. 텍스트에는 `chunk_size`와 중첩 목표인 `chunk_overlap`을 적용한다.
-공백뿐인 텍스트 블록이나 분할 조각, 캡션이 빈 문자열인 이미지는 로그를 남기고 제외한다. 표·일정표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
+공백뿐인 텍스트 블록이나 분할 조각, 캡션이 빈 문자열인 이미지는 로그를 남기고 제외한다. 일정표·도식·이미지는 블록 전체를 유지한다. 일반 표는 `chunking.table_max_chars`(기본 3,000자)를 넘으면 셀 격자를 기준으로 행을 나누고 헤더를 반복한다. 요구사항과 병합 셀의 경계를 우선하며 각 조각에 원본 행 범위를 보존한다. `null`은 분할을 끈다.
 일정표와 도식은 파싱 단계에서 서식의 의미를 `content`에 표현하므로 원시 셀·색·테두리를 필수로 전달하지 않는다.
 제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
 표지·목차는 원본 파싱 JSON에 보존된다.

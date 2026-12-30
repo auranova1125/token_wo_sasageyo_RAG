@@ -67,7 +67,8 @@ def create_experiment(
     config, rag_config, questions: pd.DataFrame, documents: list[dict], index: dict
 ) -> Path:
     """고유 실험 폴더를 만들고 실제 질문·원본·설정·프롬프트 사본을 저장한다."""
-    from src.rag.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+    from src.rag.citation_review import VERSION as REVIEW_VERSION
+    from src.rag.prompts import ANSWER_PROMPTS
 
     created_at = datetime.now(KST)
     identifier = created_at.strftime("%y%m%d_%H%M") + "_" + uuid4().hex[:8]
@@ -122,8 +123,11 @@ def create_experiment(
             "documents": document_hashes,
             "images": image_hashes,
             "settings": relative(settings),
-            "prompt_version": PROMPT_VERSION,
-            "system_prompt": SYSTEM_PROMPT,
+            "prompt_version": rag_config.generation.prompt_version,
+            "system_prompt": ANSWER_PROMPTS[rag_config.generation.prompt_version],
+            "citation_review_version": REVIEW_VERSION
+            if rag_config.generation.citation_review
+            else None,
             "index": index,
         },
     )

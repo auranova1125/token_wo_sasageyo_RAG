@@ -92,6 +92,26 @@ def describe_sources(run: dict) -> list[dict]:
                 else None,
             }
         )
+    for source in sources:
+        if "neighbor_of" not in source:
+            continue
+        prefix = f"[{source['citation_id']}] "
+        text = next(
+            item["text"]
+            for item in context["content"]
+            if item["type"] == "text" and item["text"].startswith(prefix)
+        )
+        rows.append(
+            {
+                "citation_id": source["citation_id"],
+                "type": f"주변 텍스트 · {source['neighbor_of']} 인접",
+                "rank": None,
+                "id": source["block_id"],
+                "location": _location(source.get("position") or {}),
+                "preview": _preview(text.split("내용:\n", 1)[-1]),
+                "image": None,
+            }
+        )
     return rows
 
 

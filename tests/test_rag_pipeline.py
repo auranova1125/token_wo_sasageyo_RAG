@@ -1,6 +1,7 @@
 import json
 import logging
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -15,7 +16,7 @@ from openai import APIConnectionError
 from src.common.logging_utils import log_event
 from src.rag import generation, pipeline
 from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
-from src.rag.prompts import PROMPT_VERSION
+from src.rag.prompts import PROMPT_VERSION, TRIAL_PROMPT, TRIAL_VERSION
 from src.rag.schemas import RagContext, RagResult
 
 
@@ -124,6 +125,23 @@ def test_pipeline_keeps_question_sources_and_reuses_resources(
     assert all("used_model" not in event for event in events)
     assert "PRIVATE_SOURCE_ONLY" not in json.dumps(events)
     assert "AA==" not in json.dumps(events)
+
+
+def test_trial_prompt_and_review_are_opt_in(config, components, monkeypatch):
+    review = Mock(return_value="검수 결과 [C1]")
+    monkeypatch.setattr(pipeline, "review_citations", review)
+    config = replace(
+        config,
+        generation=replace(
+            config.generation, prompt_version=TRIAL_VERSION, citation_review=True
+        ),
+    )
+    capture = {}
+    with pipeline.open_rag_chain(config, capture=capture) as chain:
+        result = pipeline.run_rag("질문", chain)
+    assert components.respond.call_args.args[0][0].content == TRIAL_PROMPT
+    review.assert_called_once()
+    assert result.answer == capture["answer"] == "검수 결과 [C1]"
 
 
 def test_no_sources_returns_guidance_without_model_call(

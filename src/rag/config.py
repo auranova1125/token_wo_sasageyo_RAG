@@ -8,6 +8,8 @@ import yaml
 from src.common.logging_utils import log_event
 from src.common.schemas import DocumentMetadata
 
+from .prompts import ANSWER_PROMPTS, PROMPT_VERSION
+
 RERANK_FINAL_K = 10
 
 
@@ -39,6 +41,8 @@ class GenerationConfig:
     """Responses API로 호출할 답변 모델. 온도는 지정하지 않는다."""
 
     model: str
+    prompt_version: str = PROMPT_VERSION
+    citation_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -212,6 +216,14 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         raise ValueError("context.metadata_fields에 중복 필드를 지정할 수 없습니다.")
 
     generation = _section(data, "generation")
+    prompt_version = generation.get("prompt_version", PROMPT_VERSION)
+    if not isinstance(prompt_version, str) or prompt_version not in ANSWER_PROMPTS:
+        raise ValueError(
+            f"generation.prompt_version은 {list(ANSWER_PROMPTS)} 중 하나여야 합니다."
+        )
+    citation_review = generation.get("citation_review", False)
+    if type(citation_review) is not bool:
+        raise TypeError("generation.citation_review는 true 또는 false여야 합니다.")
     return RagConfig(
         project_root=project_root,
         retrieval=RetrievalConfig(
@@ -233,7 +245,9 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             metadata_fields=tuple(metadata_fields), image_directory=image_directory
         ),
         generation=GenerationConfig(
-            model=_required_text(generation, "model", name="generation")
+            model=_required_text(generation, "model", name="generation"),
+            prompt_version=prompt_version,
+            citation_review=citation_review,
         ),
         metadata_filter=_metadata_filter(data, project_root),
     )

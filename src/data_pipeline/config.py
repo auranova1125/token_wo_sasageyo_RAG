@@ -9,11 +9,14 @@ import yaml
 
 from src.common.logging_utils import log_event
 
+from .table_chunking import MAX_CHARS
+
 
 @dataclass(frozen=True)
 class ChunkingConfig:
     chunk_size: int
     chunk_overlap: int
+    table_max_chars: int | None = MAX_CHARS
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,9 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
         input_path = (project_root / input_path).resolve()
 
     chunking = ChunkingConfig(**data["chunking"])
+    limit = chunking.table_max_chars
+    if limit is not None and (type(limit) is not int or limit <= 0):
+        raise ValueError("table_max_chars는 양수 또는 null이어야 합니다.")
 
     if chunking.chunk_size <= 0:
         raise ValueError("chunk_size는 0보다 커야 합니다.")
