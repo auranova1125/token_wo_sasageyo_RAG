@@ -44,7 +44,7 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
 
 ## 2. 질문 해석과 사업 범위 결정
 
-`plan()`은 최근 6개 질답, 이전에 선택한 사업, 후보 사업, 되묻기 전 질문, 직전 인용 출처, 현재 질문을 모델에 전달한다. 모델은 `Plan` 형식으로 독립 질문과 `scope`를 반환한다. 예를 들어 “그중 고려대만”이라는 질문은 `narrow`로 해석하고 대상 사업명을 독립 질문에 남긴다. [출력 형식과 프롬프트](../../src/agent/decision.py#L20-L63) · [범위 처리 코드](../../src/agent/decision.py#L114-L172)
+`plan()`은 최근 6개 질답, 이전에 선택한 사업, 후보 사업, 되묻기 전 질문, 직전 인용 출처, 현재 질문을 모델에 전달한다. 모델은 `Plan` 형식으로 독립 질문과 `scope`를 반환한다. 새 스레드에서는 범위만 판단하고 검색과 답변에 질문 원문을 쓴다. 이전 범위가 없는 첫 질문의 `inherit`은 `new`로 바꿔 메타데이터 필터에 전달한다. 예를 들어 “그중 고려대만”이라는 질문은 `narrow`로 해석하고 대상 사업명을 독립 질문에 남긴다. [출력 형식과 프롬프트](../../src/agent/decision.py#L20-L63) · [범위 처리 코드](../../src/agent/decision.py#L127)
 
 ```mermaid
 flowchart TD
@@ -179,7 +179,7 @@ flowchart TD
 
 `finish()`는 `clarify`이면 되묻는 문구를 반환하고 `pending_question`에 독립 질문을 저장한다. 근거가 없으면 확인 불가 문구를 반환한다. 일부 근거가 있는 `abstain`은 확인한 부분과 부족한 부분을 구분하도록 답변 모델에 지시한다. [최종 처리](../../src/agent/generation.py#L35-L66)
 
-`open_agent()`는 검색 도구와 별도로 받은 모델을 `AgentModel`에 담는다. `finish()`는 `turn.model.answer_model`로 답변을 생성한다. 답변 모델이 받는 입력은 에이전트의 시스템 프롬프트, 독립 질문, 누적 컨텍스트다. 대화 이력은 `plan()`이 질문을 복원할 때 사용한다. [답변 프롬프트](../../src/agent/generation.py#L12-L32) · [메시지 구성](../../src/common/model.py#L14-L37)
+`open_agent()`는 검색 도구와 별도로 받은 모델을 `AgentModel`에 담는다. `finish()`는 `turn.model.answer_model`로 답변을 생성한다. 답변 모델에는 단일 RAG와 같은 `generation.prompt_version`의 프롬프트, 독립 질문과 누적 컨텍스트를 전달한다. 대화 이력은 `plan()`이 질문을 복원할 때 사용한다. [답변 프롬프트](../../src/rag/prompts.py) · [메시지 구성](../../src/common/model.py#L14-L37)
 
 검수가 켜져 있으면 `finish()`가 답변 생성 후 인용을 확인한다. 근거를 검증한 인용 번호만 바꾸고 검수본을 이력에 저장한다. 답변을 반환할 때는 제공한 출처 전체를 `sources`에, 본문에 등장하는 유효한 인용 ID를 `cited_ids`에 담는다. `last_sources`에는 해당 인용의 원본 식별 정보를 저장한다. 다음 질문이 “그 금액의 10%는?”이면 `reuse`로 선택된 출처를 다시 읽어 새 번호를 부여한다. [인용 추출과 복원](../../src/agent/evidence.py#L64-L88) · [결과 반환](../../src/agent/pipeline.py#L122-L144)
 

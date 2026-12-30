@@ -203,7 +203,7 @@ def test_pending_question_survives_restart_and_other_threads_are_isolated(setup)
         json.loads(c.args[0][-1].content) for c in setup.planner.invoke.call_args_list
     ]
     assert prompts[1]["history"] == [] and prompts[1]["candidate_projects"] == []
-    assert prompts[2]["pending_question"] == "제출 기한"
+    assert prompts[2]["pending_question"] == "제출 기한은?"
     assert set(prompts[2]["candidate_projects"]) == {"고려대", "철도"}
     assert "다른 사업" not in setup.extract.call_args.kwargs["instructions"]
     assert result.behavior == "answer"
@@ -303,12 +303,13 @@ def test_narrow_requires_one_match_inside_previous_scope(setup, criteria):
     assert not result.sources
 
 
-def test_inherit_without_previous_project_asks_before_filtering(setup):
+def test_inherit_without_previous_project_uses_original_question_to_resolve_scope(setup):
     setup.prepare([plan("그 사업의 기간", "inherit")], [])
+    setup.extract.return_value = conditions()
     with pipeline.open_agent(setup.config) as agent:
         result = pipeline.run_agent("그 사업의 기간은?", agent, thread_id="a")
     assert result.behavior == "clarify"
-    setup.extract.assert_not_called()
+    setup.extract.assert_called_once()
     setup.retrieve.assert_not_called()
 
 
@@ -455,3 +456,35 @@ def test_clarification_keeps_multiple_candidates_for_the_next_turn(setup):
         assert result.behavior == "answer"
         assert result.searches[0]["document_ids"] == ("F001",)
         assert "다른 사업" not in setup.extract.call_args.kwargs["instructions"]
+
+
+@pytest.mark.parametrize(
+    "question, rewritten, scope",
+    [
+        (
+            "고려대의 GPT 기반 챗봇을 시범 운영한 뒤 만족도가 높지 않으면 어떻게 되나요?",
+            "GPT 기반 챗봇 시범 운영 사업",
+            "new",
+        ),
+        (
+            "앞선 질문: 서민금융 채팅 상담시스템 구축 사업의 예산은 얼마인가요?\n후속 질문: 그럼 구축 기간은요?",
+            "그 사업의 기간",
+            "inherit",
+        ),
+    ],
+)
+def test_first_question_uses_original_input_for_filter_search_and_generation(
+    setup, question, rewritten, scope
+):
+    setup.prepare([plan(rewritten, scope)], [decide()])
+    with pipeline.open_agent(setup.config) as agent:
+        result = pipeline.run_agent(question, agent, thread_id="first")
+    assert result.behavior == "answer"
+    assert setup.extract.call_args.args[0] == question
+    assert setup.retrieve.call_args.args[0] == question
+    assert setup.generate.call_args.args[0] == question
+    assert (
+        setup.generate.call_args.kwargs["prompt_version"]
+        == setup.config.generation.prompt_version
+    )
+    assert result.searches[0]["query"] == question

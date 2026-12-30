@@ -68,13 +68,11 @@ def run_prepared_experiment(
     """검증한 자료로 실험을 저장하고, 지정한 경우 고정 검색 결과를 재사용한다."""
     directory = create_experiment(config, rag_config, questions, documents, index)
     if agent_scenarios is not None:
-        from src.agent import decision, generation
+        from src.agent import decision
 
         update_manifest(
             directory,
             agent_scenarios=agent_scenarios,
-            prompt_version=generation.PROMPT_VERSION,
-            system_prompt=generation.SYSTEM_PROMPT,
             decision_version=decision.PROMPT_VERSION,
             plan_prompt=decision.PLAN_PROMPT,
             decision_prompt=decision.DECISION_PROMPT,
