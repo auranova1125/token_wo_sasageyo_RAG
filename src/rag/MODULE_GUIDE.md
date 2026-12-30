@@ -91,7 +91,7 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 검색은 공통 `embed_texts()`로 질문을 임베딩해 `collection.query()`에 직접 전달한다. 기준 검색은 전체 타입 통합·`top_k=10`·cosine 거리이며 `distance = 1 - cosine_similarity`다. 작은 값이 가까우며 거리만으로 답변 정확성을 판단하지 않는다. 빈 컬렉션은 임베딩 API를 호출하지 않는다.
 
-기본 설정에서 `retrieval.multi_query: true`는 원본 질문과 재표현 3개를 같은 문서 범위에서 검색한다. 각 검색의 상위 10개를 `fuse_rankings()`로 합쳐 최종 10개를 전달한다. RRF 상수는 60이다. `metadata_filter.enabled`는 원본 질문에서 검색 범위를 한 번 결정한다. 안내 문구가 있으면 재표현과 검색·답변 생성을 건너뛴다.
+기본 경로는 `RagSearch.search()`를 통해 사업 범위 필터, 섹션 벡터와 유형별 검색어, RRF 후보 30개, 유형별 보강과 리랭킹 10개를 적용한다. `guided_search`를 끄면 기존 멀티쿼리를 사용한다. `generation.citation_review`를 켜면 답변 생성 뒤 인용별 근거를 대조한다. 검수는 최종 인용에만 적용되며 원문이 확인된 인용 번호만 교체한다.
 
 독립 실험에서는 `retrieval.multi_query`를 끄거나 생략하면 단일 검색을 사용한다. `open_rag_chain(..., retriever=...)`에 저장 순위를 전달하면 필터와 검색을 건너뛴다.
 

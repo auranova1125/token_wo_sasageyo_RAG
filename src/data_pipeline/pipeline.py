@@ -32,6 +32,7 @@ def run_pipeline(config: PipelineConfig) -> PipelineResult:
                     document,
                     chunk_size=config.chunking.chunk_size,
                     chunk_overlap=config.chunking.chunk_overlap,
+                    table_max_chars=config.chunking.table_max_chars,
                 )
                 for document in documents
             ],

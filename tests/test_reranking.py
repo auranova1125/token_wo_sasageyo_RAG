@@ -1,0 +1,157 @@
+"""v4 2절의 후보 번호와 RAG 체인 연결을 외부 호출 없이 확인한다."""
+
+import json
+from unittest.mock import Mock
+
+import pandas as pd
+import pytest
+from langchain_core.messages import AIMessage
+
+from src.rag import pipeline
+from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
+from src.rag.schemas import RagContext
+from src.rag.search import multi_query, tool
+from src.rag.search.reranking import RERANK_PROMPT, rerank_chunks, validate_order
+
+
+def candidates(count):
+    return pd.DataFrame(
+        [
+            {
+                "chunk_id": f"chunk-{i:02d}",
+                "document_id": "doc",
+                "rank": i,
+                "distance": i / 100,
+                "type": "text",
+                "content": f"근거 {i}",
+                "metadata": {},
+                "position": {},
+                "attributes": {},
+            }
+            for i in range(1, count + 1)
+        ],
+        index=range(100, 100 + count),
+    )
+
+
+@pytest.mark.parametrize("count", [10, 17, 30, 31, 32, 33, 34])
+def test_rerank_preserves_rows_and_uses_one_based_positions(count):
+    frame = candidates(count)
+    order = [count, *range(1, 10)]
+    model = Mock(model_name="mock")
+    model.invoke.return_value = AIMessage(
+        content=[{"type": "text", "text": json.dumps(order)}]
+    )
+    result = rerank_chunks("원본", frame, model=model)
+    model.invoke.assert_called_once()
+    system, human = model.invoke.call_args.args[0]
+    assert system.content == RERANK_PROMPT
+    payload = json.loads(human.content)
+    assert payload["question"] == "원본"
+    assert [r["number"] for r in payload["candidates"]] == list(range(1, count + 1))
+    assert all("chunk_id" not in r and "id" not in r for r in payload["candidates"])
+    assert result["chunk_id"].tolist() == [f"chunk-{i:02d}" for i in order]
+    assert result["rank"].tolist() == list(range(1, 11))
+    assert result.iloc[0]["distance"] == count / 100
+    assert frame.iloc[-1]["rank"] == count
+
+
+@pytest.mark.parametrize(
+    "order",
+    [None, {}, list(range(1, 10)), list(range(1, 12))]
+    + [[value, *range(2, 11)] for value in (True, 1.0, "1", 2, 0, -1, 18)],
+)
+def test_invalid_order_is_rejected(order):
+    with pytest.raises((TypeError, ValueError)):
+        validate_order(order, 17)
+
+
+def test_invalid_candidates_skip_model():
+    model = Mock()
+    for frame in (
+        candidates(9),
+        candidates(10).assign(chunk_id="same"),
+    ):
+        with pytest.raises(ValueError):
+            rerank_chunks("질문", frame, model=model)
+    model.invoke.assert_not_called()
+
+
+@pytest.mark.parametrize("guided", [False, True])
+@pytest.mark.parametrize("enabled", [(), ("schedule", "diagram", "table")])
+def test_pipeline_reranks_fused_candidates_before_context(
+    tmp_path, monkeypatch, enabled, guided
+):
+    config = RagConfig(
+        tmp_path,
+        RetrievalConfig(
+            tmp_path,
+            "collection",
+            "embedding",
+            10,
+            multi_query=True,
+            rerank=True,
+            guided_search=guided,
+            rerank_types=enabled,
+        ),
+        ContextConfig(("project_name",), tmp_path),
+        GenerationConfig("mock"),
+    )
+    model = Mock(model_name="mock")
+    last = 30 + len(enabled)
+    responses = []
+    if not guided:
+        responses.append(AIMessage(content='["질문1", "질문2", "질문3"]'))
+    responses.append(AIMessage(content=json.dumps([last, *range(1, 10)])))
+    model.invoke.side_effect = responses
+    search = Mock(return_value=candidates(30))
+    augmented = Mock(return_value=candidates(last))
+    monkeypatch.setattr(tool, "augment_rrf_candidates", augmented)
+    context = Mock(return_value=RagContext(content=[], sources=[]))
+    collection = Mock(metadata={"section_weight": 0.5})
+    monkeypatch.setattr(tool, "open_collection", Mock(return_value=collection))
+    monkeypatch.setattr(tool, "OpenAI", Mock())
+    monkeypatch.setattr(tool, "create_model", Mock(return_value=model))
+    monkeypatch.setattr(multi_query, "retrieve_chunks", search)
+    guided_retrieval = Mock(return_value=candidates(30))
+    monkeypatch.setattr(tool, "retrieve_guided_chunks", guided_retrieval)
+    monkeypatch.setattr(pipeline, "build_ranked_context", context)
+    monkeypatch.setattr(pipeline, "generate_answer", Mock(return_value="답변"))
+    capture = {}
+    with pipeline.open_rag_chain(config, capture=capture) as chain:
+        pipeline.run_rag("원본", chain)
+    if guided:
+        search.assert_not_called()
+        guided_retrieval.assert_called_once()
+        assert guided_retrieval.call_args.kwargs["config"].top_k == 30
+        assert guided_retrieval.call_args.kwargs["collection"] is collection
+    else:
+        guided_retrieval.assert_not_called()
+        assert [call.kwargs["config"].top_k for call in search.call_args_list] == [
+            30
+        ] * 4
+    if enabled:
+        augmented.assert_called_once()
+        assert augmented.call_args.args[0] == "원본"
+        assert len(augmented.call_args.args[1]) == 30
+        assert augmented.call_args.kwargs["enabled"] == enabled
+    else:
+        augmented.assert_not_called()
+    assert config.retrieval.top_k == 10
+    assert model.invoke.call_count == (1 if guided else 2)
+    assert context.call_args.args[0] is capture["chunks"]
+    assert capture["chunks"]["content"].tolist() == [
+        f"근거 {last}",
+        *[f"근거 {i}" for i in range(1, 10)],
+    ]
+
+    guided_retrieval.reset_mock()
+    augmented.reset_mock()
+    model.invoke.reset_mock()
+    with pipeline.open_rag_chain(
+        config, retriever=lambda _: capture["chunks"]
+    ) as chain:
+        pipeline.run_rag("원본", chain)
+    model.invoke.assert_not_called()
+    guided_retrieval.assert_not_called()
+    augmented.assert_not_called()

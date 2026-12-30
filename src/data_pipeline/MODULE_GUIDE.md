@@ -67,13 +67,15 @@ input_path: data/parsed
 chunking:
   chunk_size: 500
   chunk_overlap: 50
+  table_max_chars: 3000
 
 embedding:
   model: text-embedding-3-small
   batch_size: 32
+  section_weight: 0.5
 
 storage:
-  persist_directory: data/vector_store_500
+  persist_directory: data/vector_store_500_section_table3000
   collection_name: rfp_chunks
   distance_metric: cosine
 ```
@@ -84,7 +86,7 @@ storage:
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 합성 예시 JSON은 Git으로 공유하며, 실제 데이터와 생성된 DB는 추적에서 제외한다. DB는 적재 실행으로 생성하거나 별도로 준비한다.
-기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_500/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
+기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_500_section_table3000/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
 
@@ -151,7 +153,7 @@ storage:
 | `toc` | 청크 생성 제외 | 없음 |
 
 서로 다른 블록의 콘텐츠를 합치지 않는다. 텍스트에는 `chunk_size`와 중첩 목표인 `chunk_overlap`을 적용한다.
-공백뿐인 텍스트 블록이나 분할 조각, 캡션이 빈 문자열인 이미지는 로그를 남기고 제외한다. 표·일정표·도식·이미지는 문자 수 제한 없이 블록 전체를 유지한다.
+공백뿐인 텍스트 블록이나 분할 조각, 캡션이 빈 문자열인 이미지는 로그를 남기고 제외한다. 일정표·도식·이미지는 블록 전체를 유지한다. 일반 표는 `chunking.table_max_chars`(기본 3,000자)를 넘으면 셀 격자를 기준으로 행을 나누고 헤더를 반복한다. 요구사항과 병합 셀의 경계를 우선하며 각 조각에 원본 행 범위를 보존한다. `null`은 분할을 끈다.
 일정표와 도식은 파싱 단계에서 서식의 의미를 `content`에 표현하므로 원시 셀·색·테두리를 필수로 전달하지 않는다.
 제공된 부가 정보는 그대로 보존하며 파이프라인에서 서식을 재해석하거나 Mermaid를 생성하지 않는다.
 표지·목차는 원본 파싱 JSON에 보존된다.
@@ -161,6 +163,7 @@ storage:
 개별 API 입력의 상한은 8,192토큰이다. 이 한도를 넘는 `table`은 행 단위로 묶고, 한 행이 너무 길면 문자 경계에서 나눈다. 구간을 순서대로 연결하면 `embedding_text`가 복원된다.
 요청은 구간 수와 토큰 합계를 기준으로 묶는다. `batch_size`는 청크가 아닌 API 입력 개수에 적용된다.
 긴 표의 구간별 벡터를 각 구간의 토큰 수로 가중 평균한 뒤 단위 벡터로 정규화한다. 청크 ID와 표 전체 원문을 유지하고 벡터 하나만 저장한다. 검색 시 답변 컨텍스트는 `content` 전체를 사용한다.
+`embedding.section_weight`가 0보다 크면 섹션이 있는 표·일정표·도식의 벡터에 섹션 경로(`position.section`)의 벡터를 섞는다. 두 벡터의 길이를 1로 맞추고 `1 : section_weight`로 더한 뒤 다시 길이를 1로 맞춘다. 같은 섹션 경로는 한 번만 요청한다. 본문·이미지와 섹션이 없는 블록은 내용 벡터를 그대로 쓴다. `embedding_text`에는 섹션 경로를 넣지 않는다. 섹션 경로의 임베딩에 실패하면 그 섹션을 쓰는 청크의 `embedding`을 `None`으로 둔다. 생략하거나 0이면 섞지 않는다.
 빈 입력·표 이외의 토큰 초과·요청 실패·유효하지 않은 응답은 로그를 남기고 해당 행의 `embedding`을 `None`으로 유지한다. 표의 일부 구간만 실패해도 해당 문서의 교체를 보류한다.
 API 응답마다 `token_usage`에 모델·배치 입력 개수(`input_count`)·입력 및 합계 토큰 수를 기록한다. 이 값은 배치 전체의 실제 API 사용량이며 청크별로 배분하지 않는다. 응답을 받은 뒤 벡터 검증이나 저장에 실패해도 사용량은 남는다. 응답에 사용량이 없으면 `usage=null`로 기록하며, 입력 길이 검사에 사용하는 로컬 토큰 수와 구분한다.
 
@@ -182,6 +185,7 @@ API 응답마다 `token_usage`에 모델·배치 입력 개수(`input_count`)·�
 | `embedding` | 임베딩 벡터. 실패하면 `None` |
 | `embedding_model` | 임베딩에 사용한 모델명 |
 | `library_versions` | Python과 주요 라이브러리 버전을 담은 JSON 문자열 |
+| `section_weight` | 섞은 섹션 벡터의 비율. 섞지 않으면 컬럼이 없음 |
 
 `run_pipeline()`의 반환 형식은 `PipelineResult`다.
 
@@ -245,6 +249,7 @@ stored = read_chunks(config.storage, chunk_ids=[chunk_id])
 | 감지한 문서별 DB 쓰기·정리 실패 | 해당 문서의 저장본을 복구하고 다른 문서 처리 계속 |
 | DB 복구 실패 | 오류를 기록하고 실행 중단 |
 | 컬렉션의 모델·차원 불일치 또는 모델 정보 누락 | 저장 전에 실행 중단 |
+| 컬렉션의 섹션 벡터 비율과 설정 불일치 | 저장 전에 실행 중단. 다른 저장 경로를 사용 |
 | 컬렉션의 거리 기준과 설정 불일치 | 저장 전에 실행 중단. 기존 컬렉션을 자동으로 변경하지 않음 |
 
 DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강제 종료까지 보장하지 않는다.
@@ -272,7 +277,7 @@ DB 복구는 실행 중 감지한 예외를 대상으로 하며 프로세스 강
 이미지 경로·캡션은 해시에 포함하지만 원본 HWP·PDF와 이미지 파일 자체의 바이트는 해싱하지 않는다.
 
 청크마다 청킹 설정·모델명과 Python·pandas·NumPy·LangChain Text Splitters·tiktoken·OpenAI SDK·Chroma 버전을 기록한다.
-컬렉션에는 `embedding_model`과 실제 벡터 길이인 `embedding_dimensions`를 기록한다.
+컬렉션에는 `embedding_model`과 실제 벡터 길이인 `embedding_dimensions`를 기록한다. 섹션 벡터를 섞은 컬렉션에는 `section_weight`도 기록한다.
 실제 거리 기준은 컬렉션의 HNSW `space` 설정에 저장하며, `storage_document_saved` 로그에도 기록한다.
 모델이 다른 실험은 별도 컬렉션을 사용한다.
 

@@ -11,6 +11,7 @@ from langchain_core.runnables import Runnable, RunnableLambda, RunnablePassthrou
 
 from src.common.logging_utils import log_event, log_run
 
+from .citation_review import review_citations
 from .config import ContextConfig, RagConfig
 from .context import build_context, document_rows
 from .generation import generate_answer
@@ -75,8 +76,15 @@ def open_rag_chain(
             answer = selection.message if selection else None
             if answer is None:
                 answer = generate_answer(
-                    state["question"], state["context"], model=model
+                    state["question"],
+                    state["context"],
+                    model=model,
+                    prompt_version=config.generation.prompt_version,
                 )
+                if config.generation.citation_review and state["context"].sources:
+                    answer = review_citations(
+                        state["question"], state["context"], answer, model=model
+                    )
             if capture is not None:
                 capture["answer"] = answer
             return RagResult(answer=answer, sources=state["context"].sources)
@@ -100,7 +108,14 @@ def open_multi_query_chain(
     experiment = replace(
         config,
         metadata_filter=None,
-        retrieval=replace(config.retrieval, multi_query=True, top_k=k),
+        retrieval=replace(
+            config.retrieval,
+            multi_query=True,
+            top_k=k,
+            guided_search=False,
+            rerank=False,
+            rerank_types=(),
+        ),
     )
     with open_rag_chain(
         experiment, capture=capture, rephrase_model=rephrase_model

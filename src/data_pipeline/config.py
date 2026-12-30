@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from dataclasses import dataclass
 from ipaddress import ip_address
@@ -8,17 +9,21 @@ import yaml
 
 from src.common.logging_utils import log_event
 
+from .table_chunking import MAX_CHARS
+
 
 @dataclass(frozen=True)
 class ChunkingConfig:
     chunk_size: int
     chunk_overlap: int
+    table_max_chars: int | None = MAX_CHARS
 
 
 @dataclass(frozen=True)
 class EmbeddingConfig:
     model: str
     batch_size: int
+    section_weight: float = 0.0  # 표·일정표·도식 벡터에 섞는 섹션 벡터의 비율
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,9 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
         input_path = (project_root / input_path).resolve()
 
     chunking = ChunkingConfig(**data["chunking"])
+    limit = chunking.table_max_chars
+    if limit is not None and (type(limit) is not int or limit <= 0):
+        raise ValueError("table_max_chars는 양수 또는 null이어야 합니다.")
 
     if chunking.chunk_size <= 0:
         raise ValueError("chunk_size는 0보다 커야 합니다.")
@@ -95,6 +103,11 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
 
     if embedding.batch_size <= 0:
         raise ValueError("embedding.batch_size는 0보다 커야 합니다.")
+    weight = embedding.section_weight
+    if type(weight) not in (int, float):
+        raise TypeError("embedding.section_weight는 숫자여야 합니다.")
+    if not math.isfinite(weight) or weight < 0:
+        raise ValueError("embedding.section_weight는 0 이상이어야 합니다.")
 
     storage_data = data["storage"]
     if not isinstance(storage_data, dict):

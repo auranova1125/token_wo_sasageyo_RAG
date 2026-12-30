@@ -8,6 +8,10 @@ import yaml
 from src.common.logging_utils import log_event
 from src.common.schemas import DocumentMetadata
 
+from .prompts import ANSWER_PROMPTS, PROMPT_VERSION
+
+RERANK_FINAL_K = 10
+
 
 @dataclass(frozen=True)
 class RetrievalConfig:
@@ -19,6 +23,9 @@ class RetrievalConfig:
     top_k: int
     distance_metric: str = "cosine"
     multi_query: bool = False
+    rerank: bool = False
+    guided_search: bool = False
+    rerank_types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -34,6 +41,8 @@ class GenerationConfig:
     """Responses API로 호출할 답변 모델. 온도는 지정하지 않는다."""
 
     model: str
+    prompt_version: str = PROMPT_VERSION
+    citation_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,11 +158,37 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
     multi_query = retrieval.get("multi_query", False)
     if type(multi_query) is not bool:
         raise TypeError("retrieval.multi_query는 true 또는 false여야 합니다.")
+    rerank = retrieval.get("rerank", False)
+    if type(rerank) is not bool:
+        raise TypeError("retrieval.rerank는 true 또는 false여야 합니다.")
+    if rerank and (not multi_query or top_k != RERANK_FINAL_K):
+        raise ValueError(
+            f"v4 리랭킹은 retrieval.multi_query=true, top_k={RERANK_FINAL_K}이 필요합니다."
+        )
+
+    rerank_types = retrieval.get("rerank_types", [])
+    if not isinstance(rerank_types, list):
+        raise TypeError("retrieval.rerank_types는 유형 목록이어야 합니다.")
+    supported = ("schedule", "diagram", "table")
+    if any(kind not in supported for kind in rerank_types):
+        raise ValueError(
+            "retrieval.rerank_types에는 schedule, diagram, table을 지정하세요."
+        )
+    if rerank_types and not rerank:
+        raise ValueError("유형별 후보 보강에는 retrieval.rerank=true가 필요합니다.")
 
     distance_metric = _required_text(retrieval, "distance_metric", name="retrieval")
     if distance_metric not in {"cosine", "l2", "ip"}:
         raise ValueError(
             "retrieval.distance_metric은 cosine, l2, ip 중 하나여야 합니다."
+        )
+    guided_search = retrieval.get("guided_search", False)
+    if type(guided_search) is not bool:
+        raise TypeError("retrieval.guided_search는 true 또는 false여야 합니다.")
+    # multi_query를 끄면 단일 검색을 쓰므로 guided_search도 적용하지 않는다.
+    if guided_search and multi_query and distance_metric != "cosine":
+        raise ValueError(
+            "guided_search는 retrieval.distance_metric=cosine이 필요합니다."
         )
 
     context = _section(data, "context")
@@ -181,6 +216,14 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         raise ValueError("context.metadata_fields에 중복 필드를 지정할 수 없습니다.")
 
     generation = _section(data, "generation")
+    prompt_version = generation.get("prompt_version", PROMPT_VERSION)
+    if not isinstance(prompt_version, str) or prompt_version not in ANSWER_PROMPTS:
+        raise ValueError(
+            f"generation.prompt_version은 {list(ANSWER_PROMPTS)} 중 하나여야 합니다."
+        )
+    citation_review = generation.get("citation_review", False)
+    if type(citation_review) is not bool:
+        raise TypeError("generation.citation_review는 true 또는 false여야 합니다.")
     return RagConfig(
         project_root=project_root,
         retrieval=RetrievalConfig(
@@ -194,12 +237,17 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             top_k=top_k,
             distance_metric=distance_metric,
             multi_query=multi_query,
+            rerank=rerank,
+            guided_search=guided_search,
+            rerank_types=tuple(kind for kind in supported if kind in rerank_types),
         ),
         context=ContextConfig(
             metadata_fields=tuple(metadata_fields), image_directory=image_directory
         ),
         generation=GenerationConfig(
-            model=_required_text(generation, "model", name="generation")
+            model=_required_text(generation, "model", name="generation"),
+            prompt_version=prompt_version,
+            citation_review=citation_review,
         ),
         metadata_filter=_metadata_filter(data, project_root),
     )

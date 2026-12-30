@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import pandas as pd
@@ -16,9 +16,12 @@ from src.data_pipeline.storage import decode_chunk_metadata
 
 from ..config import RagConfig
 from ..schemas import RetrievedChunk, SearchResult, SourceReference
+from .guided_search import check_section_vectors, retrieve_guided_chunks
 from .metadata_filter import DocumentSelection, MetadataFilter, SearchScope
 from .multi_query import retrieve_multi_query_chunks
+from .reranking import CANDIDATE_K, rerank_chunks
 from .retrieval import open_collection, retrieve_chunks
+from .type_aware_rrf import augment_rrf_candidates
 
 
 @dataclass
@@ -101,9 +104,28 @@ class RagSearch:
             "document_ids": document_ids,
         }
         if self.config.retrieval.multi_query:
-            chunks = retrieve_multi_query_chunks(
-                question, model=self.query_model, **options
+            retrieval = self.config.retrieval
+            if retrieval.rerank:
+                options["config"] = replace(retrieval, top_k=CANDIDATE_K)
+            search = (
+                retrieve_guided_chunks
+                if retrieval.guided_search
+                else retrieve_multi_query_chunks
             )
+            chunks = search(question, model=self.query_model, **options)
+            if retrieval.rerank:
+                if retrieval.rerank_types:
+                    chunks = augment_rrf_candidates(
+                        question,
+                        chunks,
+                        enabled=retrieval.rerank_types,
+                        model=self.query_model,
+                        collection=self.collection,
+                        client=self.client,
+                        embedding_model=retrieval.embedding_model,
+                        document_ids=document_ids,
+                    )
+                chunks = rerank_chunks(question, chunks, model=self.query_model)
         else:
             chunks = retrieve_chunks(question, **options)
         return SearchResult(selection, chunks)
@@ -118,6 +140,8 @@ def open_rag_search(
 ) -> Generator[tuple[RagSearch, ChatOpenAI], None, None]:
     """검색 도구와 답변 모델을 별도로 반환하고 종료 시 API 연결을 닫는다."""
     collection = open_collection(config.retrieval) if retriever is None else None
+    if collection is not None and config.retrieval.guided_search:
+        check_section_vectors(collection)
     client = OpenAI(timeout=60.0, max_retries=2)
     try:
         model = create_model(config.generation.model, client=client)
