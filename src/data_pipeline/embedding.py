@@ -20,6 +20,7 @@ from .document_input import validate_image_filename
 
 MAX_REQUEST_TOKENS = 300_000
 MAX_REQUEST_INPUTS = 2048
+SECTION_TYPES = ("table", "schedule", "diagram")
 
 
 @dataclass
@@ -184,9 +185,30 @@ def _combine_vectors(segments: list[_EmbeddingInput]) -> list[float] | None:
     return (average / norm).tolist()
 
 
+def _section_text(chunk: pd.Series) -> str:
+    """섹션 벡터를 섞을 청크의 섹션 경로. 대상이 아니거나 섹션이 없으면 빈 문자열이다."""
+    if chunk["type"] not in SECTION_TYPES:
+        return ""
+    return (chunk["position"].get("section") or "").strip()
+
+
+def _mix_vectors(
+    content: list[float], section: list[float], weight: float
+) -> list[float]:
+    """길이를 1로 맞춘 두 벡터를 1:weight로 더하고 다시 길이를 1로 맞춘다."""
+    mixed = np.zeros(len(content))
+    for vector, ratio in ((content, 1.0), (section, weight)):
+        mixed += ratio * np.asarray(vector) / np.linalg.norm(vector)
+    norm = np.linalg.norm(mixed)
+    if not np.isfinite(norm) or norm <= 1e-8:
+        raise ValueError("섹션 벡터를 섞은 결과를 정규화할 수 없습니다.")
+    return (mixed / norm).tolist()
+
+
 def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
     """청크당 한 행과 한 벡터를 유지하며 긴 표만 나눠 임베딩한다.
 
+    section_weight가 0보다 크면 표·일정표·도식의 벡터에 섹션 경로의 벡터를 섞는다.
     일부 구간이라도 실패하면 해당 청크의 embedding은 None으로 남기고 다음 배치를 처리한다.
     """
     chunks = chunks.copy().reset_index(drop=True)
@@ -194,6 +216,8 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
     chunks["embedding"] = None
     chunks["embedding_model"] = config.model
     chunks["library_versions"] = _library_versions()
+    if config.section_weight > 0:
+        chunks["section_weight"] = float(config.section_weight)
     if chunks.empty:
         return chunks
 
@@ -202,9 +226,18 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
     if not inputs:
         return chunks
 
+    # 같은 섹션 경로는 한 번만 요청한다. 청크 입력과 구분하도록 행 번호를 -1로 둔다.
+    sections: dict[str, _EmbeddingInput] = {}
+    section_texts = pd.Series("", index=chunks.index, dtype=object)
+    if config.section_weight > 0:
+        section_texts = chunks.apply(_section_text, axis=1)
+        for text in sorted(set(section_texts) - {""}):
+            count = _token_count(text, encoding)
+            sections[text] = _EmbeddingInput(-1, 0, text, count)
+
     dimensions = None
     with OpenAI(timeout=60.0, max_retries=2) as client:
-        for batch in _batches(inputs, config.batch_size):
+        for batch in _batches([*inputs, *sections.values()], config.batch_size):
             try:
                 vectors = embed_texts(
                     [item.text for item in batch],
@@ -218,6 +251,8 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
                     raise ValueError("이전 요청과 벡터 차원이 일치하지 않습니다.")
             except (APIError, ValueError) as error:
                 for item in batch:
+                    if item.row_index < 0:  # 아래에서 이 섹션의 청크마다 기록한다.
+                        continue
                     log_event(
                         __name__,
                         "embedding_failed",
@@ -235,7 +270,15 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
 
     for row_index, group in groupby(inputs, key=attrgetter("row_index")):
         try:
-            chunks.at[row_index, "embedding"] = _combine_vectors(list(group))
+            vector = _combine_vectors(list(group))
+            section = section_texts.at[row_index]
+            if vector is not None and section:
+                if sections[section].vector is None:
+                    raise ValueError("섹션 경로를 임베딩하지 못했습니다.")
+                vector = _mix_vectors(
+                    vector, sections[section].vector, config.section_weight
+                )
+            chunks.at[row_index, "embedding"] = vector
         except ValueError as error:
             log_event(
                 __name__,

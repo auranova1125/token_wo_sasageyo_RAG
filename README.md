@@ -43,7 +43,7 @@ cp .env.example .env
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
 | 데이터 준비 | `data/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
-| RAG | 해당 파싱 JSON으로 만든 `data/vector_store_500/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
+| RAG | 해당 파싱 JSON으로 만든 `data/vector_store_500_section/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
 | 노트북의 예시 질문 | 기본 질문 또는 `data/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
 실제 데이터로 처음 적재할 때는 빈 DB 경로를 사용한다. 기존 컬렉션에 남아 있는 다른 문서의 청크도 검색 대상이 된다.

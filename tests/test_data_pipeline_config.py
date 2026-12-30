@@ -29,3 +29,18 @@ def test_invalid_storage_metric_is_rejected(config_file, tmp_path, metric):
     config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises((ValueError, TypeError), match="distance_metric"):
         load_config(config_file, project_root=tmp_path)
+
+
+def test_section_weight_is_optional_and_validated(config_file, tmp_path):
+    assert (
+        load_config(config_file, project_root=tmp_path).embedding.section_weight == 0.5
+    )
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    for weight in (-0.1, float("nan"), "0.5", True, None):
+        data["embedding"]["section_weight"] = weight
+        config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+        with pytest.raises((ValueError, TypeError), match="section_weight"):
+            load_config(config_file, project_root=tmp_path)
+    del data["embedding"]["section_weight"]
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert load_config(config_file, project_root=tmp_path).embedding.section_weight == 0

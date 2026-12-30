@@ -137,6 +137,15 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
         "embedding_model": str(models[0]),
         "embedding_dimensions": int(dimensions[0]),
     }
+    # 섹션 벡터를 섞지 않은 DB에는 값을 남기지 않아 이전 DB와 그대로 호환한다.
+    weights = {0.0}
+    if "section_weight" in chunks:
+        weights = set(chunks["section_weight"])
+    if len(weights) != 1:
+        raise ValueError("저장 대상의 섹션 벡터 비율이 서로 다릅니다.")
+    section_weight = float(weights.pop())
+    if section_weight:
+        index_metadata["section_weight"] = section_weight
 
     client = chromadb.PersistentClient(
         path=str(config.persist_directory),
@@ -148,6 +157,12 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
         metadata=index_metadata,
         configuration={"hnsw": {"space": config.distance_metric}},
     )
+    stored_weight = (collection.metadata or {}).get("section_weight", 0.0)
+    if stored_weight != section_weight:
+        raise ValueError(
+            "기존 컬렉션의 섹션 벡터 비율이 설정과 다릅니다. 다른 저장 경로를 사용해주세요. "
+            f"설정: {section_weight}, 컬렉션: {stored_weight}"
+        )
     if any(
         (collection.metadata or {}).get(key) != value
         for key, value in index_metadata.items()

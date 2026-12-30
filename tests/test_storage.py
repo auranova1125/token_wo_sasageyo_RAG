@@ -464,3 +464,21 @@ def test_read_chunks_requires_a_lookup_condition(storage_config):
     with pytest.raises(ValueError, match="조회 조건"):
         storage.read_chunks(storage_config)
     assert not storage_config.persist_directory.exists()
+
+
+def test_section_weight_is_recorded_and_not_mixed(stored_chunks, storage_config):
+    plain = stored_chunks.assign(section_weight=0.0)
+    mixed = stored_chunks.assign(section_weight=0.5)
+
+    # 섞지 않은 DB는 이전과 같은 정보만 남긴다. 비율이 다른 벡터는 받지 않는다.
+    storage.save_chunks(plain, storage_config)
+    assert "section_weight" not in get_collection(storage_config).metadata
+    storage.save_chunks(stored_chunks, storage_config)
+    with pytest.raises(ValueError, match="섹션 벡터 비율"):
+        storage.save_chunks(mixed, storage_config)
+
+    other = StorageConfig(storage_config.persist_directory, "with_section")
+    storage.save_chunks(mixed, other)
+    assert get_collection(other).metadata["section_weight"] == 0.5
+    with pytest.raises(ValueError, match="섹션 벡터 비율"):
+        storage.save_chunks(plain, other)
