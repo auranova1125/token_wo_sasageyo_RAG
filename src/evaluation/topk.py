@@ -21,10 +21,22 @@ from .results import fingerprint, load_json, load_snapshot, save_json
 from .retrieval import evaluate_retrieval
 
 
+def _experiment_config(config, manifest):
+    """k 비교는 기준 실험의 DB와 단일 검색을 사용한다."""
+    rag = load_config(config.rag_config_path, project_root=config.project_root)
+    settings = manifest["settings"]["rag"]["retrieval"]
+    retrieval = replace(
+        rag.retrieval,
+        persist_directory=config.project_root / settings["persist_directory"],
+        multi_query=False,
+    )
+    return replace(rag, retrieval=retrieval, metadata_filter=None)
+
+
 def search_topk(config, baseline: Path, *, ks: tuple[int, ...], progress=None) -> Path:
     """한 번의 최대 k 검색을 저장하고 각 k에서 실제 모델에 전달할 자료를 구성한다."""
     manifest, questions, runs, documents = load_snapshot(baseline)
-    rag = load_config(config.rag_config_path, project_root=config.project_root)
+    rag = _experiment_config(config, manifest)
     settings = manifest["settings"]["rag"]
     if (
         tuple(settings["context"]["metadata_fields"]) != rag.context.metadata_fields
@@ -161,7 +173,7 @@ def run_topk_candidate(
         or k not in scan["ks"]
     ):
         raise ValueError("기준 실험 또는 검색 조건이 다릅니다.")
-    rag = load_config(config.rag_config_path, project_root=config.project_root)
+    rag = _experiment_config(config, manifest)
     if (
         manifest["prompt_version"] != PROMPT_VERSION
         or manifest["system_prompt"] != SYSTEM_PROMPT
@@ -183,8 +195,7 @@ def run_topk_candidate(
     }
     if len(ranked) != len(records):
         raise ValueError("질문 내용이 중복되어 검색 기록을 구분할 수 없습니다.")
-    # 고정 순위는 전체 문서에서 얻었으므로 실험 설정에도 같은 조건을 기록한다.
-    rag = replace(rag, retrieval=replace(rag.retrieval, top_k=k), metadata_filter=None)
+    rag = replace(rag, retrieval=replace(rag.retrieval, top_k=k))
     return run_prepared_experiment(
         config,
         rag,

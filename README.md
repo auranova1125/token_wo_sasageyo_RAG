@@ -43,7 +43,7 @@ cp .env.example .env
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
 | 데이터 준비 | `data/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
-| RAG | 해당 파싱 JSON으로 만든 `data/vector_store/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
+| RAG | 해당 파싱 JSON으로 만든 `data/vector_store_500/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
 | 노트북의 예시 질문 | 기본 질문 또는 `data/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
 실제 데이터로 처음 적재할 때는 빈 DB 경로를 사용한다. 기존 컬렉션에 남아 있는 다른 문서의 청크도 검색 대상이 된다.
@@ -158,11 +158,11 @@ nbstripout --status
 
 ## RAG 평가
 
-[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
+[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store_500/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
 
 실험 결과는 `artifacts/experiments/{실험 ID}/answers/`에 저장한다. `RUN_EVALUATION = True`로 실행하면 검색·컨텍스트 지표를 계산하고 LLM-as-a-Judge 방식으로 답변을 평가한다. `evaluations/{평가 ID}/`에 문항별 지표와 판정 이유를 저장한다. 자세한 실행 절차는 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)에서 확인한다.
 
-후속 실험의 기준은 **본문 500자 · 중첩 50자 · k=10**이다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag_baseline_evaluation.md), [검색 개수 비교](docs/experiments/rag_top_k_evaluation.md), [청크 크기 비교](docs/experiments/rag_chunk_size_evaluation.md)에 정리했다.
+기본 검색은 **본문 500자 · 중첩 50자 · k=10**에서 메타데이터 필터와 멀티쿼리·RRF를 함께 사용한다. [1차 통합 평가](docs/experiments/rag_integration_v1.md)에서 단일 검색과 비교한 결과를 확인할 수 있다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag_baseline_evaluation.md), [검색 개수 비교](docs/experiments/rag_top_k_evaluation.md), [청크 크기 비교](docs/experiments/rag_chunk_size_evaluation.md)에 정리했다.
 
 ## kordoc 파싱 환경
 

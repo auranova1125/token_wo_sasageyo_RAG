@@ -68,7 +68,7 @@ def test_notebook_inspects_question_set_without_api_or_database(
     assert data.storage.persist_directory == rag.retrieval.persist_directory
     assert (
         data.storage.persist_directory
-        == config.documents_directory.parent / "vector_store"
+        == config.documents_directory.parent / "vector_store_500"
     )
     assert data.storage.collection_name == rag.retrieval.collection_name
     assert data.storage.distance_metric == rag.retrieval.distance_metric

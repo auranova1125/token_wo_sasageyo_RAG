@@ -39,7 +39,8 @@ data/
 | `data/raw/data_list.csv`, `data/raw/data_list.xlsx` | 원천 문서 목록과 메타데이터 |
 | `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
 | `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
-| `data/vector_store/` | 실제 문서로 생성한 Chroma 저장 디렉터리 |
+| `data/vector_store_500/` | 통합 검색용 500자·중첩 50자 Chroma DB |
+| `data/vector_store/` | 기존 1,500자 DB. 독립 검색 실험에서 사용 |
 | `data/synthetic_examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
 실행 로그는 `artifacts/logs/`에 모은다. 파싱은 `parsing.jsonl`, 적재는 `data_pipeline.jsonl`, 질답은 `rag.jsonl`, 평가는 `evaluation.jsonl`에 기록한다.
@@ -155,7 +156,7 @@ storage:
 input_path: data/parsed
 
 storage:
-  persist_directory: data/vector_store
+  persist_directory: data/vector_store_500
   collection_name: rfp_chunks
 ```
 

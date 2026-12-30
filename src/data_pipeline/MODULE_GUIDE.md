@@ -65,15 +65,15 @@ uv run --locked python -m src.data_pipeline show-chunk <청크ID>
 input_path: data/parsed
 
 chunking:
-  chunk_size: 1500
-  chunk_overlap: 150
+  chunk_size: 500
+  chunk_overlap: 50
 
 embedding:
   model: text-embedding-3-small
   batch_size: 32
 
 storage:
-  persist_directory: data/vector_store
+  persist_directory: data/vector_store_500
   collection_name: rfp_chunks
   distance_metric: cosine
 ```
@@ -84,7 +84,7 @@ storage:
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 합성 예시 JSON은 Git으로 공유하며, 실제 데이터와 생성된 DB는 추적에서 제외한다. DB는 적재 실행으로 생성하거나 별도로 준비한다.
-기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
+기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_500/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
 

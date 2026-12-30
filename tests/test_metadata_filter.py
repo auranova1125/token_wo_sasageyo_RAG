@@ -1,6 +1,7 @@
 import json
 import logging
 from contextlib import ExitStack
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -316,6 +317,27 @@ def test_saved_rankings_bypass_filter_and_database(rag, monkeypatch):
     saved.assert_called_once_with("제출 서류는?")
     rag.client.responses.parse.assert_not_called()
     rag.retrieve.assert_not_called()
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_integrated_search_uses_selected_documents_once(rag, monkeypatch, stop):
+    config = rag.config()
+    config = replace(config, retrieval=replace(config.retrieval, multi_query=True))
+    search = Mock(return_value=rag.retrieve.return_value)
+    monkeypatch.setattr(pipeline, "retrieve_multi_query_chunks", search)
+    rag.reply(project_names=[HAKSA], organizations=["기관 다"] if stop else None)
+    with pipeline.open_rag_chain(config) as chain:
+        result = pipeline.run_rag("제출 서류는?", chain)
+    rag.client.responses.parse.assert_called_once()
+    rag.retrieve.assert_not_called()
+    if stop:
+        search.assert_not_called()
+        rag.respond.assert_not_called()
+        assert not result.sources
+    else:
+        search.assert_called_once()
+        assert search.call_args.kwargs["document_ids"] == ("F001",)
+        assert result.answer == "답변 [C1]"
 
 
 def test_stopped_question_skips_search_and_answer_and_is_logged(rag, caplog):

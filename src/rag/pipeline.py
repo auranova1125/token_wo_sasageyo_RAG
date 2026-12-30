@@ -16,6 +16,7 @@ from .config import RagConfig
 from .context import build_context
 from .generation import create_model, generate_answer
 from .metadata_filter import MetadataFilter
+from .multi_query import retrieve_multi_query_chunks
 from .retrieval import open_collection, retrieve_chunks
 from .schemas import RagContext, RagResult, RagState, RetrievedChunk
 
@@ -34,6 +35,7 @@ def open_rag_chain(
     capture를 지정하면 완료한 단계의 중간값을 담는다. 반복 실행 전 호출자가 비운다.
     retriever를 지정하면 필터와 DB 검색을 건너뛰고 저장된 순위로 답변을 생성한다.
     메타데이터 필터를 켜면 고른 문서에서만 검색하고, 고르지 못하면 안내 문구로 답한다.
+    멀티쿼리는 원본 질문으로 선택한 문서 범위에서 모든 검색을 수행한다.
     """
     collection = open_collection(config.retrieval) if retriever is None else None
     api_client = OpenAI(timeout=60.0, max_retries=2)
@@ -65,13 +67,18 @@ def open_rag_chain(
                 chunks = retriever(state["question"])
                 log_event(__name__, "retrieval_reused", result_count=len(chunks))
             else:
-                chunks = retrieve_chunks(
-                    state["question"],
-                    config=config.retrieval,
-                    collection=collection,
-                    client=api_client,
-                    document_ids=selection.document_ids if selection else None,
-                )
+                options = {
+                    "config": config.retrieval,
+                    "collection": collection,
+                    "client": api_client,
+                    "document_ids": selection.document_ids if selection else None,
+                }
+                if config.retrieval.multi_query:
+                    chunks = retrieve_multi_query_chunks(
+                        state["question"], model=model, **options
+                    )
+                else:
+                    chunks = retrieve_chunks(state["question"], **options)
             if capture is not None:
                 capture["chunks"] = chunks
             return chunks

@@ -18,6 +18,7 @@ class RetrievalConfig:
     embedding_model: str
     top_k: int
     distance_metric: str = "cosine"
+    multi_query: bool = False
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,9 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         raise TypeError("retrieval.top_k는 정수여야 합니다.")
     if top_k <= 0:
         raise ValueError("retrieval.top_k는 0보다 커야 합니다.")
+    multi_query = retrieval.get("multi_query", False)
+    if type(multi_query) is not bool:
+        raise TypeError("retrieval.multi_query는 true 또는 false여야 합니다.")
 
     distance_metric = _required_text(retrieval, "distance_metric", name="retrieval")
     if distance_metric not in {"cosine", "l2", "ip"}:
@@ -189,6 +193,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             ),
             top_k=top_k,
             distance_metric=distance_metric,
+            multi_query=multi_query,
         ),
         context=ContextConfig(
             metadata_fields=tuple(metadata_fields), image_directory=image_directory

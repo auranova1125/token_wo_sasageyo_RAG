@@ -1,9 +1,10 @@
 retrieval:
-  persist_directory: data/vector_store
+  persist_directory: data/vector_store_500
   collection_name: rfp_chunks
   distance_metric: cosine
   embedding_model: text-embedding-3-small
   top_k: 10
+  multi_query: true
 
 metadata_filter:
   enabled: true

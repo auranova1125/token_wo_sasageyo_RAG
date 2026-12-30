@@ -25,7 +25,8 @@ def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     config = load_config(path, project_root=tmp_path)
 
     assert config.project_root == tmp_path
-    assert config.retrieval.persist_directory == tmp_path / "data/vector_store"
+    assert config.retrieval.persist_directory == tmp_path / "data/vector_store_500"
+    assert config.retrieval.multi_query is True
     assert config.retrieval.collection_name == "rfp_chunks"
     assert config.retrieval.distance_metric == "cosine"
     assert config.retrieval.embedding_model == "text-embedding-3-small"
@@ -57,7 +58,7 @@ def test_relative_paths_resolve_from_project_root_not_cwd(
 
     config = load_config(path, project_root=tmp_path)
 
-    assert config.retrieval.persist_directory == tmp_path / "data/vector_store"
+    assert config.retrieval.persist_directory == tmp_path / "data/vector_store_500"
 
 
 def test_absolute_database_path_is_preserved(tmp_path, config_data):
@@ -135,6 +136,15 @@ def test_metadata_filter_config(tmp_path, config_data):
     del config_data["metadata_filter"]
     config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
     assert config.metadata_filter is None
+
+
+def test_multi_query_is_optional_and_requires_boolean(tmp_path, config_data):
+    del config_data["retrieval"]["multi_query"]
+    config = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert not config.retrieval.multi_query
+    config_data["retrieval"]["multi_query"] = "yes"
+    with pytest.raises(TypeError, match="retrieval.multi_query"):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
 
 
 def test_metadata_filter_enabled_must_be_boolean(tmp_path, config_data):

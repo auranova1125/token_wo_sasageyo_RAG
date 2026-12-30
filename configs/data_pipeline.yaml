@@ -1,14 +1,14 @@
 input_path: data/parsed
 
 chunking:
-  chunk_size: 1500
-  chunk_overlap: 150
+  chunk_size: 500
+  chunk_overlap: 50
 
 embedding:
   model: text-embedding-3-small
   batch_size: 32
 
 storage:
-  persist_directory: data/vector_store
+  persist_directory: data/vector_store_500
   collection_name: rfp_chunks
   distance_metric: cosine
