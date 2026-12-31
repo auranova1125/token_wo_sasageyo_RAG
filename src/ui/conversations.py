@@ -65,6 +65,7 @@ def load_conversation(thread_id: str) -> tuple[list[dict], list[dict]]:
                 "section": position.get("section"),
                 "page_start": position.get("page_start"),
                 "page_end": position.get("page_end"),
+                "printed_page_range": source.get("printed_page_range"),
             }
         )
     return messages, sorted(sources, key=lambda source: int(source["id"][1:]))

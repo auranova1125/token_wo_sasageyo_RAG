@@ -15,9 +15,11 @@ from src.common.logging_utils import (
     configure_logging,
     format_run_summary,
     log_event,
+    new_run_id,
     read_logs,
 )
 from src.rag.config import load_config
+from src.rag.context import format_source_pages
 from src.rag.pipeline import open_rag_chain, run_rag
 from src.rag.schemas import RagResult
 
@@ -47,18 +49,24 @@ def print_result(result: RagResult) -> None:
         position = source.get("position") or {}
         if position.get("section"):
             details.append(f"절: {position['section']}")
-        page_start = position.get("page_start")
-        page_end = position.get("page_end")
-        if page_start is not None:
-            pages = str(page_start)
-            if page_end is not None and page_end != page_start:
-                pages += f"~{page_end}"
-            details.append(f"페이지: {pages}")
-        elif page_end is not None:
-            details.append(f"페이지 끝: {page_end}")
+        pages = format_source_pages(position, source.get("printed_page_range"))
+        if pages:
+            details.append(pages)
         if source.get("image_path"):
             details.append(f"이미지: {source['image_path']}")
         print(" | ".join(details))
+
+
+def completed_summary(run_id: str, offset: int, *, agent: bool) -> dict:
+    """공용 로그에서 이 질문의 완료 기록만 읽는다."""
+    logs = read_logs(LOG_PATH, offset=offset, run_id=run_id)
+    if logs.empty:
+        return {}
+    event = "agent_run_completed" if agent else "rag_run_completed"
+    completed = logs.loc[logs["event"] == event]
+    if completed.empty:
+        return {}
+    return completed.iloc[-1].to_dict()
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -125,12 +133,16 @@ def main(argv: list[str] | None = None) -> None:
 
             started = perf_counter()
             log_offset = LOG_PATH.stat().st_size if LOG_PATH.is_file() else 0
+            summary = {}
             try:
                 if args.agent:
                     result = run_agent(question, agent, thread_id=thread_id)
+                    run_id = result.run_id
                 else:
-                    result = run_rag(question, chain)
+                    run_id = new_run_id()
+                    result = run_rag(question, chain, run_id=run_id)
                 print_result(result)
+                summary = completed_summary(run_id, log_offset, agent=args.agent)
             except KeyboardInterrupt:
                 print("\n종료합니다.")
                 break
@@ -140,10 +152,6 @@ def main(argv: list[str] | None = None) -> None:
                 continue
             finally:
                 elapsed = perf_counter() - started
-                run_logs = read_logs(LOG_PATH, offset=log_offset)
-                summary = {}
-                if not run_logs.empty:
-                    summary = run_logs.iloc[-1]
                 print(f"\n{format_run_summary(summary, elapsed_seconds=elapsed)}")
                 print("─" * 60)
 

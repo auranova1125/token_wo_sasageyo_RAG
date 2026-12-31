@@ -327,10 +327,13 @@ def test_run_id_reaches_lcel_workers_and_question_answer_are_not_repeated(
             "검수중 요구사항 충족하지 않으면 어떤 절차를 거치나요?",
             "예산은?",
         ):
-            result = pipeline.run_rag(question, chain)
+            result = pipeline.run_rag(
+                question, chain, run_id="test-run" if question == "예산은?" else None
+            )
             assert question in result.answer
     records = [record for record in caplog.records if hasattr(record, "event_payload")]
     run_ids = {record.run_id for record in records}
+    assert "test-run" in run_ids
     assert len(run_ids) == 2
     assert None not in run_ids
     for run_id in run_ids:

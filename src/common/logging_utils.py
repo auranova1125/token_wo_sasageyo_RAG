@@ -149,16 +149,26 @@ def summarize_token_usage(
     return totals
 
 
+def new_run_id() -> str:
+    """질문 한 건의 로그를 구분할 짧은 ID를 발급한다."""
+    return uuid4().hex[:8]
+
+
 @contextmanager
 def log_run(
-    module_name: str, event_prefix: str, *, thread_id: str | None = None, **details: Any
+    module_name: str,
+    event_prefix: str,
+    *,
+    thread_id: str | None = None,
+    run_id: str | None = None,
+    **details: Any,
 ) -> Generator[str, None, None]:
     """실행 ID와 시작·종료·소요 시간을 기록한다. 실패·중단은 기록 후 다시 전달한다.
 
     같은 실행의 하위 함수와 LCEL 작업 스레드는 ID와 사용량 수집 목록을 공유한다.
     정상 종료에 확인된 토큰 합계를 기록하고, 종료 시 이전 문맥을 복원한다.
     """
-    run_id = uuid4().hex[:8]
+    run_id = run_id or new_run_id()
     token = _RUN_ID.set(run_id)
     thread_token = _THREAD_ID.set(thread_id)
     usages: list[Mapping[str, Any] | None] = []

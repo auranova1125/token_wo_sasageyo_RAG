@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from src.agent.pipeline import open_agent
 from src.common.logging_utils import KST, configure_logging
 from src.rag.config import load_config
+from src.rag.context import format_source_pages
 from src.ui import conversations, theme
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -88,10 +89,9 @@ def show_progress(thread_id: str) -> str:
 def source_position(source: dict) -> str:
     """섹션과 쪽 중 확인된 것만 보여준다."""
     parts = [source["section"]] if source.get("section") else []
-    pages = [source.get("page_start"), source.get("page_end")]
-    pages = list(dict.fromkeys(str(page) for page in pages if page is not None))
+    pages = format_source_pages(source, source.get("printed_page_range"))
     if pages:
-        parts.append(f"{'~'.join(pages)}쪽")
+        parts.append(pages)
     return ", ".join(parts) or theme.NO_POSITION
 
 

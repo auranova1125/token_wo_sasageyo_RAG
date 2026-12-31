@@ -23,7 +23,7 @@
 | `generation.py` | `SYSTEM_PROMPT`, `PROMPT_VERSION` | 근거 해석·답변 지시와 로그에 기록할 프롬프트 버전 |
 | `search/tool.py` | `open_rag_search(config)`, `RagSearch.search(question)` | `open_rag_search()`는 검색 도구와 답변 모델을 반환한다. `search()`는 문서 선택 결과와 순위표를 담은 `SearchResult`를 반환한다. |
 | `pipeline.py` | `open_rag_chain(config)` | 설정 → `with` 구문 안에서 사용하는 재사용 체인 |
-| `pipeline.py` | `run_rag(question, chain)` | 독립 질문 → `RagResult`. 질문별 실행 로그의 경계 |
+| `pipeline.py` | `run_rag(question, chain, *, run_id=None)` | 독립 질문 → `RagResult`. 질문별 실행 로그의 경계 |
 
 ```text
 open_rag_chain(config): 컬렉션·동기 API 클라이언트·모델 준비
@@ -173,7 +173,7 @@ CLI·노트북 직접 질답은 질문 실패를 안내하고 다음 질문을 �
 
 ## 로그와 결과 확인
 
-`run_rag()`가 실행마다 `run_id`를 만들고 하위 LCEL 단계까지 공유한다. 같은 체인으로 다음 질문을 실행해도 다른 ID를 사용한다.
+`run_rag()`는 호출자가 지정한 `run_id`를 사용하거나 새 ID를 발급해 하위 LCEL 단계까지 공유한다. CLI는 독립 질문에 지정한 ID 또는 `AgentResult.run_id`에 해당하는 완료 기록으로 해당 질문의 토큰 사용량을 표시한다.
 
 ```text
 rag_run_started: 질문

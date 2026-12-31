@@ -28,7 +28,7 @@
 | --- | --- |
 | `configure_logging(log_path, *, logger_name)` | 지정한 패키지 아래의 로그를 UTF-8 JSONL에 누적하고 경고 이상을 콘솔에 짧게 출력 |
 | `log_event(module_name, event, *, level=INFO, context=None, exc_info=False, **details)` | 이벤트와 필요한 식별정보·상세값을 기록 |
-| `log_run(module_name, event_prefix, **details)` | `with` 범위에 실행 ID를 부여하고 시작·완료·실패·중단 및 소요 시간을 기록. 정상 완료에 토큰 합계 추가 |
+| `log_run(module_name, event_prefix, *, run_id=None, **details)` | `with` 범위에 지정한 실행 ID 또는 새 ID를 부여하고 시작·완료·실패·중단 및 소요 시간을 기록. 정상 완료에 토큰 합계 추가 |
 | `read_logs(log_path, *, offset=0, run_id=None)` | 바이트 위치 이후의 로그를 DataFrame으로 읽고 선택한 실행 ID로 필터링 |
 | `format_run_summary(summary, *, elapsed_seconds=None)` | 종료 로그의 시간·사용 토큰 합계를 한 줄로 변환. 시간 기록이 없으면 전달받은 측정값 사용 |
 

@@ -1,7 +1,7 @@
 import json
 from contextlib import nullcontext
 from types import SimpleNamespace
-from unittest.mock import Mock, call
+from unittest.mock import ANY, Mock, call
 
 import pytest
 from prompt_toolkit import PromptSession
@@ -52,7 +52,7 @@ def test_cli_displays_current_run_time_and_tokens_without_reusing_old_totals(
     )
     entrypoint.input.side_effect = ["질문", "실패할 질문", "종료"]
 
-    def run_question(question, chain):
+    def run_question(question, chain, *, run_id):
         if question == "실패할 질문":
             raise RuntimeError("API 요청 실패")
         with cli.LOG_PATH.open("a") as file:
@@ -60,9 +60,21 @@ def test_cli_displays_current_run_time_and_tokens_without_reusing_old_totals(
                 json.dumps(
                     {
                         "event": "rag_run_completed",
+                        "run_id": run_id,
                         "elapsed_seconds": 2.5,
                         "total_tokens": 1234,
                         "token_usage_complete": True,
+                    }
+                )
+                + "\n"
+            )
+            file.write(json.dumps({"event": "rag_answer", "run_id": run_id}) + "\n")
+            file.write(
+                json.dumps(
+                    {
+                        "event": "agent_run_completed",
+                        "run_id": "other",
+                        "total_tokens": 9876,
                     }
                 )
                 + "\n"
@@ -76,6 +88,7 @@ def test_cli_displays_current_run_time_and_tokens_without_reusing_old_totals(
     assert output.count("사용 토큰: 1,234") == 1
     assert "사용 토큰: 확인 불가" in output
     assert "사용 토큰: 999" not in output
+    assert "9,876" not in output
 
 
 def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
@@ -106,9 +119,10 @@ def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
     entrypoint.open_rag_chain.assert_called_once_with(entrypoint.config)
     entrypoint.create_session.assert_called_once_with()
     assert entrypoint.run_rag.call_args_list == [
-        call("첫 질문", entrypoint.chain),
-        call("다음 질문", entrypoint.chain),
+        call("첫 질문", entrypoint.chain, run_id=ANY),
+        call("다음 질문", entrypoint.chain, run_id=ANY),
     ]
+    assert len({c.kwargs["run_id"] for c in entrypoint.run_rag.call_args_list}) == 2
     output = capsys.readouterr().out
     for expected in (
         "확인했습니다. [C1]",
@@ -116,7 +130,7 @@ def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
         source["source_path"],
         "블록: image-001",
         "절: 시스템 구성",
-        "페이지: 2~3",
+        "파일 2~3페이지",
         source["image_path"],
         "종료합니다.",
     ):
@@ -237,7 +251,9 @@ def test_korean_editing_passes_final_buffer_to_pipeline(entrypoint, monkeypatch)
 
         cli.main()
 
-    entrypoint.run_rag.assert_called_once_with("한의 요구사항은?국", entrypoint.chain)
+    entrypoint.run_rag.assert_called_once_with(
+        "한의 요구사항은?국", entrypoint.chain, run_id=ANY
+    )
 
 
 def test_prompt_session_ctrl_c_exits_without_processing(

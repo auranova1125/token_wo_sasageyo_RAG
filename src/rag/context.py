@@ -10,9 +10,31 @@ from langchain_core.messages.content import ImageContentBlock
 from PIL import Image
 
 from src.common.logging_utils import log_event
+from src.common.schemas import PositionInfo
 
 from .config import ContextConfig
 from .schemas import RagContext, SourceReference
+
+
+def format_source_pages(
+    position: PositionInfo, printed: PositionInfo | None = None
+) -> str:
+    """확인된 인쇄 쪽수와 파일 페이지를 구분해 표시한다."""
+    parts = []
+    for pages, label, unit in ((printed, "인쇄", "쪽"), (position, "파일", "페이지")):
+        if not pages:
+            continue
+        start, end = pages.get("page_start"), pages.get("page_end")
+        if start is None and end is None:
+            continue
+        if start is None:
+            value = f"끝 {end}"
+        elif end is not None and end != start:
+            value = f"{start}~{end}"
+        else:
+            value = str(start)
+        parts.append(f"{label} {value}{unit}")
+    return " · ".join(parts)
 
 
 def model_attributes(block_type: str, content: str, attributes: dict) -> dict:
@@ -219,6 +241,9 @@ def build_context(
         attributes = model_attributes(
             chunk["type"], chunk["content"], chunk["attributes"]
         )
+        printed = attributes.get("printed_page_range")
+        if isinstance(printed, dict) and printed.get("page_start") is not None:
+            source["printed_page_range"] = printed
         if attributes:
             label = "부가 정보(생성 캡션은 보조 설명)" if is_image else "부가 정보"
             text += f"{label}: {json.dumps(attributes, ensure_ascii=False)}\n"

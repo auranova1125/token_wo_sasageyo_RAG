@@ -97,6 +97,33 @@ def chunks(image_path):
     )
 
 
+@pytest.mark.parametrize(
+    ("printed", "expected"),
+    [
+        ({"page_start": 5, "page_end": 5}, "인쇄 5쪽 · 파일 8페이지"),
+        ({"page_start": 5, "page_end": 7}, "인쇄 5~7쪽 · 파일 8페이지"),
+        ({"page_start": None, "page_end": None}, "파일 8페이지"),
+    ],
+)
+def test_pdf_pages_survive_context_and_display(
+    chunks, tmp_path, capsys, printed, expected
+):
+    from main import print_result
+    from src.rag.context import format_source_pages
+    from src.rag.schemas import RagResult
+
+    chunks.at[0, "position"] = {"page_start": 8, "page_end": 8}
+    chunks.at[0, "attributes"] = {"printed_page_range": printed}
+    context = build_ranked_context(chunks.iloc[:1], CONFIG, project_root=tmp_path)
+    source = context.sources[-1]
+    assert (
+        format_source_pages(source["position"], source.get("printed_page_range"))
+        == expected
+    )
+    print_result(RagResult("위치 [C1]", [source]))
+    assert expected in capsys.readouterr().out
+
+
 def test_context_preserves_whole_content_attributes_and_source_positions(
     chunks, tmp_path
 ):

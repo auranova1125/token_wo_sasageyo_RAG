@@ -110,9 +110,11 @@ def open_multi_query_chain(
         yield chain
 
 
-def run_rag(question: str, chain: Runnable[RagState, RagResult]) -> RagResult:
-    """준비한 체인에 독립적인 질문 한 건을 전달한다. 예외는 호출자에게 전달한다."""
-    with log_run(__name__, "rag_run", question=question):
+def run_rag(
+    question: str, chain: Runnable[RagState, RagResult], *, run_id: str | None = None
+) -> RagResult:
+    """독립 질문을 실행한다. 호출자가 실행 ID를 지정하면 해당 ID로 로그를 남긴다."""
+    with log_run(__name__, "rag_run", question=question, run_id=run_id):
         result = chain.invoke({"question": question})
         log_event(__name__, "rag_answer", answer=result.answer, sources=result.sources)
         return result
