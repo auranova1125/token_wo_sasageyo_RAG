@@ -8,6 +8,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_openai import ChatOpenAI
 from openai import OpenAI
 
+from .local_vlm import QWEN_MODEL, LocalVLMClient
 from .logging_utils import log_event
 
 
@@ -50,7 +51,9 @@ def log_token_usage(message: AIMessage, *, module_name: str) -> AIMessage:
     log_event(
         module_name,
         "token_usage",
-        api="responses",
+        api="chat.completions"
+        if message.response_metadata.get("model_name") == QWEN_MODEL
+        else "responses",
         model=message.response_metadata.get("model_name"),
         usage_source="api" if usage is not None else "unavailable",
         usage=usage,
@@ -64,12 +67,22 @@ def create_model(model_name: str, *, client: OpenAI) -> ChatOpenAI:
     클라이언트의 수명은 호출자가 관리한다.
     """
     try:
+        local = isinstance(client, LocalVLMClient)
         model = ChatOpenAI(
             model=model_name,
-            use_responses_api=True,
-            store=False,
-            timeout=60.0,
-            max_retries=2,
+            use_responses_api=not local,
+            store=None if local else False,
+            timeout=300.0 if local else 60.0,
+            max_retries=0 if local else 2,
+            **(
+                {
+                    "base_url": str(client.base_url),
+                    "temperature": 0.0,
+                    "max_tokens": 4096,
+                }
+                if local
+                else {}
+            ),
             client=client.chat.completions,
             root_client=client,
             api_key=client.api_key,
@@ -89,7 +102,7 @@ def create_model(model_name: str, *, client: OpenAI) -> ChatOpenAI:
         __name__,
         "generation_ready",
         model=model_name,
-        api="responses",
+        api="chat.completions" if local else "responses",
         store=False,
     )
     return model

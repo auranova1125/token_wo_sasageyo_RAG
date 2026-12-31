@@ -1,0 +1,34 @@
+retrieval:
+  persist_directory: data/vector_store_05_kure
+  collection_name: rfp_chunks
+  distance_metric: cosine
+  embedding_model: nlpai-lab/KURE-v1
+  top_k: 10
+  multi_query: true
+  guided_search: true
+  rerank: true
+  rerank_types:
+  - schedule
+  - diagram
+  - table
+metadata_filter:
+  enabled: true
+  model: Qwen/Qwen3-VL-8B-Instruct-FP8
+  documents_directory: data/parsed
+context:
+  image_directory: data/images
+  metadata_fields:
+  - project_name
+  - organization
+  - budget
+  - notice_id
+  - notice_round
+  - published_date
+  - bid_start_date
+  - bid_end_date
+  - file_name
+generation:
+  model: Qwen/Qwen3-VL-8B-Instruct-FP8
+  prompt_version: rfp-rag-baseline-v4
+  citation_review: true
+  local_endpoint: http://127.0.0.1:18443/v1

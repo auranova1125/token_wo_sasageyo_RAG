@@ -10,6 +10,7 @@ import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 from openai import OpenAI
 
+from src.common.local_vlm import model_api
 from src.common.logging_utils import log_event
 
 from ..config import RetrievalConfig
@@ -51,7 +52,7 @@ def generate_search_queries(question: str, *, model: Any) -> list[str]:
     log_event(
         __name__,
         "token_usage",
-        api="responses",
+        api=model_api(model),
         model=getattr(model, "model_name", None),
         usage_source="api" if usage is not None else "unavailable",
         usage=usage,

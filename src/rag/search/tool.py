@@ -10,6 +10,8 @@ from chromadb.api.models.Collection import Collection
 from langchain_openai import ChatOpenAI
 from openai import OpenAI
 
+from src.common.kure import KURE_MODEL
+from src.common.local_vlm import LocalVLMClient
 from src.common.logging_utils import log_event
 from src.common.model import create_model
 from src.data_pipeline.storage import decode_chunk_metadata
@@ -142,7 +144,13 @@ def open_rag_search(
     collection = open_collection(config.retrieval) if retriever is None else None
     if collection is not None and config.retrieval.guided_search:
         check_section_vectors(collection)
-    client = OpenAI(timeout=60.0, max_retries=2)
+    endpoint = config.generation.local_endpoint
+    if endpoint:
+        if config.retrieval.embedding_model != KURE_MODEL:
+            raise ValueError("로컬 질답에서는 KURE 임베딩만 사용합니다.")
+        client = LocalVLMClient(endpoint)
+    else:
+        client = OpenAI(timeout=60.0, max_retries=2)
     try:
         model = create_model(config.generation.model, client=client)
         query_model = model

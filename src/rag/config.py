@@ -38,11 +38,12 @@ class ContextConfig:
 
 @dataclass(frozen=True)
 class GenerationConfig:
-    """Responses API로 호출할 답변 모델. 온도는 지정하지 않는다."""
+    """답변 모델과 선택적인 로컬 vLLM 주소."""
 
     model: str
     prompt_version: str = PROMPT_VERSION
     citation_review: bool = False
+    local_endpoint: str | None = None
 
 
 @dataclass(frozen=True)
@@ -216,6 +217,23 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
         raise ValueError("context.metadata_fields에 중복 필드를 지정할 수 없습니다.")
 
     generation = _section(data, "generation")
+    endpoint = generation.get("local_endpoint")
+    if endpoint is not None:
+        from src.common.kure import KURE_MODEL
+        from src.common.local_vlm import QWEN_MODEL, validate_endpoint
+
+        if not isinstance(endpoint, str):
+            raise ValueError("generation.local_endpoint는 문자열이어야 합니다.")
+        endpoint = validate_endpoint(endpoint)
+        if (
+            generation.get("model") != QWEN_MODEL
+            or data.get("metadata_filter", {}).get("model") != QWEN_MODEL
+        ):
+            raise ValueError(
+                "로컬 생성과 메타데이터 필터에 같은 Qwen 모델이 필요합니다."
+            )
+        if retrieval.get("embedding_model") != KURE_MODEL:
+            raise ValueError("로컬 생성에는 KURE 임베딩을 사용해야 합니다.")
     prompt_version = generation.get("prompt_version", PROMPT_VERSION)
     if not isinstance(prompt_version, str) or prompt_version not in ANSWER_PROMPTS:
         raise ValueError(
@@ -248,6 +266,7 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             model=_required_text(generation, "model", name="generation"),
             prompt_version=prompt_version,
             citation_review=citation_review,
+            local_endpoint=endpoint,
         ),
         metadata_filter=_metadata_filter(data, project_root),
     )

@@ -9,6 +9,7 @@ from typing import Literal
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
+from src.common.local_vlm import LocalVLMClient, parse_structured
 from src.common.logging_utils import log_event
 
 from .schemas import RagContext
@@ -129,9 +130,9 @@ def apply_checks(answer, context, review):
 
 def review_answer(client, model, question, answer, context):
     started = perf_counter()
-    response = client.responses.parse(
+    response = parse_structured(
+        client,
         model=model,
-        store=False,
         instructions=PROMPT,
         input=review_input(question, answer, context),
         text_format=Review,
@@ -146,7 +147,7 @@ def review_answer(client, model, question, answer, context):
     log_event(
         __name__,
         "token_usage",
-        api="responses",
+        api="chat.completions" if isinstance(client, LocalVLMClient) else "responses",
         model=model,
         usage=usage,
         usage_source="api",

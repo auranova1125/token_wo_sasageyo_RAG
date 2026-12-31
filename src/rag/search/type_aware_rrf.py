@@ -11,6 +11,7 @@ from openai import OpenAI
 from pydantic import BaseModel
 
 from src.common.embedding import embed_texts
+from src.common.local_vlm import model_api
 from src.common.logging_utils import log_event
 
 from .retrieval import _parse_query_result
@@ -37,7 +38,7 @@ def detect_types(question: str, *, model: ChatOpenAI) -> list[str]:
     log_event(
         __name__,
         "token_usage",
-        api="responses",
+        api=model_api(model),
         model=model.model_name,
         usage_source="api" if usage is not None else "unavailable",
         usage=usage,

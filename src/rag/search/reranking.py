@@ -7,6 +7,7 @@ import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
+from src.common.local_vlm import model_api
 from src.common.logging_utils import log_event
 
 from ..config import RERANK_FINAL_K as FINAL_K
@@ -88,7 +89,7 @@ def rerank_chunks(
         log_event(
             __name__,
             "token_usage",
-            api="responses",
+            api=model_api(model),
             model=model.model_name,
             usage_source="api" if usage is not None else "unavailable",
             usage=usage,

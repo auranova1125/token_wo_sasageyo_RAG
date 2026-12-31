@@ -65,16 +65,25 @@ def main(argv: list[str] | None = None) -> None:
     """독립 질문을 기본으로 처리하고 --agent에서 대화를 이어간다."""
     parser = argparse.ArgumentParser(description="RFP 문서 질의응답")
     parser.add_argument("--agent", action="store_true", help="대화형 에이전트 사용")
+    parser.add_argument(
+        "--local-vlm", action="store_true", help="로컬 Qwen과 KURE 사용"
+    )
     parser.add_argument("--thread-id", help="다시 열 대화의 ID")
     args = parser.parse_args(argv or [])
     if args.thread_id is not None and (not args.agent or not args.thread_id.strip()):
         parser.error("--thread-id에는 --agent와 비어 있지 않은 대화 ID가 필요합니다.")
     thread_id = args.thread_id or uuid4().hex
-    load_dotenv(PROJECT_ROOT / ".env", override=False)
+    config_path = CONFIG_PATH
+    if args.local_vlm:
+        config_path = PROJECT_ROOT / "configs" / "rag_local_vlm.yaml"
+    else:
+        load_dotenv(PROJECT_ROOT / ".env", override=False)
     with ExitStack() as resources:
         try:
             configure_logging(LOG_PATH, logger_name="src" if args.agent else "src.rag")
-            config = load_config(CONFIG_PATH, project_root=PROJECT_ROOT)
+            config = load_config(config_path, project_root=PROJECT_ROOT)
+            if args.local_vlm and not config.generation.local_endpoint:
+                raise ValueError("로컬 모델 주소가 설정되지 않았습니다.")
             if args.agent:
                 agent = resources.enter_context(open_agent(config))
                 if (
@@ -95,7 +104,7 @@ def main(argv: list[str] | None = None) -> None:
                 exc_info=True,
             )
             print(f"RAG 초기화에 실패했습니다: {error}")
-            print(f"설정: {CONFIG_PATH}\n로그: {LOG_PATH}")
+            print(f"설정: {config_path}\n로그: {LOG_PATH}")
             raise SystemExit(1) from error
 
         print(f"로그 파일: {LOG_PATH}")

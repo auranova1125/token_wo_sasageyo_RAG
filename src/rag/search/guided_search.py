@@ -20,6 +20,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from openai import OpenAI
 
 from src.common.embedding import embed_texts
+from src.common.local_vlm import model_api
 from src.common.logging_utils import log_event
 
 from ..config import RetrievalConfig
@@ -68,7 +69,7 @@ def _ask(model: Any, system: str, text: str, parse: Callable[[Any], Any]) -> Any
         log_event(
             __name__,
             "token_usage",
-            api="responses",
+            api=model_api(model),
             model=getattr(model, "model_name", None),
             usage_source="api" if usage is not None else "unavailable",
             usage=usage,

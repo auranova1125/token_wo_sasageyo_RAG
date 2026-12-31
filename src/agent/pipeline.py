@@ -114,9 +114,12 @@ def open_agent(
     if config.metadata_filter is None or not config.metadata_filter.enabled:
         raise ValueError("대화형 검색에는 메타데이터 필터가 필요합니다.")
     if checkpoint_path is None:
-        checkpoint_path = (
-            config.project_root / "artifacts" / "agent" / "checkpoints.sqlite3"
+        filename = (
+            "local_vlm.sqlite3"
+            if config.generation.local_endpoint
+            else "checkpoints.sqlite3"
         )
+        checkpoint_path = config.project_root / "artifacts" / "agent" / filename
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     with (
         open_rag_search(config) as (tool, model),

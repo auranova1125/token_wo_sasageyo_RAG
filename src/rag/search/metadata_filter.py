@@ -12,6 +12,7 @@ from typing import Any, Literal
 from openai import OpenAI
 from pydantic import BaseModel
 
+from src.common.local_vlm import LocalVLMClient, parse_structured
 from src.common.logging_utils import log_event
 
 from ..config import MetadataFilterConfig
@@ -357,9 +358,9 @@ def extract_conditions(
     question: str, *, instructions: str, model: str, client: OpenAI
 ) -> QueryConditions:
     """LLM이 질문을 읽고 양식을 채운다. 사용한 토큰을 기록한다."""
-    response = client.responses.parse(
+    response = parse_structured(
+        client,
         model=model,
-        store=False,
         instructions=instructions,
         input=question,
         text_format=QueryConditions,
@@ -368,10 +369,16 @@ def extract_conditions(
     log_event(
         __name__,
         "token_usage",
-        api="responses",
+        api="chat.completions" if isinstance(client, LocalVLMClient) else "responses",
         model=response.model,
         usage_source="api" if usage is not None else "unavailable",
-        usage=usage.model_dump() if usage is not None else None,
+        usage=(
+            vars(usage)
+            if isinstance(client, LocalVLMClient)
+            else usage.model_dump()
+            if usage is not None
+            else None
+        ),
     )
     if response.output_parsed is None:
         raise ValueError("질문의 조건을 양식으로 받지 못했습니다.")
