@@ -6,7 +6,15 @@ from langchain_core.messages.content import ImageContentBlock, TextContentBlock
 
 from src.common.schemas import BlockType, DocumentMetadata, PositionInfo
 
-from .metadata_filter import DocumentSelection
+from .search.metadata_filter import DocumentSelection
+
+
+@dataclass
+class SearchResult:
+    """한 번의 검색에서 선택한 문서와 최종 순위표. 중단 시 청크는 비어 있다."""
+
+    selection: DocumentSelection | None
+    chunks: pd.DataFrame
 
 
 class RetrievedChunk(TypedDict):
@@ -31,7 +39,7 @@ class RetrievedChunk(TypedDict):
 class SourceReference(TypedDict):
     """컨텍스트의 인용 식별자와 원본 연결 정보. 메타데이터는 블록에 귀속하지 않는다."""
 
-    citation_id: str  # D1, D2, ...는 문서 메타데이터, C1, C2, ...는 청크 검색 순위
+    citation_id: str  # D1, D2, ...는 문서 메타데이터, C1, C2, ...는 청크 식별자
     evidence_type: Literal["content", "metadata", "image"]
     document_id: str
     file_name: str | None
@@ -63,7 +71,5 @@ class RagState(TypedDict):
     """LCEL assign이 단계별 결과를 추가하는 내부 상태. 질문 사이에는 공유하지 않는다."""
 
     question: str
-    selection: NotRequired[DocumentSelection | None]
-    chunks: NotRequired[pd.DataFrame]
+    search: NotRequired[SearchResult]
     context: NotRequired[RagContext]
-    answer: NotRequired[str]

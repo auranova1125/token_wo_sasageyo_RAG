@@ -12,10 +12,15 @@ import pytest
 from src.common.schemas import DocumentMetadata
 from src.data_pipeline.config import StorageConfig
 from src.data_pipeline.storage import save_chunks
-from src.rag import guided_search, pipeline
+from src.rag import pipeline
 from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
-from src.rag.guided_search_prompts import SPLIT_PROMPT, STRIP_PROMPT, TYPED_PROMPT
-from src.rag.retrieval import open_collection, search_vector
+from src.rag.search import guided_search, tool
+from src.rag.search.guided_search_prompts import (
+    SPLIT_PROMPT,
+    STRIP_PROMPT,
+    TYPED_PROMPT,
+)
+from src.rag.search.retrieval import open_collection, search_vector
 
 TYPES = ("text", "table", "schedule", "diagram", "image")
 QUERY = np.array([1.0, 0.0, 0.0])
@@ -307,12 +312,12 @@ def test_chain_uses_guided_search_only_with_section_vectors(
         return run
 
     monkeypatch.setattr(
-        pipeline, "OpenAI", lambda **kwargs: SimpleNamespace(close=lambda: None)
+        tool, "OpenAI", lambda **kwargs: SimpleNamespace(close=lambda: None)
     )
-    monkeypatch.setattr(pipeline, "create_model", lambda *args, **kwargs: object())
+    monkeypatch.setattr(tool, "create_model", lambda *args, **kwargs: object())
     monkeypatch.setattr(pipeline, "generate_answer", lambda *args, **kwargs: "답변")
-    monkeypatch.setattr(pipeline, "retrieve_guided_chunks", fake_search("guided"))
-    monkeypatch.setattr(pipeline, "retrieve_multi_query_chunks", fake_search("base"))
+    monkeypatch.setattr(tool, "retrieve_guided_chunks", fake_search("guided"))
+    monkeypatch.setattr(tool, "retrieve_multi_query_chunks", fake_search("base"))
     for guided in (True, False):
         retrieval = replace(section_db, guided_search=guided)
         with pipeline.open_rag_chain(replace(rag, retrieval=retrieval)) as chain:

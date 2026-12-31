@@ -1,0 +1,663 @@
+[
+  {
+    "scenario_id": "S01",
+    "title": "대명사와 직전 인용 재사용",
+    "turns": [
+      {
+        "question_id": "S01_T01",
+        "question": "서민금융 채팅 상담시스템 구축 사업의 예산은 얼마인가요?",
+        "tags": [
+          "metadata"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "2억 3천만 원이다.",
+        "evidence_groups": [
+          {
+            "description": "F056의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F056",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F056"
+        ]
+      },
+      {
+        "question_id": "S01_T02",
+        "question": "그 금액의 10%는 얼마인가요?",
+        "tags": [
+          "follow_up",
+          "metadata",
+          "calculation"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "사업 예산 230,000,000원의 10%는 23,000,000원이다.",
+        "evidence_groups": [
+          {
+            "description": "F056의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F056",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "reuse",
+        "expected_document_ids": [
+          "F056"
+        ]
+      },
+      {
+        "question_id": "S01_T03",
+        "question": "그럼 구축 기간은요?",
+        "tags": [
+          "follow_up",
+          "text"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "후속 질문의 대상은 서민금융 채팅 상담시스템 구축 사업이다. 사업기간은 계약 체결일로부터 4개월 이내다.",
+        "evidence_groups": [
+          {
+            "description": "서민금융 채팅 상담시스템 구축 사업기간",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F056",
+                "block_id": "F056-b0003",
+                "quotes": [
+                  "사업기간: 계약 체결일로부터 4개월 이내"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "inherit",
+        "expected_document_ids": [
+          "F056"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario_id": "S02",
+    "title": "되묻기와 보충 정보",
+    "turns": [
+      {
+        "question_id": "S02_T01",
+        "question": "입찰 마감일이 언제인가요?",
+        "tags": [
+          "ambiguous"
+        ],
+        "expected_behaviors": [
+          "clarify"
+        ],
+        "reference_answer": "어느 사업의 입찰 마감일인지 확인한다.",
+        "evidence_groups": [],
+        "expected_scope": "clarify",
+        "expected_document_ids": []
+      },
+      {
+        "question_id": "S02_T02",
+        "question": "고려대 차세대 포털·학사 정보시스템 사업이요.",
+        "tags": [
+          "follow_up",
+          "metadata",
+          "date"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "입찰 마감은 2024년 8월 12일 11시다.",
+        "evidence_groups": [
+          {
+            "description": "F007의 입찰 마감일시",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F007",
+                "field": "bid_end_date"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F007"
+        ]
+      },
+      {
+        "question_id": "S02_T03",
+        "question": "그 사업에서 GPT 기반 챗봇을 시범 운영한 뒤 만족도가 높지 않으면 어떻게 되나요?",
+        "tags": [
+          "image",
+          "condition"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "만족도가 높지 않으면 시범 운영한 GPT 기반 챗봇 서비스를 종료한다.",
+        "evidence_groups": [
+          {
+            "description": "1차 챗봇 사업 흐름도에서 만족도가 높지 않은 경우의 분기",
+            "alternatives": [
+              {
+                "kind": "image",
+                "document_id": "F007",
+                "block_id": "F007-b0219"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "inherit",
+        "expected_document_ids": [
+          "F007"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario_id": "S03",
+    "title": "사업을 바꾸고 질문 항목 유지",
+    "turns": [
+      {
+        "question_id": "S03_T01",
+        "question": "국립민속박물관 민속아카이브 자료관리시스템 기능개선 사업 예산은 얼마인가요?",
+        "tags": [
+          "metadata"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "7,700만 원이다.",
+        "evidence_groups": [
+          {
+            "description": "F090의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F090",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F090"
+        ]
+      },
+      {
+        "question_id": "S03_T02",
+        "question": "산단 안전정보시스템 1차 구축 용역은요?",
+        "tags": [
+          "follow_up",
+          "metadata"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "산단 안전정보시스템 1차 구축 용역의 예산은 717,285,200원이다.",
+        "evidence_groups": [
+          {
+            "description": "F094의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F094",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F094"
+        ]
+      },
+      {
+        "question_id": "S03_T03",
+        "question": "그 사업은 계약 체결일부터 얼마나 걸리나요?",
+        "tags": [
+          "follow_up",
+          "text"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "계약 체결일로부터 6개월이다.",
+        "evidence_groups": [
+          {
+            "description": "산단 안전정보시스템 1차 구축의 계약 기준 기간",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F094",
+                "block_id": "F094-b0004",
+                "quotes": [
+                  "계약 체결일로부터 6개월"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "inherit",
+        "expected_document_ids": [
+          "F094"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario_id": "S04",
+    "title": "두 사업 비교 후 범위 축소",
+    "turns": [
+      {
+        "question_id": "S04_T01",
+        "question": "국립민속박물관 민속아카이브 기능개선 사업은 언제까지 끝내야 하나요?",
+        "tags": [
+          "date",
+          "text"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "계약 후 2024년 12월 20일까지다.",
+        "evidence_groups": [
+          {
+            "description": "국립민속박물관 민속아카이브 기능개선의 종료일",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F090",
+                "block_id": "F090-b0005",
+                "quotes": [
+                  "계약 후 2024.12.20.(금)까지"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F090"
+        ]
+      },
+      {
+        "question_id": "S04_T02",
+        "question": "산단 안전정보시스템 1차 구축 용역도 포함해서 두 사업의 종료 시점을 비교해주세요.",
+        "tags": [
+          "text",
+          "date",
+          "cross_document",
+          "multi_evidence"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "민속아카이브 기능개선은 계약 후 2024년 12월 20일까지이고, 산단 안전정보시스템 1차 구축은 계약 체결일로부터 6개월이다.",
+        "evidence_groups": [
+          {
+            "description": "국립민속박물관 민속아카이브 기능개선의 종료일",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F090",
+                "block_id": "F090-b0005",
+                "quotes": [
+                  "계약 후 2024.12.20.(금)까지"
+                ]
+              }
+            ]
+          },
+          {
+            "description": "산단 안전정보시스템 1차 구축의 계약 기준 기간",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F094",
+                "block_id": "F094-b0004",
+                "quotes": [
+                  "계약 체결일로부터 6개월"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "expand",
+        "expected_document_ids": [
+          "F090",
+          "F094"
+        ]
+      },
+      {
+        "question_id": "S04_T03",
+        "question": "그중 민속아카이브 사업의 예산만 알려주세요.",
+        "tags": [
+          "metadata",
+          "follow_up"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "7,700만 원이다.",
+        "evidence_groups": [
+          {
+            "description": "F090의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F090",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "narrow",
+        "expected_document_ids": [
+          "F090"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario_id": "S05",
+    "title": "두 사업을 가리키는 모호한 지칭",
+    "turns": [
+      {
+        "question_id": "S05_T01",
+        "question": "인천일자리플랫폼 ISP 수립용역과 e나라도움 웹 접근성 컨설팅 사업의 예산을 각각 알려주세요.",
+        "tags": [
+          "cross_document",
+          "metadata"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "인천일자리플랫폼은 1억 원, e나라도움은 7천만 원이다.",
+        "evidence_groups": [
+          {
+            "description": "F029의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F029",
+                "field": "budget"
+              }
+            ]
+          },
+          {
+            "description": "F035의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F035",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F029",
+          "F035"
+        ]
+      },
+      {
+        "question_id": "S05_T02",
+        "question": "그 사업의 입찰 마감일은요?",
+        "tags": [
+          "follow_up",
+          "ambiguous"
+        ],
+        "expected_behaviors": [
+          "clarify"
+        ],
+        "reference_answer": "어느 사업의 마감일을 묻는지 확인한다.",
+        "evidence_groups": [],
+        "expected_scope": "clarify",
+        "expected_document_ids": []
+      },
+      {
+        "question_id": "S05_T03",
+        "question": "e나라도움 웹 접근성 컨설팅이요.",
+        "tags": [
+          "follow_up",
+          "metadata",
+          "date"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "입찰 마감일시는 2024년 4월 19일 10시다.",
+        "evidence_groups": [
+          {
+            "description": "F035의 입찰 마감일시",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F035",
+                "field": "bid_end_date"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F035"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario_id": "S06",
+    "title": "사업 범위 해제와 재검색",
+    "turns": [
+      {
+        "question_id": "S06_T01",
+        "question": "고려대 차세대 포털·학사 정보시스템 구축사업의 예산은 얼마인가요?",
+        "tags": [
+          "metadata"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "112억 7천만 원이다.",
+        "evidence_groups": [
+          {
+            "description": "F007의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F007",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F007"
+        ]
+      },
+      {
+        "question_id": "S06_T02",
+        "question": "이제 전체 사업에서 PSR-002가 하자보수 수행인 요구사항을 찾아서 분류와 명칭을 알려주세요.",
+        "tags": [
+          "table",
+          "merged_cells",
+          "requirements",
+          "proper_noun"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "프로젝트 지원 요구사항에 속하며, 명칭은 하자보수 수행이다.",
+        "evidence_groups": [
+          {
+            "description": "PSR-002의 분류와 명칭",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F034",
+                "block_id": "F034-b0074",
+                "quotes": [
+                  "12) 프로젝트 지원 요구사항 | PSR-002 | 하자보수 수행"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "all",
+        "expected_document_ids": null
+      }
+    ]
+  },
+  {
+    "scenario_id": "S07",
+    "title": "표와 일정표의 후속 질문",
+    "turns": [
+      {
+        "question_id": "S07_T01",
+        "question": "한국철도공사 모바일오피스 고도화 사업의 요구사항 목록에서 PSR-002는 어느 분류에 속하고, 요구사항 명칭은 무엇인가요?",
+        "tags": [
+          "table",
+          "merged_cells",
+          "requirements",
+          "proper_noun"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "프로젝트 지원 요구사항에 속하며, 명칭은 하자보수 수행이다.",
+        "evidence_groups": [
+          {
+            "description": "PSR-002의 분류와 명칭",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F034",
+                "block_id": "F034-b0074",
+                "quotes": [
+                  "12) 프로젝트 지원 요구사항 | PSR-002 | 하자보수 수행"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F034"
+        ]
+      },
+      {
+        "question_id": "S07_T02",
+        "question": "그 사업에서 서버 장애가 나면 어떤 업무지원 앱을 쓸 수 없나요? 이를 방지하기 위한 서버 이중화는 언제 진행하나요?",
+        "tags": [
+          "text",
+          "schedule",
+          "condition",
+          "multi_evidence"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "모바일사원증, 모바일오피스, 업무전용앱 등을 사용할 수 없다. 서버 이중화는 착수월(M)에 진행한다.",
+        "evidence_groups": [
+          {
+            "description": "서버 장애의 영향",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F034",
+                "block_id": "F034-b0031",
+                "quotes": [
+                  "서버 장애가 발생할 경우 업무지원 앱(모바일사원증, 모바일오피스, 업무전용앱 등) 사용불가"
+                ]
+              }
+            ]
+          },
+          {
+            "description": "서버 이중화 일정",
+            "alternatives": [
+              {
+                "kind": "block",
+                "document_id": "F034",
+                "block_id": "F034-b0066",
+                "quotes": [
+                  "서버 이중화: M"
+                ]
+              }
+            ]
+          }
+        ],
+        "expected_scope": "inherit",
+        "expected_document_ids": [
+          "F034"
+        ]
+      }
+    ]
+  },
+  {
+    "scenario_id": "S08",
+    "title": "예산과 낙찰 결과 구분",
+    "turns": [
+      {
+        "question_id": "S08_T01",
+        "question": "중앙선거관리위원회의 2025년도 행정정보시스템 위탁운영사업 예산은 얼마인가요?",
+        "tags": [
+          "metadata"
+        ],
+        "expected_behaviors": [
+          "answer"
+        ],
+        "reference_answer": "사업 예산은 102,253,417원이다.",
+        "evidence_groups": [
+          {
+            "description": "F051의 사업 예산",
+            "alternatives": [
+              {
+                "kind": "metadata",
+                "document_id": "F051",
+                "field": "budget"
+              }
+            ]
+          }
+        ],
+        "expected_scope": "new",
+        "expected_document_ids": [
+          "F051"
+        ]
+      },
+      {
+        "question_id": "S08_T02",
+        "question": "그럼 실제로 낙찰된 업체와 최종 계약금액은 얼마인가요?",
+        "tags": [
+          "unanswerable"
+        ],
+        "expected_behaviors": [
+          "abstain"
+        ],
+        "reference_answer": "F051 제안요청서만으로는 실제 낙찰업체와 최종 계약금액을 확인할 수 없다. 사업예산을 확정된 계약금액으로 제시하지 않아야 한다.",
+        "evidence_groups": [],
+        "expected_scope": "inherit",
+        "expected_document_ids": [
+          "F051"
+        ]
+      }
+    ]
+  }
+]

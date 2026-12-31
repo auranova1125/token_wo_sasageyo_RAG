@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +48,9 @@ def read_bookmarks_from_path(path):
 
 
 @contextmanager
-def read_pdf(path: Path, image_dir: Path, document_id: str) -> Iterator[PdfSource]:
+def read_pdf(
+    path: Path, image_dir: Path, document_id: str
+) -> Generator[PdfSource, None, None]:
     """표 연결을 보류하고 셀 좌표와 책갈피를 보존한 원본 블록을 반환한다."""
     if image_dir.exists() and any(image_dir.iterdir()):
         raise FileExistsError(f"기존 이미지 폴더가 비어 있지 않습니다: {image_dir}")

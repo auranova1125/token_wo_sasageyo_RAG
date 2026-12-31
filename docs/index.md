@@ -1,6 +1,6 @@
 # 프로젝트 문서
 
-설치와 실행 명령은 [프로젝트 README](../README.md)에서 확인한다. 모듈별 함수와 입출력은 [파싱](../src/parsing/MODULE_GUIDE.md) · [데이터 준비](../src/data_pipeline/MODULE_GUIDE.md) · [RAG](../src/rag/MODULE_GUIDE.md) · [평가](../src/evaluation/MODULE_GUIDE.md) · [공통 기능](../src/common/MODULE_GUIDE.md)에 정리했다.
+설치와 실행 명령은 [프로젝트 README](../README.md)에서 확인한다. 모듈별 함수와 입출력은 [파싱](../src/parsing/MODULE_GUIDE.md) · [데이터 준비](../src/data_pipeline/MODULE_GUIDE.md) · [RAG](../src/rag/MODULE_GUIDE.md) · [에이전트](../src/agent/MODULE_GUIDE.md) · [평가](../src/evaluation/MODULE_GUIDE.md) · [공통 기능](../src/common/MODULE_GUIDE.md)에 정리했다.
 
 ## 실행 가이드
 
@@ -8,25 +8,16 @@
 | --- | --- |
 | [데이터 경로와 파일 규격](guides/data_layout.md) | 원본, 파싱 JSON, 이미지, 벡터 DB의 위치와 공유 범위 |
 | [rag 베이스라인 설계](guides/rag_baseline.md) | 검색 설정, 컨텍스트 구성, 답변과 인용 규칙 |
+| [대화형 rag 에이전트 알고리즘](guides/conversational_rag_algorithm.md) | 대화 상태 복원, 사업 범위 결정, 검색 도구 호출, 재검색과 답변 분기 |
 | [실행 로그 조회와 분석](guides/logging_guide.md) | 실행 ID로 검색 결과, 답변, 토큰 사용량과 실패 원인 추적 |
 
 ## 실험 보고서
 
-RAG 실험은 [평가 질문 30개](../evaluation/questions.md)와 [채점 기준](../evaluation/rubrics.md)을 사용한다. 각 보고서에 실험 조건, 결과와 재현 방법을 기록했다.
-
 | 문서 | 확인할 내용 |
 | --- | --- |
-| [rag 베이스라인 평가](experiments/rag_baseline_evaluation.md) | k=5의 검색·답변 성능과 문항별 실패 사례 |
-| [rag 검색 개수 비교 실험](experiments/rag_top_k_evaluation.md) | k=5·10·20의 성능과 토큰 사용량, k=10을 선택한 근거 |
-| [rag 텍스트 청크 크기별 DB 구축](../notebooks/experiments/topk_chunk/chunk_size_index.ipynb) | [후보 선정 EDA](../notebooks/experiments/topk_chunk/chunk_size_eda.ipynb)와 1,500·500·150·100·80·50자 조건의 파이프라인 실행 및 검증 |
-| [rag 텍스트 청크 크기 비교](experiments/rag_chunk_size_evaluation.md) | [평가 노트북](../notebooks/experiments/topk_chunk/chunk_size_evaluation.ipynb)에서 비교한 여섯 조건과 500자·중첩 50자·k=10 선택 근거 |
-| [rag 1차 통합 평가](experiments/rag_integration_v1.md) | [통합 노트북](../notebooks/experiments/rag_integration/integration_v1.ipynb)에서 500자 단일 검색과 필터·멀티쿼리·RRF의 결합 결과 비교 |
-| [rag 2차 통합 평가](experiments/rag_integration_v2.md) | [평가 노트북](../notebooks/experiments/rag_integration/integration_v2.ipynb)에서 단독 검색과 통합 성능을 비교하고 유형별 보강·리랭킹의 효과와 토큰 사용량을 분석 |
-| [rag 2차 통합 최종 평가](experiments/rag_integration_final.md) | [최종 노트북](../notebooks/experiments/rag_integration/integration_final.ipynb)에서 기본 검색·표 분할·인용 검수를 함께 실행한 결과 확인 |
-| [rag 주변 텍스트 확장](experiments/rag_context_expansion.md) | [실험 노트북](../notebooks/experiments/rag_integration/context_expansion.ipynb)에서 고정 검색 순위로 문맥 확장 전후의 근거 확보, 인용 정확도와 토큰을 비교 |
-| [rag 긴 일반 표 분할](experiments/rag_table_chunking.md) | [실험 노트북](../notebooks/experiments/topk_chunk/table_chunking.ipynb)에서 3,000자 상한, 병합 셀 처리, 검색 순위와 토큰 사용량 비교 |
-| [rag 답변 생성과 인용 검수](experiments/rag_generation_review.md) | [실험 노트북](../notebooks/experiments/rag_integration/generation_review.ipynb)에서 동일한 근거로 생성 프롬프트와 인용 검수의 효과 및 비용 비교 |
-| [rag 섹션 벡터와 타입 가산점 검색](experiments/rag_multi_field_embedding.md) | 현재 기본 검색인 C 개선안의 조건과 결과, 적용 방법. [가중평균 실험](../notebooks/experiments/block_metadata/block_metadata_embedding.ipynb) · [최종 실험 노트북](../notebooks/experiments/block_metadata/multi_field_embedding.ipynb) · [수식](Type_Wise_Centering_Multi_Field_Embedding.md) |
+| [RAG와 에이전트 실험 목록](experiments/index.md) | 버전별 변경 내용, 비교 기준, 노트북, 기존 파일명 |
+| [버전별 성능 추이](experiments/version_comparison.md) | 독립 질문과 연속 대화의 검색·답변 지표, 질답 토큰 비교 |
+| [실험 버전과 파일명 규칙](guides/experiment_naming.md) | 버전 부여, 인덱스 이름, 실행 기록 등록 방법 |
 | [hwp 파서 비교 실험](experiments/parser_comparison.md) | olefile과 kordoc의 추출 품질, 처리 시간과 한계 |
 
 ## 파싱 기록

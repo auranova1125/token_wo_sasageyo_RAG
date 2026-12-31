@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from src.rag.rrf import fuse_rankings
+from src.rag.search.multi_query import fuse_rankings
 
 
 def test_fusion_scores_rank_ties_and_representative_distance():

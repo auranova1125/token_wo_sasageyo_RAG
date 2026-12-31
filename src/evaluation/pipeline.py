@@ -63,9 +63,21 @@ def run_prepared_experiment(
     retriever=None,
     search_directory=None,
     baseline=None,
+    agent_scenarios: dict[str, str] | None = None,
 ) -> Path:
     """검증한 자료로 실험을 저장하고, 지정한 경우 고정 검색 결과를 재사용한다."""
     directory = create_experiment(config, rag_config, questions, documents, index)
+    if agent_scenarios is not None:
+        from src.agent import decision
+
+        update_manifest(
+            directory,
+            agent_scenarios=agent_scenarios,
+            decision_version=decision.PROMPT_VERSION,
+            plan_prompt=decision.PLAN_PROMPT,
+            decision_prompt=decision.DECISION_PROMPT,
+            max_search_calls=decision.MAX_SEARCH_CALLS,
+        )
     if search_directory is not None:
         update_manifest(
             directory,
@@ -87,6 +99,7 @@ def run_prepared_experiment(
             documents=pd.DataFrame(documents).set_index("document_id"),
             progress=progress,
             retriever=retriever,
+            agent_scenarios=agent_scenarios,
         )
     except KeyboardInterrupt:
         update_manifest(directory, status="interrupted")

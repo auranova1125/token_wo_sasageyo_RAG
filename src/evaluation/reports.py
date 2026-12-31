@@ -143,7 +143,11 @@ def _answer_sources(
                 if cid
                 else "미전달"
             )
-            rank = f"{row['rank']}위" if row["rank"] is not None else "—"
+            rank = (
+                row.get("rank_label", f"{row['rank']}위")
+                if row["rank"] is not None
+                else "—"
+            )
             lines.append(f"| {citation} | {rank} | {_source_columns(directory, row)} |")
         lines.append("")
     return lines
@@ -164,7 +168,10 @@ def write_answer_report(
         "",
         "[전체 실행 기록](answers.json)",
         "",
-        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다.",
+        (
+            "문서 메타데이터는 D, 검색 청크는 C로 표시한다. "
+            "대화형 에이전트의 S는 대화방에서 실제 인용한 순서다. 검색 순위는 별도 열에서 확인한다."
+        ),
         "",
         "## 문항 목록",
         "",
@@ -201,6 +208,12 @@ def write_answer_report(
         if run.get("answer"):
             answer = _link_citations(escape(run["answer"], quote=False), qid, sources)
             details.extend(["**실제 답변**", "", answer, ""])
+            if run.get("display_answer") and run["display_answer"] != run["answer"]:
+                display = escape(run["display_answer"], quote=False)
+                mapping = " · ".join(
+                    f"{key} → {value}" for key, value in run["citation_map"].items()
+                )
+                details.extend(["**사용자 표시 답변**", "", display, "", mapping, ""])
         if error := run.get("error"):
             details.extend(
                 ["**실행 오류**", "", escape(error["message"], quote=False), ""]
@@ -344,11 +357,16 @@ def _evaluation_details(record: dict, sources: dict) -> list[str]:
                 f"| {METRICS[item['criterion']]} | {score} | {reason} | {evidence} | {issues} |"
             )
         lines.append("")
+    if not record["retrieval"]:
+        lines.extend(["**검색 결과** 검색 회차 없음", ""])
+        return lines
     lines.extend(
         [
             "**검색 결과**",
             "",
-            "| k | Hit | MRR | 근거 충족률 | 누락 근거 |",
+            "| 회차 · k | Hit | MRR | 근거 충족률 | 누락 근거 |"
+            if "search_round" in record["retrieval"][0]
+            else "| k | Hit | MRR | 근거 충족률 | 누락 근거 |",
             "| ---: | --- | ---: | ---: | --- |",
         ]
     )
@@ -361,8 +379,11 @@ def _evaluation_details(record: dict, sources: dict) -> list[str]:
             or "—"
         )
         mrr_text = f"{mrr:.3f}" if mrr is not None else "—"
+        k_label = str(result["k"])
+        if "search_round" in result:
+            k_label = f"{result['search_round']}차 · {k_label}"
         lines.append(
-            f"| {result['k']} | {hit} | {mrr_text} | "
+            f"| {k_label} | {hit} | {mrr_text} | "
             f"{format(coverage, '.0%') if coverage is not None else '—'} | {missing} |"
         )
     lines.append("")

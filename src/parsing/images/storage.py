@@ -2,7 +2,7 @@
 
 import logging
 import shutil
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
@@ -11,7 +11,9 @@ from src.common.logging_utils import log_event
 
 
 @contextmanager
-def preserve_original_images(image_dir: Path, crops: list[dict]) -> Iterator[None]:
+def preserve_original_images(
+    image_dir: Path, crops: list[dict]
+) -> Generator[None, None, None]:
     """영역 이미지를 추가하고 후처리에서 중복 제거된 원본 파일을 복원한다."""
     originals = {
         path.name: path.read_bytes() for path in image_dir.iterdir() if path.is_file()
@@ -27,7 +29,9 @@ def preserve_original_images(image_dir: Path, crops: list[dict]) -> Iterator[Non
 
 
 @contextmanager
-def install_image_directory(staged_images: Path, destination: Path) -> Iterator[None]:
+def install_image_directory(
+    staged_images: Path, destination: Path
+) -> Generator[None, None, None]:
     """이미지 폴더를 교체하고 JSON 저장에 실패하면 이전 폴더를 복구한다."""
     document_id = destination.name
     backup = destination.parent / f".{document_id}.backup-{uuid4().hex[:8]}"

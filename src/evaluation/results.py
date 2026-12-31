@@ -10,8 +10,21 @@ from uuid import uuid4
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from src.common.logging_utils import KST
+
+
+def resolve_index_path(project_root: Path, stored_path: str) -> Path:
+    """과거 실행의 DB 경로를 현재 이름으로 연결하고 실험 전용 경로는 유지한다."""
+    path = Path(stored_path)
+    if path.parent == Path("data"):
+        registry = project_root / "evaluation/experiment_versions.yaml"
+        indexes = yaml.safe_load(registry.read_text(encoding="utf-8"))["indexes"]
+        for name, settings in indexes.items():
+            if path.name == settings["previous"]:
+                return project_root / "data" / name
+    return project_root / path
 
 
 def _json_default(value):

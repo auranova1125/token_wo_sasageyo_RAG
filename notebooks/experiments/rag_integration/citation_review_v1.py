@@ -8,7 +8,8 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from src.common.logging_utils import log_event
-from src.rag.generation import _log_token_usage, build_messages
+from src.common.model import log_token_usage
+from src.rag.generation import build_messages
 from src.rag.schemas import RagContext
 
 REVIEW_VERSION = "citation-review-v1"
@@ -100,7 +101,7 @@ def review_citations(
             CitationReview, method="json_schema", strict=True, include_raw=True
         )
         result = reviewer.invoke(messages)
-        _log_token_usage(result["raw"])
+        log_token_usage(result["raw"], module_name=__name__)
         review = CitationReview.model_validate(result["parsed"])
     except Exception as error:  # noqa: BLE001 - 검수 실패와 생성 실패를 구분한다.
         log_event(

@@ -53,6 +53,8 @@ def _judge_input(question, run, documents, directory: Path):
         "actual_context": {"content": text_content, "sources": context["sources"]},
         "answer": run["answer"],
     }
+    if run.get("prior_turns"):
+        payload["prior_turns"] = run["prior_turns"]
     content = [{"type": "input_text", "text": json.dumps(payload, ensure_ascii=False)}]
     previous_reference = ""
     for image in context["content"]:

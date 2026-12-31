@@ -487,8 +487,8 @@ def test_partial_table_failure_preserves_index_and_retry_returns_whole_table(
 ):
     from src.data_pipeline.pipeline import run_pipeline
     from src.rag.config import ContextConfig, RetrievalConfig
-    from src.rag.context import build_context
-    from src.rag.retrieval import open_collection, retrieve_chunks
+    from src.rag.pipeline import build_ranked_context
+    from src.rag.search.retrieval import open_collection, retrieve_chunks
 
     document = json.loads(pipeline_config.input_path.read_text())
     table = next(block for block in document["blocks"] if block["type"] == "table")
@@ -544,7 +544,7 @@ def test_partial_table_failure_preserves_index_and_retry_returns_whole_table(
     hits = retrieve_chunks(
         "검수 결과는?", config=retrieval, collection=collection, client=client
     )
-    context = build_context(
+    context = build_ranked_context(
         hits,
         ContextConfig(image_directory=config.input_path.parent, metadata_fields=()),
         project_root=config.input_path.parent,

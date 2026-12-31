@@ -18,6 +18,7 @@ from src.rag import generation, pipeline
 from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
 from src.rag.prompts import PROMPT_VERSION, TRIAL_PROMPT, TRIAL_VERSION
 from src.rag.schemas import RagContext, RagResult
+from src.rag.search import tool
 
 
 @pytest.fixture
@@ -84,11 +85,11 @@ def components(monkeypatch):
         source=source,
     )
     resources.client_factory = Mock(return_value=resources.client)
-    monkeypatch.setattr(pipeline, "open_collection", resources.open_collection)
-    monkeypatch.setattr(pipeline, "OpenAI", resources.client_factory)
-    monkeypatch.setattr(pipeline, "retrieve_chunks", resources.retrieve)
-    monkeypatch.setattr(pipeline, "build_context", resources.context)
-    monkeypatch.setattr(pipeline, "create_model", resources.create_model)
+    monkeypatch.setattr(tool, "open_collection", resources.open_collection)
+    monkeypatch.setattr(tool, "OpenAI", resources.client_factory)
+    monkeypatch.setattr(tool, "retrieve_chunks", resources.retrieve)
+    monkeypatch.setattr(pipeline, "build_ranked_context", resources.context)
+    monkeypatch.setattr(tool, "create_model", resources.create_model)
     return resources
 
 
@@ -107,7 +108,7 @@ def test_pipeline_keeps_question_sources_and_reuses_resources(
     components.open_collection.assert_called_once_with(config.retrieval)
     components.client_factory.assert_called_once_with(timeout=60.0, max_retries=2)
     components.create_model.assert_called_once_with(
-        config.generation, client=components.client
+        config.generation.model, client=components.client
     )
     for call in components.retrieve.call_args_list:
         assert call.kwargs["collection"] is components.open_collection.return_value
@@ -257,7 +258,7 @@ def test_full_pipeline_with_real_chroma_and_context(
         data=[SimpleNamespace(index=0, embedding=[1.0, 0.0])],
         usage=SimpleNamespace(prompt_tokens=12, total_tokens=12),
     )
-    monkeypatch.setattr(pipeline, "OpenAI", Mock(return_value=client))
+    monkeypatch.setattr(tool, "OpenAI", Mock(return_value=client))
 
     def answer(messages):
         text = "\n".join(block["text"] for block in messages[1].content_blocks)
@@ -277,7 +278,7 @@ def test_full_pipeline_with_real_chroma_and_context(
 
     model = RunnableLambda(answer)
     model.model_name = config.generation.model
-    monkeypatch.setattr(pipeline, "create_model", Mock(return_value=model))
+    monkeypatch.setattr(tool, "create_model", Mock(return_value=model))
     chain = open_chain(config)
     with caplog.at_level(logging.INFO, logger="src.rag"):
         result = pipeline.run_rag("제출 방식은?", chain)

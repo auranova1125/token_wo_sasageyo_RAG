@@ -1,6 +1,6 @@
 # RFP 평가 질문 30개
 
-평가에 사용하는 원본은 [questions.json](questions.json)이다. 아래에서 질문별 기대 답변과 정답 근거를 확인할 수 있다. [평가 세트 규격](DATASET_GUIDE.md) · [베이스라인 결과](../notebooks/baseline/baseline_evaluation.ipynb)
+평가에 사용하는 원본은 [questions.json](questions.json)이다. 아래에서 질문별 기대 답변과 정답 근거를 확인할 수 있다. [평가 세트 규격](DATASET_GUIDE.md) · [베이스라인 결과](../notebooks/baseline/rag-v1_0-baseline.ipynb)
 
 ## 문항 찾기
 
