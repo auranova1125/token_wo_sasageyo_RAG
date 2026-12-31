@@ -46,6 +46,8 @@ def run_pipeline(
                         headings=config.headings,
                         diagrams=config.diagrams,
                         captions=config.captions,
+                        model=config.model,
+                        cache=config.cache_directory,
                         pdf_log=pdf_log,
                     )
                     stage = "validation"

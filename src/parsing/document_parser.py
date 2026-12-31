@@ -12,6 +12,7 @@ from .extractors.olefile.extractor import extract_olefile
 from .extractors.pdf.source import read_pdf
 from .images.captions import apply_captions
 from .images.storage import preserve_original_images
+from .model_requests import MODEL
 from .postprocessing.pdf.blocks import prepare_pdf_blocks
 from .postprocessing.pdf.headings import bookmark_heading_rule
 from .postprocessing.pipeline import process_blocks
@@ -25,6 +26,8 @@ def parse_blocks(
     document_id: str,
     *,
     headings: str,
+    model: str = MODEL,
+    cache: Path | None = None,
     heading_log: dict | None = None,
     pdf_log: list | None = None,
     summary: dict | None = None,
@@ -53,6 +56,8 @@ def parse_blocks(
             document_id,
             path,
             headings=headings,
+            model=model,
+            cache=cache,
             image_dir=image_dir,
             heading_log=heading_log,
             heading_fn=heading_fn,
@@ -73,6 +78,8 @@ def parse_document(
     headings: str = "llm",
     diagrams: bool = True,
     captions: bool = True,
+    model: str = MODEL,
+    cache: Path | None = None,
     heading_log: dict[str, Any] | None = None,
     diagram_log: list[dict[str, Any]] | None = None,
     pdf_log: list[dict[str, Any]] | None = None,
@@ -93,6 +100,8 @@ def parse_document(
         image_dir,
         document_id,
         headings=headings,
+        model=model,
+        cache=cache,
         heading_log=heading_log,
         pdf_log=pdf_log,
     )
@@ -105,7 +114,7 @@ def parse_document(
         printed_pages=result.get("printed_pages"),
     )
     if diagrams:
-        document = convert_diagrams(document, log=diagram_log)
+        document = convert_diagrams(document, model=model, cache=cache, log=diagram_log)
     if captions:
-        apply_captions(document, image_dir)
+        apply_captions(document, image_dir, model=model, cache=cache)
     return document

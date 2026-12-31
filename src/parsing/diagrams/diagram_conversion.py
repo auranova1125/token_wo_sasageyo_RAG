@@ -53,7 +53,7 @@ def cells_texts(cells):
     )
 
 
-def request_diagram(block_id, cells, force=False, model=MODEL):
+def request_diagram(block_id, cells, force=False, model=MODEL, cache=None):
     """칸 그림 + 칸 글자 목록을 LLM에 묻는다 (저장한 답이 있으면 그것, 그림도 그리지 않는다).
     그림 바이트는 글꼴·환경마다 달라 열쇠에 쓰지 않고, 그림의 바탕인 cells 원본 글을 쓴다. 출력: dict (request_structured_response 출력)"""
     texts = cells_texts(cells)
@@ -65,14 +65,15 @@ def request_diagram(block_id, cells, force=False, model=MODEL):
         DiagramAnswer,
         force,
         model=model,
+        **({"cache": cache} if cache is not None else {}),
         image=lambda: cells_png(cells),
         key_text="[칸 그림]" + cells_raw(cells) + texts,
     )
 
 
-def resolve_diagram(block_id, cells, force=False, model=MODEL):
+def resolve_diagram(block_id, cells, force=False, model=MODEL, cache=None):
     """LLM 판별과 테두리·화살표 기반 연결을 조합해 도식 답을 반환한다."""
-    saved = request_diagram(block_id, cells, force, model)
+    saved = request_diagram(block_id, cells, force, model, cache)
     llm, usage = saved["answer"], saved.get("usage")
     if not llm["connected"]:
         return {**llm, "mermaid": "", "source": "not_connected", "usage": usage}
@@ -105,7 +106,7 @@ def _strip_fence(m):
     return "\n".join(lines).strip()
 
 
-def convert_diagrams(doc, force=False, model=MODEL, log=None):
+def convert_diagrams(doc, force=False, model=MODEL, log=None, *, cache=None):
     """도식 블록을 Mermaid 또는 일반 표로 제자리 변환해 문서를 반환한다.
 
     LLM 캐시·API를 사용하며 log에 표별 변환 결과를 추가할 수 있다."""
@@ -116,7 +117,7 @@ def convert_diagrams(doc, force=False, model=MODEL, log=None):
         # PDF에서 확인한 마크다운 표는 기존 HWP 모델 변환 대상으로 보내지 않는다.
         if a.get("pdf_diagram_source") == "line_detection":
             continue
-        ans = resolve_diagram(b["block_id"], a["cells"], force, model)
+        ans = resolve_diagram(b["block_id"], a["cells"], force, model, cache)
         caption = a.get("caption") or ""
         a.update(
             diagram_kind=ans["kind"],

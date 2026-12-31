@@ -8,6 +8,8 @@ import yaml
 
 from src.common.logging_utils import log_event
 
+from .model_requests import MODEL
+
 
 @dataclass(frozen=True)
 class ParsingConfig:
@@ -19,6 +21,8 @@ class ParsingConfig:
     headings: str = "llm"
     diagrams: bool = True
     captions: bool = True
+    model: str = MODEL
+    cache_directory: Path | None = None
 
 
 def _project_path(value: str, root: Path) -> Path:
@@ -41,7 +45,7 @@ def validate_config(config: ParsingConfig) -> ParsingConfig:
         config.input_directory,
         config.output_directory,
         config.image_directory,
-    )
+    ) + ((config.cache_directory,) if config.cache_directory is not None else ())
     for path in (*directories, config.metadata_path):
         if (
             not path.is_absolute()
@@ -65,6 +69,27 @@ def validate_config(config: ParsingConfig) -> ParsingConfig:
         raise TypeError("diagrams는 bool이어야 합니다.")
     if type(config.captions) is not bool:
         raise TypeError("captions는 bool이어야 합니다.")
+    if not isinstance(config.model, str) or not config.model.strip():
+        raise ValueError("model은 비어 있지 않은 문자열이어야 합니다.")
+    if config.model == "gpt-6.1-terra":
+        protected = (
+            root / "data/parsed",
+            root / "data/images",
+            root / "data/processed/llm_sections",
+        )
+        targets = (
+            config.output_directory,
+            config.image_directory,
+            config.cache_directory,
+        )
+        if config.cache_directory is None:
+            raise ValueError("Terra 파싱에는 별도의 캐시 경로가 필요합니다.")
+        for target in targets:
+            for previous in protected:
+                target = target.resolve()
+                previous = previous.resolve()
+                if target.is_relative_to(previous) or previous.is_relative_to(target):
+                    raise ValueError("Terra 저장 경로가 기존 파싱 경로와 겹칩니다.")
     return config
 
 
@@ -122,6 +147,12 @@ def _load_config(
         headings=data["headings"],
         diagrams=data["diagrams"],
         captions=data.get("captions", True),
+        model=data.get("model", MODEL),
+        cache_directory=(
+            _project_path(data["cache_directory"], root)
+            if data.get("cache_directory") is not None
+            else None
+        ),
     )
     if input_directory is not None:
         config = replace(config, input_directory=_project_path(input_directory, root))

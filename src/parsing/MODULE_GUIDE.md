@@ -9,7 +9,7 @@ HWP·PDF와 목록 CSV에서 문서별 규격 JSON과 이미지를 만든다. HW
 ```bash
 uv run python -m src.parsing --all
 uv run python -m src.parsing F024 F050
-uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir data/parsed
+uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir data/terra/parsed
 ```
 
 문서 ID 또는 `--all` 중 하나를 반드시 지정한다. 둘을 함께 지정할 수 없다. CLI는 실행 범위와 경로를 지정한다. 알고리즘 선택은 고정 설정 파일 `configs/parsing.yaml`에서 관리한다.
@@ -17,14 +17,16 @@ uv run python -m src.parsing --all --input-dir data/raw/documents --output-dir d
 | 설정 | 기본값·의미 |
 | --- | --- |
 | `input_directory` | `data/raw/documents` — 하위 폴더까지 탐색 |
-| `output_directory` | `data/parsed` — 문서별 JSON |
-| `image_directory` | `data/images` — 문서별 추출 이미지 |
+| `output_directory` | `data/terra/parsed` — 문서별 JSON |
+| `image_directory` | `data/terra/images` — 문서별 추출 이미지 |
 | `metadata_path` | `data/raw/data_list.csv` — ID와 메타데이터의 기준 |
+| `model` | `gpt-6.1-terra` — 절 제목 판별·도식 변환·이미지 캡션 생성에 사용하는 모델 |
+| `cache_directory` | `data/terra/llm_cache` — Terra 응답 캐시 |
 | `headings` | `llm` — 모델 판단. 비교 실험에는 `rule` 사용 가능 |
 | `diagrams` | `true` — 도식 판별과 Mermaid 변환 |
 | `captions` | `true` — 본문 이미지 블록의 검색용 캡션 생성. 추출 검수 시에는 `false`로 끌 수 있다. |
 
-경로 설정과 CLI 경로는 프로젝트 기준 상대 경로다. 입력·JSON·이미지 폴더는 서로 겹칠 수 없다. `config.py`는 파싱 설정만 읽고 검증한다. 모델은 `model_requests.py`의 `MODEL`을 사용하며, 새 API 요청에는 `.env`의 `OPENAI_API_KEY`가 필요하다.
+경로 설정과 CLI 경로는 프로젝트 기준 상대 경로다. 입력·JSON·이미지·캐시 폴더는 서로 겹칠 수 없다. Terra 실험에서는 기존 Luna 결과를 보존하도록 JSON·이미지·캐시를 `data/terra/` 아래에 저장한다. 새 API 요청에는 `.env`의 `OPENAI_API_KEY`가 필요하다.
 
 `notebooks/baseline/parsing.ipynb`는 같은 설정과 `run_pipeline()`을 직접 사용하는 독립 실행 진입점이다. 기본 예시는 F024·F050이며 `run_all = True`와 빈 ID 목록으로 전체 범위를 명시한다. 도식 시각 검수는 `notebooks/diagram_check.ipynb`에서 한다.
 
@@ -153,7 +155,7 @@ PDF 중간 결과는 `uv run python -m src.parsing.inspection.intermediate_expor
 
 ## 모델 요청·로그·검증
 
-제목 판단·도식 변환·캡션 생성은 공통 요청 함수를 사용한다. 캐시가 일치하면 API 요청과 셀 이미지 생성을 건너뛴다. 캐시 경로는 `data/processed/llm_sections/{task}/{id}.json`이며 제목 task는 `sections`, 도식 task는 `diagrams_image_box2`, 캡션 task는 `image_captions`다. 구체적인 알고리즘과 키 구성은 [ALGORITHMS.md](ALGORITHMS.md)에 설명한다.
+제목 판단·도식 변환·캡션 생성은 공통 요청 함수를 사용한다. 캐시가 일치하면 API 요청과 셀 이미지 생성을 건너뛴다. Terra 캐시 경로는 `data/terra/llm_cache/{task}/{id}.json`이며 제목 task는 `sections`, 도식 task는 `diagrams_image_box2`, 캡션 task는 `image_captions`다. 구체적인 알고리즘과 키 구성은 [ALGORITHMS.md](ALGORITHMS.md)에 설명한다.
 
 로그는 `artifacts/logs/parsing.jsonl`에 누적한다. `run_id`로 실행을 묶고 `parsing_document_failed`의 stage·document_id·source_path·reason으로 실패를 확인한다. 실제 API 요청만 `token_usage`에 집계하며 캐시 사용은 `parsing_llm_cache_hit`로 기록한다. 터미널은 진행·요약과 경고·오류를 표시한다.
 

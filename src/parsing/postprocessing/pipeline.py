@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from ..images.processing import prepare_images
+from ..model_requests import MODEL
 from ..schemas import ExtractedBlock
 from .block_processing import assign_block_ids, remove_empty_text
 from .document_structure import assign_section_paths, split_cover_toc
@@ -18,6 +19,8 @@ def process_blocks(
     path: str | Path | None = None,
     *,
     headings: str = "llm",
+    model: str = MODEL,
+    cache: Path | None = None,
     image_dir: str | Path | None = None,
     heading_log: dict[str, Any] | None = None,
     heading_fn: Callable | None = None,
@@ -38,6 +41,8 @@ def process_blocks(
         document_id,
         path,
         method=headings,
+        model=model,
+        cache=cache,
         log=heading_log,
         heading_fn=heading_fn,
         bookmark_entries=bookmark_entries,

@@ -1,7 +1,9 @@
 input_directory: data/raw/documents
-output_directory: data/parsed
-image_directory: data/images
+output_directory: data/terra/parsed
+image_directory: data/terra/images
 metadata_path: data/raw/data_list.csv
+model: gpt-6.1-terra
+cache_directory: data/terra/llm_cache
 
 # 기본 처리: LLM 절 제목 판별과 도식 Mermaid 변환, 이미지 캡션 생성.
 headings: llm

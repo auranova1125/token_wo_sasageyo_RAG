@@ -67,7 +67,7 @@ def image_png(path):
     return buf.getvalue()
 
 
-def caption_image(path, block_id, force=False, model=MODEL):
+def caption_image(path, block_id, force=False, model=MODEL, cache=None):
     """그림 파일 하나의 캡션을 만든다.
     입력: path 그림 파일, block_id 저장 파일 이름, force True면 저장한 답을 무시하고 다시 부름
     출력: str (점·빈 여백·로고면 빈 문자열)"""
@@ -84,6 +84,7 @@ def caption_image(path, block_id, force=False, model=MODEL):
         Caption,
         force,
         model=model,
+        **({"cache": cache} if cache is not None else {}),
         image=lambda: image_png(path),
         key_text=mark,
     )
@@ -93,7 +94,7 @@ def caption_image(path, block_id, force=False, model=MODEL):
     return caption.strip()
 
 
-def apply_captions(doc, image_dir: Path, *, force=False, model=MODEL):
+def apply_captions(doc, image_dir: Path, *, force=False, model=MODEL, cache=None):
     """임시 폴더의 이미지를 읽고 모든 요청이 성공하면 캡션을 문서에 반영한다."""
     images = [b for b in doc["blocks"] if b["type"] == "image"]
     if not images:
@@ -107,7 +108,7 @@ def apply_captions(doc, image_dir: Path, *, force=False, model=MODEL):
         }
         try:
             caption = caption_image(
-                image_dir / block["content"], block["block_id"], force, model
+                image_dir / block["content"], block["block_id"], force, model, cache
             )
         except Exception as error:
             log_event(

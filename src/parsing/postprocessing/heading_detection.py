@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from ..block_text_conversion import block_text
 from ..extractors.pdf.source import read_bookmarks_from_path
-from ..model_requests import request_structured_response
+from ..model_requests import MODEL, request_structured_response
 from .heading_rules import hwp_headings, pdf_headings
 
 TEXT_CHARS = (
@@ -143,7 +143,15 @@ def grounded(title, blocks, i, guide):
 
 
 def assign_model_headings(
-    blocks, document_id, path, force=False, log=None, *, bookmark_entries=None
+    blocks,
+    document_id,
+    path,
+    force=False,
+    log=None,
+    *,
+    bookmark_entries=None,
+    model=MODEL,
+    cache=None,
 ):
     """추출 블록에 모델이 판단한 제목을 제자리 부여하고 처리 요약을 반환한다."""
     if bookmark_entries is None:
@@ -160,6 +168,8 @@ def assign_model_headings(
         build_input(blocks, path, bookmark_entries),
         Headings,
         force,
+        model=model,
+        **({"cache": cache} if cache is not None else {}),
     )
     heads = saved["answer"]["headings"]
     guide = toc_text(blocks) + "\n" + bookmark_text(bookmark_entries)
@@ -208,6 +218,8 @@ def assign_headings(
     log=None,
     heading_fn=None,
     bookmark_entries=None,
+    model=MODEL,
+    cache=None,
 ):
     """선택한 규칙 또는 모델로 제목을 부여하고 처리 요약을 반환한다."""
     if heading_fn is not None:
@@ -216,7 +228,13 @@ def assign_headings(
         if path is None:
             raise ValueError("모델 제목 판단에는 원본 문서 경로가 필요합니다.")
         return assign_model_headings(
-            blocks, document_id, path, log=log, bookmark_entries=bookmark_entries
+            blocks,
+            document_id,
+            path,
+            log=log,
+            bookmark_entries=bookmark_entries,
+            model=model,
+            cache=cache,
         )
     if method == "rule":
         if path is not None and Path(path).suffix.lower() == ".pdf":

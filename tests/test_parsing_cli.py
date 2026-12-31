@@ -78,7 +78,7 @@ def test_standard_command_preserves_llm_sections_and_mermaid_for_all_files(
     monkeypatch.setattr("src.parsing.document_parser.read_pdf", pdf_extract)
     monkeypatch.setattr(headings, "bookmarks", lambda path: [])
     heading_call = Mock(
-        side_effect=lambda task, did, *args: {
+        side_effect=lambda task, did, *args, **kwargs: {
             "answer": {
                 "headings": [
                     {"block_id": f"{did}-b0001", "level": 1, "title": "사업 개요"},

@@ -273,6 +273,70 @@ def test_overlapping_paths_rejected_before_parsing(config, parser):
     parser.assert_not_called()
 
 
+def test_terra_pipeline_preserves_existing_results_and_passes_settings(config, parser):
+    seed_old_result(config)
+    terra = replace(
+        config,
+        model="gpt-6.1-terra",
+        cache_directory=config.project_root / "data/terra/cache",
+        output_directory=config.project_root / "data/terra/parsed",
+        image_directory=config.project_root / "data/terra/images",
+    )
+    result = pipeline.run_pipeline(terra, ["F000"])
+    assert result.succeeded == 1
+    assert_old_result(config)
+    assert (terra.output_directory / "F000.json").is_file()
+    assert (terra.image_directory / "F000/image.png").is_file()
+    assert parser.call_args.kwargs["model"] == terra.model
+    assert parser.call_args.kwargs["cache"] == terra.cache_directory
+
+
+def test_document_parser_passes_terra_to_all_three_stages(config, monkeypatch):
+    model = "gpt-6.1-terra"
+    cache = config.project_root / "data/terra/cache"
+    blocks = Mock(return_value={"blocks": []})
+    document = {"document_id": "F000", "blocks": []}
+    diagrams = Mock(return_value=document)
+    captions = Mock()
+    monkeypatch.setattr(document_parser, "parse_blocks", blocks)
+    monkeypatch.setattr(document_parser, "build_document", Mock(return_value=document))
+    monkeypatch.setattr(document_parser, "convert_diagrams", diagrams)
+    monkeypatch.setattr(document_parser, "apply_captions", captions)
+    document_parser.parse_document(
+        config.input_directory / "one.hwp",
+        "F000",
+        {},
+        project_root=config.project_root,
+        image_root=config.project_root / "data/terra/images",
+        model=model,
+        cache=cache,
+    )
+    for call in (blocks, diagrams, captions):
+        assert call.call_args.kwargs["model"] == model
+        assert call.call_args.kwargs["cache"] == cache
+
+
+@pytest.mark.parametrize(
+    "field", ["output_directory", "image_directory", "cache_directory"]
+)
+def test_terra_rejects_existing_luna_paths(config, parser, field):
+    terra = replace(
+        config,
+        model="gpt-6.1-terra",
+        cache_directory=config.project_root / "data/terra/cache",
+        output_directory=config.project_root / "data/terra/parsed",
+        image_directory=config.project_root / "data/terra/images",
+    )
+    old_paths = {
+        "output_directory": config.output_directory,
+        "image_directory": config.image_directory,
+        "cache_directory": config.project_root / "data/processed/llm_sections",
+    }
+    with pytest.raises(ValueError, match="기존 파싱 경로"):
+        pipeline.run_pipeline(replace(terra, **{field: old_paths[field]}))
+    parser.assert_not_called()
+
+
 @pytest.mark.parametrize("failure", [None, "caption", "wmf"])
 def test_image_conversion_and_caption_share_document_commit(
     config, monkeypatch, caplog, failure
