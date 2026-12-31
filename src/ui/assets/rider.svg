@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 92" role="img" aria-label="망토를 두르고 말을 탄 기수">
+  <g fill="none" stroke="#4a2f1b" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M42 55 L28 66 L12 67" stroke-width="5"/>
+    <path d="M46 58 L38 72 L24 80" stroke-width="5"/>
+    <path d="M82 57 L98 66 L112 62" stroke-width="5"/>
+    <path d="M78 59 L90 73 L104 78" stroke-width="5"/>
+  </g>
+  <path fill="#3b2817" d="M36 44 C26 40 16 43 6 52 C16 50 24 52 34 54 Z"/>
+  <path fill="#5a3a22" d="M35 47 C38 39 50 38 60 41 C70 43 78 40 85 33 L97 17 L99 11 L103 16 C108 19 114 25 118 31 C119 35 115 37 112 35 L103 31 C100 38 96 47 90 55 C84 63 74 62 64 61 C54 61 46 64 40 60 C35 57 33 52 35 47 Z"/>
+  <path fill="#2b1d12" d="M98 12 C90 15 82 25 76 38 C82 37 87 33 90 29 C94 24 97 19 98 12 Z"/>
+  <path d="M68 40 L73 52 L68 61" fill="none" stroke="#2b241b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="#23452f" d="M68 14 C58 17 50 25 38 26 C28 27 20 23 11 27 C19 31 24 35 34 38 C44 42 56 44 71 43 C76 36 77 24 74 16 Z"/>
+  <path fill="#173322" d="M66 18 C58 25 48 31 30 33 C42 36 54 37 64 34 Z"/>
+  <path fill="#23452f" d="M64 14 C62 6 68 1 75 3 C81 5 83 10 82 15 C78 19 70 20 64 14 Z"/>
+  <path fill="#f0d3b0" d="M76 7 C80 7 82 11 81 14 C78 16 75 14 75 11 Z"/>
+  <path d="M73 26 L84 33 L92 30" fill="none" stroke="#173322" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="106" cy="23" r="1.6" fill="#1d130b"/>
+</svg>

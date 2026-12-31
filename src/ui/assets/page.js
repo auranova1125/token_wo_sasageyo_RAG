@@ -1,4 +1,10 @@
 () => {
+  // 디자인이 밝은 화면 하나뿐이라, 어두운 모드에서는 답변이 바탕에 묻힌다.
+  const dark = window.matchMedia("(prefers-color-scheme: dark)");
+  const stayLight = () => document.body.classList.remove("dark");
+  stayLight();
+  dark.addEventListener("change", () => setTimeout(stayLight));
+
   let selected = null; // 인용 번호를 눌러 고른 출처의 요소 ID
 
   const panel = () => document.querySelector(".sidebar.right");
@@ -64,6 +70,21 @@
     },
     true,
   );
+
+  // 대기 문구는 화면에서만 바꾼다. 서버를 반복해서 부르지 않는다.
+  const waitingTexts = WAITING_TEXTS;
+  let shownAt = null; // 대기 문구가 처음 보인 시각
+  setInterval(() => {
+    const waiting = document.querySelector("#chat .waiting");
+    if (!waiting) {
+      shownAt = null;
+      return;
+    }
+    shownAt ??= Date.now();
+    const turn = Math.floor((Date.now() - shownAt) / 2500);
+    const text = waitingTexts[turn % waitingTexts.length];
+    if (waiting.textContent !== text) waiting.textContent = text;
+  }, 200);
 
   // 복사한 답변에는 화면용 링크와 물결표 표기 대신 원래 글자를 넣는다.
   const write = navigator.clipboard?.writeText.bind(navigator.clipboard);

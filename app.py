@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 from datetime import datetime
 from html import escape
 from unicodedata import normalize
@@ -15,10 +16,12 @@ from src.ui import theme
 
 logger = logging.getLogger("src.ui.app")
 
-TITLE_LENGTH = 16
+TITLE_LENGTH = 11  # 더 길면 방 목록에서 뒤에 붙는 시각이 잘린다.
 
 # 답변을 기다리는 방. 방을 옮겨도 남아 있도록 화면이 아니라 서버에 둔다.
 waiting: dict[str, dict] = {}
+# 실패해서 입력창에 되돌려 줄 질문
+failed: dict[str, str] = {}
 
 
 def show_text(text: str) -> str:
@@ -53,10 +56,24 @@ def show_chat(thread_id: str) -> list[dict]:
         chat.append(
             {
                 "role": "assistant",
-                "content": f'<span class="waiting">{theme.WAITING}</span>',
+                "content": f'<span class="waiting">{theme.WAITING[0]}</span>',
             }
         )
     return chat
+
+
+def show_progress(thread_id: str) -> str:
+    """기다리는 방이면 질문을 보낸 뒤 지난 시간에 맞는 위치부터 막대를 움직인다."""
+    pending = waiting.get(thread_id)
+    if pending is None:
+        return ""
+    elapsed = time.monotonic() - pending["started"]
+    return (
+        f'<div class="march" style="--elapsed:-{elapsed:.1f}s">'
+        '<div class="track"><div class="fill"></div>'
+        f'<div class="rider">{theme.RIDER_SVG}</div></div>'
+        f'<p class="note">{theme.WAITING_NOTE}</p></div>'
+    )
 
 
 def source_position(source: dict) -> str:
@@ -124,6 +141,7 @@ def show_rooms(thread_id: str) -> dict:
 def render(thread_id: str, search: str):
     return (
         show_chat(thread_id),
+        show_progress(thread_id),
         show_sources(thread_id, search),
         show_rooms(thread_id),
     )
@@ -131,6 +149,8 @@ def render(thread_id: str, search: str):
 
 def open_room(thread_id: str):
     """방을 연다. 앞 방에서 쓰던 출처 검색어는 지운다."""
+    # 다른 방을 보는 동안 실패한 질문은 입력창에 되돌리지 않는다.
+    failed.pop(thread_id, None)
     return thread_id, "", *render(thread_id, "")
 
 
@@ -148,6 +168,7 @@ def begin(text: str, thread_id: str):
         "question": question,
         "answered": len(messages),
         "sent_at": datetime.now(KST),
+        "started": time.monotonic(),
         "ready": True,
     }
     return "", thread_id
@@ -164,9 +185,17 @@ def run_question(thread_id: str | None) -> None:
     except Exception:
         # 예외를 다시 던지면 Gradio가 다음 순서인 화면 갱신을 부르지 않는다.
         logger.exception("질문 처리에 실패했습니다. thread_id=%s", thread_id)
+        failed[thread_id] = pending["question"]
         gr.Warning(theme.FAILED)
     finally:
         waiting.pop(thread_id, None)
+
+
+def finish(thread_id: str, search: str, text: str):
+    """지금 보고 있는 방을 다시 그린다. 질문이 실패했으면 입력창에 되돌린다."""
+    question = failed.pop(thread_id, None)
+    box = question if question and not text.strip() else gr.skip()
+    return box, *render(thread_id, search)
 
 
 with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
@@ -174,6 +203,7 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
     sent_id = gr.State()
 
     with gr.Sidebar(position="left"):
+        gr.HTML(theme.EMBLEM_SVG, elem_id="mark")
         new = gr.Button(theme.NEW_CHAT, elem_id="new")
         rooms = gr.Radio([], label=theme.ROOMS, elem_id="rooms")
     with gr.Sidebar(position="right", open=False):
@@ -190,6 +220,7 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
             buttons=["copy"],
             placeholder=f"<div id='hello'>{theme.HELLO}</div>",
         )
+        progress = gr.HTML(elem_id="progress")
         box = gr.Textbox(
             elem_id="box",
             show_label=False,
@@ -198,7 +229,7 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
             max_lines=5,
         )
 
-    view = [chat, sources, rooms]
+    view = [chat, progress, sources, rooms]
     room_view = [current_id, search, *view]
     demo.load(open_new, None, room_view, show_progress="hidden")
     new.click(open_new, None, room_view, show_progress="hidden")
@@ -233,13 +264,17 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
         concurrency_limit=None,
         trigger_mode="multiple",
     ).then(
-        render,
-        [current_id, search],
-        view,
+        finish,
+        [current_id, search, box],
+        [box, *view],
         show_progress="hidden",
         trigger_mode="multiple",
     )
 
 
 if __name__ == "__main__":
-    demo.launch(js=theme.PAGE_JS)
+    demo.launch(
+        theme=gr.themes.Base(primary_hue="green", neutral_hue="stone"),
+        css=theme.CSS,
+        js=theme.PAGE_JS,
+    )

@@ -1,6 +1,8 @@
-"""채팅 화면에 쓰는 문구와 정적 파일."""
+"""채팅 화면에 쓰는 문구와 디자인 파일."""
 
+import json
 from pathlib import Path
+from urllib.parse import quote
 
 ASSETS = Path(__file__).resolve().parent / "assets"
 
@@ -9,7 +11,13 @@ NEW_CHAT = "새 채팅"
 ROOMS = "최근 대화방"
 HELLO = "궁금한 사업의 이름과 함께 질문해 보세요"
 ASK_HERE = "질문을 입력하세요"
-WAITING = "단서를 모으는 중..."
+# 답변 자리에서 차례로 바꿔 가며 보여준다.
+WAITING = [
+    "단서를 모으는 중...",
+    "문서를 살펴보는 중...",
+    "근거를 확인하는 중...",
+]
+WAITING_NOTE = "답변을 만들고 있어요. 잠시만 기다려 주세요."
 FAILED = "오류로 인하여 벽 밖을 나가지 못함<br>잠시 후 다시 보내 주세요."
 
 SOURCES = "출처"
@@ -19,4 +27,16 @@ NO_SOURCES = "아직 인용한 출처가 없습니다."
 NO_MATCH = "검색 결과가 없습니다."
 NO_POSITION = "문서 정보"
 
-PAGE_JS = (ASSETS / "page.js").read_text(encoding="utf-8")
+
+def read_asset(name: str) -> str:
+    return (ASSETS / name).read_text(encoding="utf-8")
+
+
+EMBLEM_SVG = read_asset("emblem.svg")
+RIDER_SVG = read_asset("rider.svg")
+CSS = read_asset("theme.css").replace(
+    "LANDSCAPE", f"data:image/svg+xml,{quote(read_asset('landscape.svg'))}"
+)
+PAGE_JS = read_asset("page.js").replace(
+    "WAITING_TEXTS", json.dumps(WAITING, ensure_ascii=False)
+)
