@@ -1,13 +1,30 @@
 """에이전트가 SQLite에 저장한 대화를 화면에 필요한 모양으로 읽는다."""
 
+import logging
 from datetime import datetime
 from pathlib import Path
 
+from chromadb.errors import ChromaError
+from langchain_core.messages.content import ImageContentBlock
 from langgraph.types import StateSnapshot
+from PIL import Image
 
 from src.agent.pipeline import Agent, run_agent
+from src.rag.context import read_image
 
 _agent: Agent | None = None
+
+_FIELD_LABELS = {
+    "project_name": "사업명",
+    "organization": "발주 기관",
+    "budget": "예산",
+    "notice_id": "공고번호",
+    "notice_round": "공고 차수",
+    "published_date": "공고일",
+    "bid_start_date": "입찰 시작",
+    "bid_end_date": "입찰 마감",
+    "file_name": "파일명",
+}
 
 
 def connect(agent: Agent) -> None:
@@ -69,6 +86,51 @@ def load_conversation(thread_id: str) -> tuple[list[dict], list[dict]]:
             }
         )
     return messages, sorted(sources, key=lambda source: int(source["id"][1:]))
+
+
+def read_source_content(thread_id: str, number: str) -> str | ImageContentBlock | None:
+    """현재 대화에서 선택한 출처 하나만 DB에서 읽는다. 모델 호출은 필요 없다."""
+    source = _snapshot(thread_id).values.get("source_registry", {}).get(number)
+    if source is None:
+        return None
+    tool = _agent.tool
+    try:
+        row = tool.read_source(source)
+        if row is None:
+            return None
+        if source["evidence_type"] == "metadata":
+            lines = []
+            for field in tool.config.context.metadata_fields:
+                value = row["metadata"].get(field)
+                if value is None or field == "file_name":
+                    continue
+                if field == "budget":
+                    value = f"{value:,}원"
+                elif isinstance(value, list):
+                    value = ", ".join(value)
+                lines.append(f"{_FIELD_LABELS.get(field, field)}: {value}")
+            return "\n".join(lines)
+        if row["block_id"] != source["block_id"]:
+            return None
+        if source["evidence_type"] == "image":
+            path = (
+                tool.config.context.image_directory
+                / row["document_id"]
+                / row["content"]
+            )
+            return read_image(path, project_root=tool.config.project_root)
+        return row["content"]
+    except (
+        ChromaError,
+        OSError,
+        ValueError,
+        LookupError,
+        TypeError,
+        RuntimeError,
+        Image.DecompressionBombError,
+    ):
+        logging.getLogger(__name__).exception("출처 조회 실패: %s", number)
+        return None
 
 
 def ask(question: str, thread_id: str) -> None:

@@ -69,7 +69,7 @@ def model_attributes(block_type: str, content: str, attributes: dict) -> dict:
     return result
 
 
-def _read_image(image_path: Path, *, project_root: Path) -> ImageContentBlock:
+def read_image(image_path: Path, *, project_root: Path) -> ImageContentBlock:
     """로컬 이미지의 실제 형식과 읽기 가능 여부를 확인하고 원본 바이트를 인코딩한다."""
     if image_path.is_absolute():
         raise ValueError("이미지 경로는 프로젝트 기준 상대 경로여야 합니다.")
@@ -172,7 +172,7 @@ def build_context(
                 config.image_directory / chunk["document_id"] / chunk["content"]
             )
             try:
-                image = _read_image(image_path, project_root=project_root)
+                image = read_image(image_path, project_root=project_root)
             except (OSError, ValueError, Image.DecompressionBombError) as error:
                 log_event(
                     __name__,

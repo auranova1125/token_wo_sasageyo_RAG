@@ -28,6 +28,7 @@ FIND_HERE = "번호, 파일명, 위치"
 NO_SOURCES = "아직 인용한 출처가 없습니다."
 NO_MATCH = "검색 결과가 없습니다."
 NO_POSITION = "문서 정보"
+SOURCE_UNAVAILABLE = "이 출처의 원문을 확인할 수 없습니다."
 
 
 def read_asset(name: str) -> str:

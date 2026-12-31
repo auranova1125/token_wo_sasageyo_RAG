@@ -95,7 +95,20 @@ def source_position(source: dict) -> str:
     return ", ".join(parts) or theme.NO_POSITION
 
 
-def show_sources(thread_id: str, search: str) -> str:
+def source_body(thread_id: str, number: str) -> str:
+    """선택한 출처의 원문을 텍스트 또는 이미지로 표시한다."""
+    content = conversations.read_source_content(thread_id, number)
+    if not content:
+        return f'<p class="source-body">{theme.SOURCE_UNAVAILABLE}</p>'
+    if isinstance(content, str):
+        return f'<div class="source-body">{escape(content)}</div>'
+    return (
+        f'<img class="source-body" alt="{number} 원본 이미지" '
+        f'src="data:{content["mime_type"]};base64,{content["base64"]}">'
+    )
+
+
+def show_sources(thread_id: str, search: str, *, selected: str = "") -> str:
     """현재 방의 출처에서 검색어의 낱말이 모두 들어 있는 항목만 보여준다."""
     _, sources = conversations.load_conversation(thread_id)
     if not sources:
@@ -103,18 +116,33 @@ def show_sources(thread_id: str, search: str) -> str:
     # 파일명은 한글 자모가 풀려 저장되기도 하므로 같은 형태로 맞춰 비교한다.
     words = normalize("NFC", search).casefold().split()
     items = []
+    has_match = False
     for source in sources:
         position = source_position(source)
         text = f"{source['id']} {source['file_name']} {position}"
         text = normalize("NFC", text).casefold()
-        if all(word in text for word in words):
-            number = escape(source["id"])
-            items.append(
-                f'<div class="src" id="source-{number}"><b>{number}</b> '
-                f"{escape(source['file_name'])}<br>"
-                f"<small>{escape(position)}</small></div>"
-            )
-    return "".join(items) or f'<p class="empty">{theme.NO_MATCH}</p>'
+        # 검색에서 숨긴 출처도 답변의 인용 미리보기에서 읽을 수 있게 남긴다.
+        matched = all(word in text for word in words)
+        has_match |= matched
+        hidden = "" if matched else " hidden"
+        number = source["id"]
+        expanded = matched and source["id"] == selected
+        body = source_body(thread_id, number) if expanded else ""
+        number = escape(number)
+        items.append(
+            f'<div class="src" id="source-{number}"{hidden}>'
+            f'<button type="button" aria-expanded="{str(expanded).lower()}"><b>{number}</b>'
+            f"<span>{escape(source['file_name'])}</span>"
+            f"<small>{escape(position)}</small></button>{body}</div>"
+        )
+    if not has_match:
+        items.append(f'<p class="empty">{theme.NO_MATCH}</p>')
+    return "".join(items)
+
+
+def select_source(thread_id: str, search: str, event: gr.EventData) -> str:
+    """대화방의 출처 목록에서 선택한 항목만 펼친다."""
+    return show_sources(thread_id, search, selected=event.number)
 
 
 def room_label(title: str, last_time: datetime) -> str:
@@ -244,7 +272,18 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
         search = gr.Textbox(
             label=theme.FIND_SOURCE, placeholder=theme.FIND_HERE, elem_id="find"
         )
-        sources = gr.HTML(elem_id="sources")
+        sources = gr.HTML(
+            elem_id="sources",
+            js_on_load="""
+            element.addEventListener("click", event => {
+              const button = event.target.closest(".src button");
+              if (!button) return;
+              const expanded = button.getAttribute("aria-expanded") === "true";
+              const number = button.parentElement.id.replace("source-", "");
+              trigger("click", {number: expanded ? "" : number});
+            });
+            """,
+        )
     with gr.Column(elem_id="stage"):
         # 출처 버튼과 인용 번호를 누르는 동작은 assets/page.js에 있다.
         gr.Button(theme.SOURCES, elem_id="open-src")
@@ -275,6 +314,13 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
     # input 이벤트는 백스페이스로 지우거나 붙여넣을 때 오지 않아 change를 쓴다.
     search.change(
         show_sources,
+        [current_id, search],
+        sources,
+        show_progress="hidden",
+        trigger_mode="always_last",
+    )
+    sources.click(
+        select_source,
         [current_id, search],
         sources,
         show_progress="hidden",

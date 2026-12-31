@@ -29,6 +29,55 @@
     }
   };
 
+  // 채팅의 스크롤 영역 밖에서도 보이도록 미리보기 하나를 화면에 고정한다.
+  const citation = 'a[href*="#source-S"]';
+  const preview = document.createElement("div");
+  preview.id = "source-preview";
+  preview.setAttribute("role", "tooltip");
+  preview.hidden = true;
+  document.body.append(preview);
+  let activeLink = null;
+  const hidePreview = () => {
+    activeLink?.removeAttribute("aria-describedby");
+    activeLink = null;
+    preview.hidden = true;
+  };
+  const showPreview = (event) => {
+    const link = event.target.closest(citation);
+    if (!link || event.pointerType === "touch" || link === activeLink) return;
+    const source = document.getElementById(link.hash.slice(1));
+    if (!source) return;
+    hidePreview();
+    activeLink = link;
+    const position = document.createElement("small");
+    position.textContent = source.querySelector("small").textContent;
+    const number = source.querySelector("b").textContent;
+    preview.replaceChildren(`[${number}] ${source.querySelector("span").textContent}`, position);
+    preview.hidden = false;
+    link.setAttribute("aria-describedby", preview.id);
+
+    const rect = link.getBoundingClientRect();
+    const gap = 8;
+    const left = rect.left + (rect.width - preview.offsetWidth) / 2;
+    const rightLimit = window.innerWidth - preview.offsetWidth - 12;
+    preview.style.left = `${Math.max(12, Math.min(left, rightLimit))}px`;
+    const above = rect.top - preview.offsetHeight - gap;
+    const bottomLimit = window.innerHeight - preview.offsetHeight - gap;
+    const top = above > gap ? above : Math.min(rect.bottom + gap, bottomLimit);
+    preview.style.top = `${Math.max(gap, top)}px`;
+  };
+  document.addEventListener("pointerover", showPreview);
+  document.addEventListener("focusin", showPreview);
+  document.addEventListener("pointerout", (event) => {
+    if (activeLink?.contains(event.target)) hidePreview();
+  });
+  document.addEventListener("focusout", hidePreview);
+  document.addEventListener("scroll", hidePreview, true);
+  window.addEventListener("resize", hidePreview);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hidePreview();
+  });
+
   // 목록을 서버에서 다시 그려도 고른 출처의 표시를 유지한다.
   const mark = () => {
     for (const item of document.querySelectorAll("#sources .src")) {
@@ -57,9 +106,11 @@
   const scrollToSelected = (id, tries = 50) => {
     if (id !== selected) return;
     const item = document.getElementById(id);
-    if (item) {
+    if (item && !item.hidden) {
       mark();
-      item.scrollIntoView({ behavior: "smooth", block: "center" });
+      const button = item.querySelector("button");
+      if (button.getAttribute("aria-expanded") !== "true") button.click();
+      button.scrollIntoView({ behavior: "smooth", block: "center" });
     } else if (tries) {
       setTimeout(() => scrollToSelected(id, tries - 1), 100);
     }
@@ -76,17 +127,24 @@
       ) {
         closePanel(document.querySelector(".sidebar.open"));
       }
-      const link = event.target.closest('a[href*="#source-S"]');
+      hidePreview();
+      const link = event.target.closest(citation);
       if (link) {
         event.preventDefault();
         event.stopPropagation();
-        selected = link.getAttribute("href").split("#")[1];
+        selected = link.hash.slice(1);
         watchSources();
         openPanel();
         clearSearch();
         scrollToSelected(selected);
       } else if (event.target.closest("#open-src")) {
         openPanel();
+      } else if (event.target.closest("#sources .src button")) {
+        const item = event.target.closest(".src");
+        const expanded = item.querySelector("button").getAttribute("aria-expanded");
+        selected = expanded === "true" ? null : item.id;
+        watchSources();
+        mark();
       } else if (event.target.closest("#rooms, #new")) {
         selected = null; // 다른 방의 같은 번호가 표시되지 않게 한다.
         if (mobile.matches) closePanel(document.querySelector(".sidebar.open"));
