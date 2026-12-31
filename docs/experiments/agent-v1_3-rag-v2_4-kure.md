@@ -1,14 +1,12 @@
-# Agent 1.3 + RAG 2.4 · KURE 임베딩 비교
+# Agent 1.3 + RAG 2.4 · KURE 색인 검증
 
-실험 D · 비교 기준 Terra 실험 C · 인덱스 `vector_store_06_kure` · [검증 노트북](../../notebooks/experiments/agent/agent-v1_3-rag-v2_4-kure.ipynb)
+[노트북](../../notebooks/experiments/agent/agent-v1_3-rag-v2_4-kure.ipynb) · [로컬 질답과 평가](https://github.com/auranova1125/token_wo_sasageyo_RAG/issues/43)
 
-## 현재 검증 범위
+`main`의 파싱 결과 98건을 그대로 사용했다. 본문 500자, 중첩 50자, 일반 표 3,000자 상한과 헤더 반복, 표·일정표·도식의 섹션 가중치 0.5를 유지했다. 이미지 청크에는 기존 캡션을 사용했다. 문서와 질문 모두 [KURE-v1](https://huggingface.co/nlpai-lab/KURE-v1)의 같은 리비전으로 1,024차원 벡터를 만들고 코사인 거리로 검색한다.
 
-Luna 파싱본 98건을 사용해 KURE 토크나이저의 입력 길이와 표 분할 후 근거 보존을 확인했다. Terra 파싱본, 실험 C의 실행 기록과 GCP L4 실행 결과가 준비되면 아래 절차로 C·D를 비교한다.
+## 입력 검증
 
-한국어 원문과 캡션은 별도의 접두사 없이 입력한다. `nlpai-lab/KURE-v1`의 리비전 `713cb98d202144a8b153da9fe023a4304a7fd097`에서 토크나이저의 최대 입력 길이 8,192와 특수 토큰 2개를 확인했다. 모델의 출력 차원은 1,024다. [모델 사양](https://huggingface.co/nlpai-lab/KURE-v1)
-
-| 블록 유형 | 청크 수 | 토큰 중앙값 | 최대 토큰 |
+| 유형 | 청크 수 | 토큰 중앙값 | 최대 토큰 |
 | --- | ---: | ---: | ---: |
 | 본문 | 46,897 | 20 | 351 |
 | 일반 표 | 9,583 | 275 | 2,104 |
@@ -16,29 +14,22 @@ Luna 파싱본 98건을 사용해 KURE 토크나이저의 입력 길이와 표 �
 | 도식 | 85 | 123 | 940 |
 | 이미지 캡션 | 224 | 69.5 | 178 |
 
-전체 56,845개 청크에서 입력 한도 초과는 0건이었다. 일반 표 150개가 분할됐다. 독립 질문과 연속 대화의 표 근거 참조 16건 모두에서 정답 구절을 확인했다. 그중 Q12의 F078-b0198은 정답 구절이 여러 청크에 걸쳐 있어 한 청크만 검색하면 일부 근거가 빠질 수 있다. 실제 검색 순위와 전체 근거 확보 여부를 별도로 확인한다.
+특수 토큰을 포함해 56,845개 모두 8,192토큰 이내다. 분할된 표는 150개다. 평가에서 지정한 표 근거 16건의 인용 구절은 모두 남았다. Q12의 표 `F078-b0198`은 4개 청크로 나뉘었고, 필요한 구절이 여러 청크에 걸쳐 있다. 이 문항은 표를 한 번 찾더라도 일부 근거가 빠질 수 있다.
 
-## 실행 조건
+## 적재 결과
 
-문서 본문은 500자·중첩 50자, 일반 표는 3,000자를 기준으로 분할한다. 표·일정표·도식은 본문과 섹션 벡터를 1:0.5로 결합한다. KURE 벡터를 정규화하고 코사인 거리로 검색한다. 문서 적재는 CUDA, 질문 임베딩은 CPU를 사용한다.
+L4에서 적재와 색인 확인에 864.9초가 걸렸다. 청크당 1,024차원이며, 임베딩 실패는 0건이다. PyTorch의 최대 할당량은 3.90GiB, 최대 예약량은 21.73GiB였다. 저장한 98개 문서의 해시가 입력과 일치했다. 정렬한 청크 ID 56,845개를 줄바꿈으로 연결한 SHA-256도 `main`의 `vector_store_04_split_tables`와 동일했다.
 
-실험용 경로는 `data/terra/parsed/`, `data/terra/images/`, `evaluation/terra/questions.json`, `evaluation/terra/agent_questions.json`이다. 마지막 파일은 8개 시나리오 21턴을 담는다. #40·#41의 실제 경로에 따라 [적재](../../configs/data_pipeline_kure.yaml), [검색](../../configs/rag_kure.yaml), [평가](../../configs/evaluation_kure.yaml) 설정을 맞춘다.
+`d731020cb73e6e27117fd3ac4a3e20707c5685de1dfd5d2cf1b53f4bc6ab42ad`
+
+## 적재와 확인
+
+[적재 설정](../../configs/data_pipeline_kure.yaml)에서 `data/parsed/`를 읽어 `data/vector_store_05_kure/`에 저장한다. GPU에서는 토큰 길이가 가까운 입력을 한 묶음으로 처리하고 원래 행에 벡터를 연결한다. 질답 중 질문 임베딩은 CPU에서 실행해 GPU를 Qwen에 할당한다.
 
 ```bash
 uv sync --locked --extra kure
-uv run --extra kure python -c 'from huggingface_hub import snapshot_download; from src.common.kure import KURE_MODEL, KURE_REVISION; snapshot_download(KURE_MODEL, revision=KURE_REVISION)'
-uv run --extra kure python -m src.evaluation.kure audit
-uv run --extra kure python -m src.evaluation.kure build
+uv run --locked --extra kure python -c 'from huggingface_hub import snapshot_download; from src.common.kure import KURE_MODEL, KURE_REVISION; snapshot_download(KURE_MODEL, revision=KURE_REVISION)'
+HF_HUB_OFFLINE=1 uv run --locked --extra kure python -m src.evaluation.kure build
 ```
 
-`audit`은 토큰 길이와 원문 구절을 확인한다. `build`는 L4에서 적재 시간과 최대 GPU 메모리, 문서 해시, 청크 수, 모델 리비전을 기록한다. 로컬로 DB 전체를 복사한 다음 아래 단계에서 Terra를 사용한다.
-
-```bash
-uv run --extra kure python -m src.evaluation.kure run
-uv run --extra kure python -m src.evaluation.kure score
-uv run --extra kure python -m src.evaluation.kure compare --reference artifacts/experiments/terra_c/comparison.json
-```
-
-`run`은 독립 30문항과 대화 21턴 질답을 저장하고 `score`는 저장한 결과를 채점한다. `compare`는 C의 첫 검색에서 기록한 검색어와 문서 범위, 유형 조건을 고정한다. C는 당시 순위를 복원하고 D는 KURE로 재검색한 후보를 Terra로 리랭킹한다. 이 세 명령은 각각 필요한 자료를 OpenAI API에 전송하며 사용료가 발생한다.
-
-결과는 `artifacts/experiments/kure_d/` 아래에 저장한다. `fixed_search.json`에는 검색어별 순위, RRF, 유형 보강, 리랭킹 후의 근거 순위와 누락 항목이 있다. `comparison.json`은 실제 질답과 채점의 실행 ID를 연결한다. 고정 검색 결과와 에이전트가 직접 선택한 재검색 결과는 구분해서 해석한다.
+`artifacts/experiments/kure/`의 `input_audit.json`은 입력 길이와 근거 확인 결과, `build.json`은 적재 시간과 GPU 메모리, 색인 설정을 담는다. 로컬에서 노트북을 실행할 때는 두 DB의 `chroma.sqlite3`와 위 기록이 필요하다.

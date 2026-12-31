@@ -54,7 +54,7 @@ def encoder(device: str):
     )
     if (
         model.max_seq_length != KURE_LIMIT
-        or model.get_sentence_embedding_dimension() != KURE_DIMENSIONS
+        or model.get_embedding_dimension() != KURE_DIMENSIONS
     ):
         raise ValueError("KURE 모델의 최대 입력 길이 또는 벡터 차원이 다릅니다.")
     return model

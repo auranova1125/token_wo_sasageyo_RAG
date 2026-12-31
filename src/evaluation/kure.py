@@ -1,6 +1,7 @@
-"""실험 D의 입력 검증, KURE 인덱스 구축과 Terra 평가."""
+"""기존 문서와 청킹 규칙으로 KURE 인덱스를 구축하고 검증한다."""
 
 from argparse import ArgumentParser
+from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
 
@@ -14,12 +15,11 @@ from src.data_pipeline.embedding import build_embedding_text
 from src.data_pipeline.pipeline import run_pipeline
 from src.rag.config import load_config as load_rag_config
 
-from .agent import load_dialogues, run_agent_experiment
+from .agent import load_dialogues
 from .config import load_config
 from .dataset import load_questions
 from .execution import inspect_index, load_corpus
-from .pipeline import evaluate_experiment
-from .results import load_json, save_json
+from .results import save_json
 from .retrieval import match_retrieval_reference, reference_block
 
 
@@ -106,14 +106,16 @@ def validate_inputs(config, data, rag):
         raise ValueError("KURE 적재와 검색 설정이 일치하지 않습니다.")
     documents = load_corpus(data.input_path)
     if len(documents) != 98:
-        raise ValueError(f"Terra 문서 98개가 필요합니다. 실제 {len(documents)}개")
+        raise ValueError(f"기존 RFP 98개가 필요합니다. 실제 {len(documents)}개")
     questions = load_questions(
         config.questions_path, documents_directory=data.input_path
     )
-    dialogues = config.questions_path.with_name("agent_questions.json")
+    dialogues = config.questions_path.with_name("agent_questions_v2.json")
     turns, _, _ = load_dialogues(dialogues, documents)
-    if len(questions) != 30 or len(turns) != 21:
-        raise ValueError("평가 대상은 독립 30문항과 연속 대화 21턴입니다.")
+    if len(questions) != 30 or len(turns) != 27:
+        raise ValueError(
+            "평가 대상은 독립 30문항과 연속 대화 21턴과 출처 조회 6턴입니다."
+        )
     return documents, dialogues, pd.concat([questions, turns], ignore_index=True)
 
 
@@ -128,6 +130,8 @@ def build_index(data, rag, documents, directory: Path, questions):
         raise ValueError(
             "일반 표 이외의 입력이 한도를 넘었습니다. input_audit.json을 확인하세요."
         )
+    if any(not row["complete"] for row in audit["table_evidence"]):
+        raise ValueError("분할된 표에서 누락된 근거를 확인하세요.")
     cuda = data.embedding.device == "cuda"
     if cuda:
         torch.cuda.reset_peak_memory_stats()
@@ -162,61 +166,32 @@ def build_index(data, rag, documents, directory: Path, questions):
     )
 
 
-def run_experiments(config, dialogues, directory, *, score=False):
-    """질답을 저장하고 명시한 경우에만 별도로 채점한다."""
-    record = directory / "comparison.json"
-    ids = load_json(record) if record.exists() else {}
-    for name, path in (("independent", None), ("dialogues", dialogues)):
-        if score and name not in ids:
-            raise ValueError(f"{name} 질답 기록이 없습니다.")
-        if name not in ids:
-            run = run_agent_experiment(config, dialogue_path=path, progress=print)
-            ids[name] = {"experiment_id": run.name}
-            save_json(record, ids)
-        if score and "evaluation_id" not in ids[name]:
-            run = config.output_directory / ids[name]["experiment_id"]
-            evaluation = evaluate_experiment(
-                run, model=config.judge_model, progress=print
-            )
-            ids[name]["evaluation_id"] = evaluation.name
-            save_json(record, ids)
-    return ids
-
-
 def main():
-    parser = ArgumentParser(description="KURE 실험 D의 준비와 실행")
-    parser.add_argument("stage", choices=("audit", "build", "run", "score", "compare"))
-    parser.add_argument("--reference", type=Path, help="실험 C의 comparison.json")
+    parser = ArgumentParser(description="기존 문서의 KURE 인덱스 준비")
+    parser.add_argument("stage", choices=("audit", "build"))
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    config = load_config("configs/evaluation_kure.yaml", project_root=root)
+    config = load_config("configs/evaluation.yaml", project_root=root)
     data = load_data_config("configs/data_pipeline_kure.yaml", project_root=root)
     rag = load_rag_config(config.rag_config_path, project_root=root)
-    directory = config.output_directory / "kure_d"
+    rag = replace(
+        rag,
+        retrieval=replace(
+            rag.retrieval,
+            embedding_model=data.embedding.model,
+            persist_directory=data.storage.persist_directory,
+        ),
+    )
+    directory = config.output_directory / "kure"
     configure_logging(root / "artifacts/logs/kure.jsonl", logger_name="src")
-    documents, dialogues, questions = validate_inputs(config, data, rag)
+    documents, _, questions = validate_inputs(config, data, rag)
     if args.stage == "audit":
         save_json(
             directory / "input_audit.json",
             audit_inputs(documents, data.chunking, questions),
         )
-    elif args.stage == "build":
-        build_index(data, rag, documents, directory, questions)
-    elif args.stage == "compare":
-        from .embedding_comparison import compare_embeddings
-
-        if args.reference is None:
-            parser.error("compare에는 --reference로 실험 C의 기록을 지정하세요.")
-        compare_embeddings(config, rag, args.reference, directory)
     else:
-        from dotenv import load_dotenv
-
-        load_dotenv(root / ".env", override=False)
-        if args.stage == "score" and not (directory / "comparison.json").exists():
-            parser.error("먼저 실험 D 질답 결과를 준비하세요.")
-        print(
-            run_experiments(config, dialogues, directory, score=args.stage == "score")
-        )
+        build_index(data, rag, documents, directory, questions)
 
 
 if __name__ == "__main__":

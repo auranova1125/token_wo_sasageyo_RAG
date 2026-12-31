@@ -40,8 +40,12 @@ def test_kure_document_and_query_use_same_revision_without_api(tmp_path, monkeyp
         embedding=replace(data.embedding, device="cpu"),
     )
     result = run_pipeline(data)
-    rag = load_rag_config("configs/rag_kure.yaml", project_root=ROOT)
-    retrieval = replace(rag.retrieval, persist_directory=storage.persist_directory)
+    rag = load_rag_config("configs/rag.yaml", project_root=ROOT)
+    retrieval = replace(
+        rag.retrieval,
+        embedding_model=data.embedding.model,
+        persist_directory=storage.persist_directory,
+    )
     collection = open_collection(retrieval)
     assert collection.count() == len(result.chunks)
     assert collection.metadata["embedding_revision"] == kure.KURE_REVISION

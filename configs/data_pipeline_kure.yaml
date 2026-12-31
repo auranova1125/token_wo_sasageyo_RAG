@@ -1,4 +1,4 @@
-input_path: data/terra/parsed
+input_path: data/parsed
 chunking:
   chunk_size: 500
   chunk_overlap: 50
@@ -9,6 +9,6 @@ embedding:
   section_weight: 0.5
   device: cuda
 storage:
-  persist_directory: data/vector_store_06_kure
+  persist_directory: data/vector_store_05_kure
   collection_name: rfp_chunks
   distance_metric: cosine

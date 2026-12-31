@@ -253,9 +253,13 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
             sections[text] = _EmbeddingInput(-1, 0, text, count)
 
     dimensions = None
+    requests = [*inputs, *sections.values()]
+    if local:
+        # 길이가 비슷한 입력끼리 묶어 패딩을 줄인다. 구간 결합에는 원래 순서를 쓴다.
+        requests.sort(key=attrgetter("token_count"))
     session = nullcontext() if local else OpenAI(timeout=60.0, max_retries=2)
     with session as client:
-        for batch in _batches([*inputs, *sections.values()], config.batch_size):
+        for batch in _batches(requests, config.batch_size):
             try:
                 vectors = embed_texts(
                     [item.text for item in batch],
