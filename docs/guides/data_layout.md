@@ -45,12 +45,22 @@ data/
 | `data/vector_store_01_baseline/` | 기존 1,500자 DB. 독립 검색 실험에서 사용 |
 | `data/synthetic_examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
-실행 로그는 `artifacts/logs/`에 모은다. 파싱은 `parsing.jsonl`, 적재는 `data_pipeline.jsonl`, 질답은 `rag.jsonl`, 평가는 `evaluation.jsonl`에 기록한다.
-두 파일은 Git 추적에서 제외한다. RAG의 CLI·노트북 실행은 같은 파일에 누적하며 질문별 `run_id`로 구분한다.
+## 실행 결과
+
+| 경로 | 저장 내용 |
+| --- | --- |
+| `artifacts/logs/` | 파싱 `parsing.jsonl`, 적재 `data_pipeline.jsonl`, 질답 `rag.jsonl`, 평가 `evaluation.jsonl` |
+| `artifacts/agent/checkpoints.sqlite3` | 웹 UI와 에이전트 CLI의 대화방별 이력과 인용 출처 |
+| `artifacts/experiments/{실험 ID}/answers/` | 질문별 답변과 출처 기록인 `answers.json`과 `answers.md` |
+| `artifacts/experiments/{실험 ID}/evaluations/{평가 ID}/` | 채점 결과와 판정 이유를 담은 `evaluations.json`과 `evaluations.md` |
+
+질답 로그는 웹 UI·CLI·노트북에서 같은 파일에 누적하며 질문별 `run_id`로 구분한다. 실험별 저장 구조는 [평가 모듈 가이드](../../src/evaluation/MODULE_GUIDE.md)에서 확인할 수 있다.
 로그 형식과 조회는 [공통 모듈 가이드](../../src/common/MODULE_GUIDE.md)를 따른다.
 실행별 검색·컨텍스트·답변·오류를 추적하는 절차는 [로그 조회·분석 가이드](logging_guide.md)에 정리한다.
 
 ## git 추적 범위
+
+`artifacts/` 전체는 Git 추적에서 제외한다.
 
 `data/` 아래에서는 `synthetic_examples/`의 합성 JSON·HTML·질문 목록·이미지만 공유한다. 실제 원본·문서 목록·파싱 결과·추출 이미지와 모든 벡터 DB는 공유 대상에서 제외한다.
 
