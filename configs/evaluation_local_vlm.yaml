@@ -1,0 +1,5 @@
+questions_path: evaluation/questions.json
+documents_directory: data/parsed
+rag_config_path: configs/rag_local_vlm.yaml
+output_directory: artifacts/experiments
+judge_model: gpt-6-luna
