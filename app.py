@@ -5,15 +5,21 @@ import re
 import time
 from datetime import datetime
 from html import escape
+from pathlib import Path
 from unicodedata import normalize
 from uuid import uuid4
 
 import gradio as gr
+from dotenv import load_dotenv
 
-from src.common.logging_utils import KST
-from src.ui import sample as conversations
-from src.ui import theme
+from src.agent.pipeline import open_agent
+from src.common.logging_utils import KST, configure_logging
+from src.rag.config import load_config
+from src.ui import conversations, theme
 
+PROJECT_ROOT = Path(__file__).resolve().parent
+CONFIG_PATH = PROJECT_ROOT / "configs" / "rag.yaml"
+LOG_PATH = PROJECT_ROOT / "artifacts" / "logs" / "rag.jsonl"
 logger = logging.getLogger("src.ui.app")
 
 TITLE_LENGTH = 11  # 더 길면 방 목록에서 뒤에 붙는 시각이 잘린다.
@@ -272,9 +278,19 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
     )
 
 
+def main() -> None:
+    """에이전트를 한 번만 열고, 화면이 떠 있는 동안 함께 쓴다."""
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+    configure_logging(LOG_PATH, logger_name="src")
+    config = load_config(CONFIG_PATH, project_root=PROJECT_ROOT)
+    with open_agent(config) as agent:
+        conversations.connect(agent)
+        demo.launch(
+            theme=gr.themes.Base(primary_hue="green", neutral_hue="stone"),
+            css=theme.CSS,
+            js=theme.PAGE_JS,
+        )
+
+
 if __name__ == "__main__":
-    demo.launch(
-        theme=gr.themes.Base(primary_hue="green", neutral_hue="stone"),
-        css=theme.CSS,
-        js=theme.PAGE_JS,
-    )
+    main()
