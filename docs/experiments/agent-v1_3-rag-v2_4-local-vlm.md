@@ -1,6 +1,6 @@
 # Agent 1.3 + RAG 2.4 · 로컬 모델 검증
 
-[노트북](../../notebooks/experiments/agent/agent-v1_3-rag-v2_4-local-vlm.ipynb) · [KURE 색인 검증](agent-v1_3-rag-v2_4-kure.md) · [실행 설정](../../configs/rag_local_vlm.yaml)
+[답변 평가 보고서](agent-v1_3-rag-v2_4-local-vlm-judge.md) · [노트북](../../notebooks/experiments/agent/agent-v1_3-rag-v2_4-local-vlm.ipynb) · [KURE 색인 검증](agent-v1_3-rag-v2_4-kure.md) · [실행 설정](../../configs/rag_local_vlm.yaml)
 
 `main`의 최종 경로에서 임베딩은 KURE-v1, 메타데이터 필터와 질답 모델은 Qwen3-VL-8B-Instruct-FP8로 교체했다. 멀티쿼리, 유형별 RRF 보강, 리랭킹 후보 30개와 최종 10개, 최대 검색 4회, 인용 검수와 대화별 출처 번호를 유지했다. 평가 모델과 루브릭은 기존 `gpt-6-luna`와 [채점 기준](../../evaluation/rubrics.md)을 사용한다.
 
@@ -27,7 +27,7 @@
 
 첫 검색 지표는 기존 평가 코드에서 블록 근거가 있고 첫 검색 기록이 있는 문항을 대상으로 한다. 필터에서 중단돼 청크가 비어 있는 검색도 포함된다. 컨텍스트는 실제로 전달한 출처를 기준으로 집계한다. 대화의 프리시전은 출처가 있었던 3턴의 평균이다. 토큰은 로컬 Qwen 질답과 실패한 요청의 입력·출력 합계이며, 채점과 KURE 임베딩은 제외한다.
 
-독립 실행 ID는 `261231_1421_f1636213`, 대화와 출처 조회 실행 ID는 `261231_1426_8490f9e3`이다. 응답 행동과 답변 품질의 최종 판정은 채점 이후 확인한다.
+독립 실행 ID는 `261231_1421_f1636213`, 대화와 출처 조회 실행 ID는 `261231_1426_8490f9e3`이다. ChatGPT가 기존 루브릭으로 직접 판정한 응답 행동과 답변 품질은 [답변 평가 보고서](agent-v1_3-rag-v2_4-local-vlm-judge.md)에 기록했다.
 
 ## 검색과 응답에서 확인한 문제
 
