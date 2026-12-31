@@ -25,6 +25,17 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     elif not context.sources:
         answer = NO_EVIDENCE_ANSWER
     if not answer:
+        if any(
+            block["type"] == "text" and re.search(r"\bM\s*\+\s*\d+", block["text"])
+            for block in context.content
+        ):
+            question += (
+                "\n\n답변에 M 또는 M+n을 쓰면 M이 무엇을 기준으로 한 월인지 설명하세요. "
+                "문서가 M을 직접 정의하지 않으면 일정표의 첫 달이라는 점과 "
+                "구체적인 기준월은 확인되지 않는다는 점을 구분하세요. "
+                "본문에 계약 체결일 등 기간의 시작 기준이 있으면 해당 근거와 함께 밝히되, "
+                "명시된 연결 근거 없이 그 기준을 M의 정의로 단정하지 마세요."
+            )
         if action == "abstain":
             question += (
                 "\n\n검색한 자료에서 확인 가능한 부분만 출처와 함께 설명하고, "
