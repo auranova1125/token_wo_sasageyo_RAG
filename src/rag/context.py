@@ -58,10 +58,10 @@ def build_context(
     config: ContextConfig,
     *,
     project_root: Path,
-    document_citations: Mapping[str, str],
-    chunk_citations: Mapping[str, str],
+    document_citations: Mapping[str, str] | None = None,
+    chunk_citations: Mapping[str, str] | None = None,
 ) -> RagContext:
-    """호출자가 지정한 출처 ID로 이번에 추가할 텍스트·이미지·출처를 구성한다.
+    """텍스트·이미지·출처를 구성한다. 단일 검색은 문서 등장 순서와 청크 순위를 쓴다.
 
     문서와 청크의 ID를 따로 지정한다. 누락된 이미지는 안내를 남기고 다른 근거를 처리한다.
     """
@@ -70,7 +70,17 @@ def build_context(
         log_event(__name__, "context_built", source_count=0, image_count=0)
         return context
 
-    for chunk in document_rows(chunks, config):
+    documents = document_rows(chunks, config)
+    if document_citations is None:
+        document_citations = {
+            row["document_id"]: f"D{index}" for index, row in enumerate(documents, 1)
+        }
+    if chunk_citations is None:
+        chunk_citations = {
+            row.chunk_id: f"C{row.rank}" for row in chunks.itertuples(index=False)
+        }
+
+    for chunk in documents:
         if chunk["document_id"] not in document_citations:
             continue
         metadata = {

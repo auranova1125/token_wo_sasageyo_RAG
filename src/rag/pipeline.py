@@ -13,7 +13,7 @@ from src.common.logging_utils import log_event, log_run
 
 from .citation_review import review_citations
 from .config import ContextConfig, RagConfig
-from .context import build_context, document_rows
+from .context import build_context
 from .generation import generate_answer
 from .schemas import RagContext, RagResult, RagState
 from .search.multi_query import TOP_K
@@ -24,20 +24,7 @@ def build_ranked_context(
     chunks: pd.DataFrame, config: ContextConfig, *, project_root: Path
 ) -> RagContext:
     """단일 검색에서 문서 등장 순서와 원래 청크 순위로 출처 번호를 매긴다."""
-    documents = document_rows(chunks, config)
-    document_citations = {
-        row["document_id"]: f"D{index}" for index, row in enumerate(documents, 1)
-    }
-    chunk_citations = {
-        row.chunk_id: f"C{row.rank}" for row in chunks.itertuples(index=False)
-    }
-    return build_context(
-        chunks,
-        config,
-        project_root=project_root,
-        document_citations=document_citations,
-        chunk_citations=chunk_citations,
-    )
+    return build_context(chunks, config, project_root=project_root)
 
 
 @contextmanager

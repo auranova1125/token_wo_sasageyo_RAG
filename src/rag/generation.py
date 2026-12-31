@@ -4,15 +4,23 @@ import logging
 
 from langchain_core.messages import BaseMessage
 from langchain_openai import ChatOpenAI
+from openai import OpenAI
 
 from src.common.logging_utils import log_event
 from src.common.model import build_messages as prepare_messages
+from src.common.model import create_model as create_shared_model
 from src.common.model import generate_text
 
+from .config import GenerationConfig
 from .prompts import ANSWER_PROMPTS, PROMPT_VERSION, SYSTEM_PROMPT
 from .schemas import RagContext
 
 NO_EVIDENCE_ANSWER = "현재 제공된 자료에서 답변 근거를 확인할 수 없습니다."
+
+
+def create_model(config: GenerationConfig, *, client: OpenAI) -> ChatOpenAI:
+    """기존 실험에서 생성 설정으로 공통 모델을 준비한다."""
+    return create_shared_model(config.model, client=client)
 
 
 def build_messages(
