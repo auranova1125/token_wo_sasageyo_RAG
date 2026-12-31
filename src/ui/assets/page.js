@@ -1,0 +1,78 @@
+() => {
+  let selected = null; // 인용 번호를 눌러 고른 출처의 요소 ID
+
+  const panel = () => document.querySelector(".sidebar.right");
+  const openPanel = () => {
+    if (!panel().classList.contains("open")) {
+      panel().querySelector(".toggle-button").click();
+    }
+  };
+
+  // 목록을 서버에서 다시 그려도 고른 출처의 표시를 유지한다.
+  const mark = () => {
+    for (const item of document.querySelectorAll("#sources .src")) {
+      item.classList.toggle("hit", item.id === selected);
+    }
+  };
+  let watching = false;
+  const watchSources = () => {
+    if (watching) return;
+    watching = true;
+    new MutationObserver(mark).observe(document.querySelector("#sources"), {
+      childList: true,
+      subtree: true,
+    });
+  };
+
+  // 검색어가 남아 있으면 고른 출처가 숨겨질 수 있다.
+  const clearSearch = () => {
+    const search = document.querySelector("#find input, #find textarea");
+    if (search.value) {
+      search.value = "";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
+
+  const scrollToSelected = (id, tries = 50) => {
+    if (id !== selected) return;
+    const item = document.getElementById(id);
+    if (item) {
+      mark();
+      item.scrollIntoView({ behavior: "smooth", block: "center" });
+    } else if (tries) {
+      setTimeout(() => scrollToSelected(id, tries - 1), 100);
+    }
+  };
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = event.target.closest('a[href*="#source-S"]');
+      if (link) {
+        event.preventDefault();
+        event.stopPropagation();
+        selected = link.getAttribute("href").split("#")[1];
+        watchSources();
+        openPanel();
+        clearSearch();
+        scrollToSelected(selected);
+      } else if (event.target.closest("#open-src")) {
+        openPanel();
+      } else if (event.target.closest("#rooms, #new")) {
+        selected = null; // 다른 방의 같은 번호가 표시되지 않게 한다.
+      }
+    },
+    true,
+  );
+
+  // 복사한 답변에는 화면용 링크와 물결표 표기 대신 원래 글자를 넣는다.
+  const write = navigator.clipboard?.writeText.bind(navigator.clipboard);
+  if (write) {
+    navigator.clipboard.writeText = (text) =>
+      write(
+        text
+          .replace(/\[(\[S\d+\])\]\(#source-S\d+\)/g, "$1")
+          .replaceAll("&#126;", "~"),
+      );
+  }
+}

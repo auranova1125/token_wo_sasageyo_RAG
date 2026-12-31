@@ -1,7 +1,10 @@
 """RAG 채팅 화면의 실행 진입점. `uv run python app.py`로 연다."""
 
 import logging
+import re
 from datetime import datetime
+from html import escape
+from unicodedata import normalize
 from uuid import uuid4
 
 import gradio as gr
@@ -23,15 +26,28 @@ def show_text(text: str) -> str:
     return text.replace("~", "&#126;")
 
 
+def link_citations(answer: str, sources: list[dict]) -> str:
+    """답변의 [S1]을 출처 항목으로 가는 링크로 바꾼다. 목록에 없는 번호는 그대로 둔다."""
+    known = {source["id"] for source in sources}
+    return re.sub(
+        r"\[(S\d+)\]",
+        lambda found: (
+            f"[{found[0]}](#source-{found[1]})" if found[1] in known else found[0]
+        ),
+        answer,
+    )
+
+
 def show_chat(thread_id: str) -> list[dict]:
     """저장된 대화에 답변을 기다리는 질문을 덧붙인다."""
     # 대기 목록을 먼저 읽는다. 반대로 하면 그 사이 끝난 답변이 빠질 수 있다.
     pending = waiting.get(thread_id)
-    messages, _ = conversations.load_conversation(thread_id)
+    messages, sources = conversations.load_conversation(thread_id)
     chat = []
     for message in messages:
         chat.append({"role": "user", "content": show_text(message["question"])})
-        chat.append({"role": "assistant", "content": show_text(message["answer"])})
+        answer = link_citations(show_text(message["answer"]), sources)
+        chat.append({"role": "assistant", "content": answer})
     if pending and len(messages) == pending["answered"]:
         chat.append({"role": "user", "content": show_text(pending["question"])})
         chat.append(
@@ -41,6 +57,38 @@ def show_chat(thread_id: str) -> list[dict]:
             }
         )
     return chat
+
+
+def source_position(source: dict) -> str:
+    """섹션과 쪽 중 확인된 것만 보여준다."""
+    parts = [source["section"]] if source.get("section") else []
+    pages = [source.get("page_start"), source.get("page_end")]
+    pages = list(dict.fromkeys(str(page) for page in pages if page is not None))
+    if pages:
+        parts.append(f"{'~'.join(pages)}쪽")
+    return ", ".join(parts) or theme.NO_POSITION
+
+
+def show_sources(thread_id: str, search: str) -> str:
+    """현재 방의 출처에서 검색어의 낱말이 모두 들어 있는 항목만 보여준다."""
+    _, sources = conversations.load_conversation(thread_id)
+    if not sources:
+        return f'<p class="empty">{theme.NO_SOURCES}</p>'
+    # 파일명은 한글 자모가 풀려 저장되기도 하므로 같은 형태로 맞춰 비교한다.
+    words = normalize("NFC", search).casefold().split()
+    items = []
+    for source in sources:
+        position = source_position(source)
+        text = f"{source['id']} {source['file_name']} {position}"
+        text = normalize("NFC", text).casefold()
+        if all(word in text for word in words):
+            number = escape(source["id"])
+            items.append(
+                f'<div class="src" id="source-{number}"><b>{number}</b> '
+                f"{escape(source['file_name'])}<br>"
+                f"<small>{escape(position)}</small></div>"
+            )
+    return "".join(items) or f'<p class="empty">{theme.NO_MATCH}</p>'
 
 
 def room_label(title: str, last_time: datetime) -> str:
@@ -73,17 +121,21 @@ def show_rooms(thread_id: str) -> dict:
     )
 
 
-def render(thread_id: str):
-    return show_chat(thread_id), show_rooms(thread_id)
-
-
-def open_new():
-    thread_id = uuid4().hex
-    return thread_id, *render(thread_id)
+def render(thread_id: str, search: str):
+    return (
+        show_chat(thread_id),
+        show_sources(thread_id, search),
+        show_rooms(thread_id),
+    )
 
 
 def open_room(thread_id: str):
-    return thread_id, *render(thread_id)
+    """방을 연다. 앞 방에서 쓰던 출처 검색어는 지운다."""
+    return thread_id, "", *render(thread_id, "")
+
+
+def open_new():
+    return open_room(uuid4().hex)
 
 
 def begin(text: str, thread_id: str):
@@ -124,7 +176,14 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
     with gr.Sidebar(position="left"):
         new = gr.Button(theme.NEW_CHAT, elem_id="new")
         rooms = gr.Radio([], label=theme.ROOMS, elem_id="rooms")
+    with gr.Sidebar(position="right", open=False):
+        search = gr.Textbox(
+            label=theme.FIND_SOURCE, placeholder=theme.FIND_HERE, elem_id="find"
+        )
+        sources = gr.HTML(elem_id="sources")
     with gr.Column(elem_id="stage"):
+        # 출처 버튼과 인용 번호를 누르는 동작은 assets/page.js에 있다.
+        gr.Button(theme.SOURCES, elem_id="open-src")
         chat = gr.Chatbot(
             elem_id="chat",
             show_label=False,
@@ -139,7 +198,8 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
             max_lines=5,
         )
 
-    room_view = [current_id, chat, rooms]
+    view = [chat, sources, rooms]
+    room_view = [current_id, search, *view]
     demo.load(open_new, None, room_view, show_progress="hidden")
     new.click(open_new, None, room_view, show_progress="hidden")
     # 빠르게 여러 방을 눌러도 마지막에 고른 방이 열리게 한다.
@@ -147,12 +207,21 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
         open_room, rooms, room_view, show_progress="hidden", trigger_mode="always_last"
     )
 
+    # input 이벤트는 백스페이스로 지우거나 붙여넣을 때 오지 않아 change를 쓴다.
+    search.change(
+        show_sources,
+        [current_id, search],
+        sources,
+        show_progress="hidden",
+        trigger_mode="always_last",
+    )
+
     # 기본 trigger_mode는 앞 질문이 끝나기 전에 다른 방에서 보낸 질문을 건너뛴다.
     sent = box.submit(begin, [box, current_id], [box, sent_id], show_progress="hidden")
     sent.then(
         render,
-        current_id,
-        [chat, rooms],
+        [current_id, search],
+        view,
         show_progress="hidden",
         trigger_mode="multiple",
     )
@@ -165,12 +234,12 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
         trigger_mode="multiple",
     ).then(
         render,
-        current_id,
-        [chat, rooms],
+        [current_id, search],
+        view,
         show_progress="hidden",
         trigger_mode="multiple",
     )
 
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(js=theme.PAGE_JS)
