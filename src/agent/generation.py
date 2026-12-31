@@ -7,7 +7,7 @@ from langgraph.runtime import Runtime
 from src.rag.citation_review import review_citations
 from src.rag.generation import NO_EVIDENCE_ANSWER, generate_answer
 
-from .sources import UNAVAILABLE, lookup_sources, number_sources
+from .sources import lookup_sources, number_sources, resolve_display_citations
 from .state import AgentState, HistoryEntry, Turn
 
 
@@ -48,12 +48,11 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
             model=turn.model.answer_model,
             prompt_version=turn.tool.config.generation.prompt_version,
         )
+        answer = resolve_display_citations(answer, turn.evidence.restored_citations)
         if turn.tool.config.generation.citation_review:
             answer = review_citations(
                 state["standalone"], context, answer, model=turn.model.answer_model
             )
-        # 모델이 표시 번호를 직접 만들면 실제 인용으로 등록하지 않는다.
-        answer = re.sub(r"\[S\d+\]", UNAVAILABLE, answer)
     cited = turn.evidence.cited_sources(answer) if action != "clarify" else []
     display, mapping, registry = number_sources(
         answer, cited, state.get("source_registry", {})

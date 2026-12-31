@@ -138,6 +138,7 @@ def lookup_sources(state: AgentState, turn: Turn) -> tuple[str, str, str]:
             missing.append(f"{number}의 원문을 확인할 수 없습니다.")
             continue
         available[number] = restored
+        turn.evidence.restored_citations[number] = restored[0]
 
     log_event(
         __name__, "agent_source_lookup", requested=numbers, available=list(available)
@@ -190,3 +191,15 @@ def lookup_sources(state: AgentState, turn: Turn) -> tuple[str, str, str]:
         + "\n".join(prior)
     )
     return "answer", "", prompt
+
+
+def resolve_display_citations(draft: str, restored: dict[str, str]) -> str:
+    """이번 턴에 원문을 복원한 표시 번호만 검수용 D/C 번호로 되돌린다."""
+
+    def replace(match: re.Match) -> str:
+        internal = restored.get(match[1])
+        if internal is None:
+            return UNAVAILABLE
+        return f"[{internal}]"
+
+    return re.sub(r"\[(S\d+)\]", replace, draft)

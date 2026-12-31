@@ -2,6 +2,7 @@
 
 import json
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -100,7 +101,9 @@ def setup(monkeypatch, tmp_path):
     query_model = Mock()
     tool = rag.RagSearch(config, Mock(), collection, filter_, query_model, None)
     monkeypatch.setattr(
-        pipeline, "open_rag_search", lambda config: nullcontext((tool, model))
+        pipeline,
+        "open_rag_search",
+        lambda config: nullcontext((replace(tool, config=config), model)),
     )
     retrieve = Mock(return_value=pd.DataFrame([chunk("F001", "a")]))
     monkeypatch.setattr(rag, "retrieve_multi_query_chunks", retrieve)
@@ -529,6 +532,38 @@ def test_source_numbers_are_scoped_to_threads_and_survive_restart(setup):
     assert setup.collection.get.call_count == 2
     assert setup.retrieve.call_count == 4
     assert setup.generate.call_count == 4
+
+
+@pytest.mark.parametrize("citation", ["[D1]", "[S1]"])
+def test_source_explanation_resolves_only_restored_metadata(
+    setup, monkeypatch, citation
+):
+    """S09_T05의 인용을 검수 전 내부 번호로 맞추고 다른 출처는 거부한다."""
+    setup.prepare([], [decide()])
+    setup.config = replace(
+        setup.config, generation=replace(setup.config.generation, citation_review=True)
+    )
+    review = Mock(side_effect=lambda question, context, draft, **kwargs: draft)
+    monkeypatch.setattr(generation, "review_citations", review)
+    setup.generate.side_effect = [
+        "예산은 100원입니다. [D1]",
+        f"예산의 10%는 10원입니다. {citation} [S99]",
+    ]
+    row = chunk("F001", "a")
+    for field in ("metadata", "attributes", "position"):
+        row[field] = json.dumps(row[field])
+    setup.collection.get.return_value = {"ids": ["a"], "metadatas": [row]}
+    with pipeline.open_agent(setup.config) as agent:
+        pipeline.run_agent("예산", agent, thread_id="A")
+        result = pipeline.run_agent(
+            "S1을 인용한 근거를 설명해줘.", agent, thread_id="A"
+        )
+
+    assert review.call_args.args[2] == "예산의 10%는 10원입니다. [D1] [출처 확인 불가]"
+    assert result.answer == review.call_args.args[2]
+    assert result.display_answer == "예산의 10%는 10원입니다. [S1] [출처 확인 불가]"
+    assert result.citation_map == {"D1": "S1"}
+    assert not result.searches
 
 
 def test_source_explanation_uses_all_citing_answers_and_partial_failure(setup):

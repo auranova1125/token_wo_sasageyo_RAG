@@ -21,6 +21,7 @@ class Evidence:
     searches: list[SearchRound] = field(default_factory=list)
     document_citations: dict[str, str] = field(default_factory=dict)
     chunk_citations: dict[str, str] = field(default_factory=dict)
+    restored_citations: dict[str, str] = field(default_factory=dict)
     captured_chunks: list[pd.DataFrame] | None = None
 
     def add(
