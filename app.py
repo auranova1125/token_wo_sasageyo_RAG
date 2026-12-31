@@ -18,6 +18,7 @@ from src.common.logging_utils import KST, configure_logging
 from src.rag.config import load_config
 from src.rag.context import format_source_pages
 from src.ui import conversations, theme
+from src.ui.source_views import SourceGrid, render_grid
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONFIG_PATH = PROJECT_ROOT / "configs" / "rag.yaml"
@@ -51,16 +52,38 @@ def link_citations(answer: str, sources: list[dict]) -> str:
     )
 
 
+def inline_source(thread_id: str, number: str) -> gr.HTML | str:
+    """출처 탭과 같은 원문을 답변의 구성 요소로 표시한다."""
+    body, markdown = source_body(thread_id, number)
+    if markdown:
+        # Chatbot은 텍스트 블록 안에서 Mermaid를 직접 렌더링한다.
+        return f"**{number}**\n\n{markdown}"
+    return gr.HTML(
+        f'<div class="inline-label">{escape(number)}</div>{body}',
+        elem_classes=["inline-source"],
+        padding=False,
+        js_on_load=None,
+    )
+
+
 def show_chat(thread_id: str) -> list[dict]:
     """저장된 대화에 답변을 기다리는 질문을 덧붙인다."""
     # 대기 목록을 먼저 읽는다. 반대로 하면 그 사이 끝난 답변이 빠질 수 있다.
     pending = waiting.get(thread_id)
     messages, sources = conversations.load_conversation(thread_id)
     chat = []
+    attachments = {}
     for message in messages:
         chat.append({"role": "user", "content": show_text(message["question"])})
         answer = link_citations(show_text(message["answer"]), sources)
-        chat.append({"role": "assistant", "content": answer})
+        content: list[str | gr.HTML] = [answer]
+        for number in message.get("attachments", []):
+            if number not in attachments:
+                attachments[number] = inline_source(thread_id, number)
+            content.append(attachments[number])
+        chat.append(
+            {"role": "assistant", "content": content if len(content) > 1 else answer}
+        )
     if pending and len(messages) == pending["answered"]:
         chat.append({"role": "user", "content": show_text(pending["question"])})
         chat.append(
@@ -95,27 +118,42 @@ def source_position(source: dict) -> str:
     return ", ".join(parts) or theme.NO_POSITION
 
 
-def source_body(thread_id: str, number: str) -> str:
-    """선택한 출처의 원문을 텍스트 또는 이미지로 표시한다."""
+def source_body(thread_id: str, number: str) -> tuple[str, str]:
+    """셀 정보가 있으면 표를 복원하고, Mermaid는 Gradio에서 그린다."""
     content = conversations.read_source_content(thread_id, number)
     if not content:
-        return f'<p class="source-body">{theme.SOURCE_UNAVAILABLE}</p>'
+        return f'<p class="source-body">{theme.SOURCE_UNAVAILABLE}</p>', ""
+    expand = '<button type="button" class="zoom-markdown">크게 보기</button>'
+    if isinstance(content, SourceGrid):
+        return f'{expand}<div class="source-grid-wrap">{render_grid(content)}</div>', ""
     if isinstance(content, str):
-        return f'<div class="source-body">{escape(content)}</div>'
-    return (
-        f'<img class="source-body" alt="{number} 원본 이미지" '
-        f'src="data:{content["mime_type"]};base64,{content["base64"]}">'
+        if "```mermaid" in content or re.search(r"^\s*\|\s*---", content, re.MULTILINE):
+            # 캡션 바로 다음 줄에 표가 붙은 경우에도 별도 블록으로 읽는다.
+            markdown = re.sub(r"(?m)^([^|\n].*)\n(?=\||```mermaid)", r"\1\n\n", content)
+            return (
+                expand,
+                escape(markdown, quote=False).replace("&lt;br&gt;", "<br>"),
+            )
+        return f'<div class="source-body">{escape(content)}</div>', ""
+    image = (
+        f'<button type="button" class="zoom-image" aria-label="{number} 원본 이미지 확대" title="크게 보기">'
+        f'<img alt="{number} 원본 이미지" src="data:{content["mime_type"]};base64,{content["base64"]}">'
+        "</button>"
     )
+    return image, ""
 
 
-def show_sources(thread_id: str, search: str, *, selected: str = "") -> str:
-    """현재 방의 출처에서 검색어의 낱말이 모두 들어 있는 항목만 보여준다."""
+def show_sources(
+    thread_id: str, search: str, *, selected: str = ""
+) -> tuple[str, str, str]:
+    """선택한 출처를 먼저 보여주고 검색 조건에 맞는 나머지 출처를 나열한다."""
     _, sources = conversations.load_conversation(thread_id)
     if not sources:
-        return f'<p class="empty">{theme.NO_SOURCES}</p>'
+        return "", "", f'<p class="empty">{theme.NO_SOURCES}</p>'
     # 파일명은 한글 자모가 풀려 저장되기도 하므로 같은 형태로 맞춰 비교한다.
     words = normalize("NFC", search).casefold().split()
     items = []
+    detail = markdown = ""
     has_match = False
     for source in sources:
         position = source_position(source)
@@ -127,20 +165,25 @@ def show_sources(thread_id: str, search: str, *, selected: str = "") -> str:
         hidden = "" if matched else " hidden"
         number = source["id"]
         expanded = matched and source["id"] == selected
-        body = source_body(thread_id, number) if expanded else ""
-        number = escape(number)
-        items.append(
-            f'<div class="src" id="source-{number}"{hidden}>'
-            f'<button type="button" aria-expanded="{str(expanded).lower()}"><b>{number}</b>'
+        card = (
+            f'<div class="src" id="source-{escape(number)}"{hidden}>'
+            f'<button type="button" class="source-heading" aria-expanded="{str(expanded).lower()}"><b>{escape(number)}</b>'
             f"<span>{escape(source['file_name'])}</span>"
-            f"<small>{escape(position)}</small></button>{body}</div>"
+            f"<small>{escape(position)}</small></button>"
         )
+        if expanded:
+            body, markdown = source_body(thread_id, number)
+            detail = f"{card}{body}</div>"
+        else:
+            items.append(f"{card}</div>")
     if not has_match:
         items.append(f'<p class="empty">{theme.NO_MATCH}</p>')
-    return "".join(items)
+    return detail, markdown, "".join(items)
 
 
-def select_source(thread_id: str, search: str, event: gr.EventData) -> str:
+def select_source(
+    thread_id: str, search: str, event: gr.EventData
+) -> tuple[str, str, str]:
     """대화방의 출처 목록에서 선택한 항목만 펼친다."""
     return show_sources(thread_id, search, selected=event.number)
 
@@ -189,7 +232,7 @@ def render(thread_id: str, search: str):
     return (
         show_chat(thread_id),
         show_progress(thread_id),
-        show_sources(thread_id, search),
+        *show_sources(thread_id, search),
         show_rooms(thread_id),
     )
 
@@ -272,18 +315,25 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
         search = gr.Textbox(
             label=theme.FIND_SOURCE, placeholder=theme.FIND_HERE, elem_id="find"
         )
-        sources = gr.HTML(
-            elem_id="sources",
-            js_on_load="""
+        source_click = """
             element.addEventListener("click", event => {
-              const button = event.target.closest(".src button");
+              const button = event.target.closest(".source-heading");
               if (!button) return;
               const expanded = button.getAttribute("aria-expanded") === "true";
               const number = button.parentElement.id.replace("source-", "");
               trigger("click", {number: expanded ? "" : number});
             });
-            """,
-        )
+        """
+        with gr.Column(elem_id="sources"):
+            detail = gr.HTML(js_on_load=source_click, padding=False)
+            markdown = gr.Markdown(
+                elem_id="source-markdown",
+                sanitize_html=True,
+                line_breaks=True,
+                container=False,
+                padding=False,
+            )
+            sources = gr.HTML(js_on_load=source_click, padding=False)
     with gr.Column(elem_id="stage"):
         # 출처 버튼과 인용 번호를 누르는 동작은 assets/page.js에 있다.
         gr.Button(theme.SOURCES, elem_id="open-src")
@@ -302,7 +352,8 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
             max_lines=5,
         )
 
-    view = [chat, progress, sources, rooms]
+    source_view = [detail, markdown, sources]
+    view = [chat, progress, *source_view, rooms]
     room_view = [current_id, search, scene, *view]
     demo.load(open_new, None, room_view, show_progress="hidden")
     new.click(open_new, None, room_view, show_progress="hidden")
@@ -315,14 +366,15 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
     search.change(
         show_sources,
         [current_id, search],
-        sources,
+        source_view,
         show_progress="hidden",
         trigger_mode="always_last",
     )
-    sources.click(
+    gr.on(
+        [sources.click, detail.click],
         select_source,
         [current_id, search],
-        sources,
+        source_view,
         show_progress="hidden",
         trigger_mode="always_last",
     )

@@ -10,7 +10,11 @@ from langgraph.types import StateSnapshot
 from PIL import Image
 
 from src.agent.pipeline import Agent, run_agent
+from src.data_pipeline.chunking import document_fingerprint
+from src.data_pipeline.document_input import load_documents
 from src.rag.context import read_image
+
+from .source_views import SourceGrid
 
 _agent: Agent | None = None
 
@@ -69,6 +73,7 @@ def load_conversation(thread_id: str) -> tuple[list[dict], list[dict]]:
             "question": entry["question"],
             # 출처 번호가 생기기 전에 저장한 대화에는 표시용 답변이 없다.
             "answer": entry.get("display_answer", entry["answer"]),
+            "attachments": entry.get("attachments", []),
         }
         for entry in values.get("history", [])
     ]
@@ -88,7 +93,41 @@ def load_conversation(thread_id: str) -> tuple[list[dict], list[dict]]:
     return messages, sorted(sources, key=lambda source: int(source["id"][1:]))
 
 
-def read_source_content(thread_id: str, number: str) -> str | ImageContentBlock | None:
+def _source_grid(row: dict) -> SourceGrid | str:
+    """분할 표의 셀 원문은 색인과 일치하는 파싱 문서에서만 복원한다."""
+    attrs = row["attributes"]
+    if not attrs.get("cells") or not attrs.get("rows") or not attrs.get("cols"):
+        return row["content"]
+    if "row_start" not in attrs:
+        return SourceGrid(row)
+    if attrs.get("row_offset") or attrs.get("row_end_offset") is not None:
+        return row["content"]
+    path = (
+        _agent.tool.config.metadata_filter.documents_directory
+        / f"{row['document_id']}.json"
+    )
+    try:
+        document = load_documents(path)[0]
+    except (OSError, ValueError, TypeError):
+        return row["content"]
+    if document_fingerprint(document) != row.get("parsed_document_sha256"):
+        return row["content"]
+    block = next(
+        (b for b in document["blocks"] if b["block_id"] == row["block_id"]), None
+    )
+    if block is None:
+        return row["content"]
+    return SourceGrid(
+        block,
+        attrs["row_start"],
+        attrs["row_end"],
+        include_header=attrs["header_repeated"] or attrs["row_start"] == 1,
+    )
+
+
+def read_source_content(
+    thread_id: str, number: str
+) -> str | ImageContentBlock | SourceGrid | None:
     """현재 대화에서 선택한 출처 하나만 DB에서 읽는다. 모델 호출은 필요 없다."""
     source = _snapshot(thread_id).values.get("source_registry", {}).get(number)
     if source is None:
@@ -119,6 +158,10 @@ def read_source_content(thread_id: str, number: str) -> str | ImageContentBlock 
                 / row["content"]
             )
             return read_image(path, project_root=tool.config.project_root)
+        if row["type"] in ("table", "schedule") or (
+            row["type"] == "diagram" and "```mermaid" not in row["content"]
+        ):
+            return _source_grid(row)
         return row["content"]
     except (
         ChromaError,

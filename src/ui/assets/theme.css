@@ -18,9 +18,10 @@ footer{display:none!important}
 .gradio-container{--panel-width:clamp(224px,27vw,320px)}
 .gradio-container .sidebar{width:var(--panel-width)!important}
 .gradio-container .sidebar:not(.right){left:calc(-1 * var(--panel-width))!important}
-.gradio-container .sidebar.right{right:calc(-1 * var(--panel-width))!important}
+.gradio-container .sidebar.right{width:var(--source-width,var(--panel-width))!important;right:calc(-1 * var(--source-width,var(--panel-width)))!important}
 .sidebar-parent:not(.compact):has(.sidebar.open:not(.right)){padding-left:var(--panel-width)!important}
-.sidebar-parent:not(.compact):has(.sidebar.open.right){padding-right:var(--panel-width)!important}
+.sidebar-parent:not(.compact):has(.sidebar.open.right){padding-right:var(--source-width,var(--panel-width))!important}
+.sidebar-parent:not(.compact):has(.source-grid,#source-markdown :is(table,.mermaid)){--source-width:min(46vw,440px)}
 .sidebar-parent.compact{--panel-width:min(80vw,320px);padding-inline:0!important}
 #mark svg{width:60px;height:60px;display:block;margin:2px 0 10px 6px}
 #new{background:var(--fog)!important;color:var(--pine)!important;border:0!important;border-radius:999px!important;font-weight:600;padding:11px 20px!important;box-shadow:none!important}
@@ -51,6 +52,14 @@ footer{display:none!important}
 #source-preview{position:fixed;z-index:1010;pointer-events:none;box-sizing:border-box;width:max-content;max-width:min(340px,calc(100vw - 24px));padding:10px 14px;border-radius:12px;background:var(--pine);color:var(--mist);font-size:13px;line-height:1.5;overflow-wrap:anywhere;box-shadow:0 6px 20px rgba(23,33,27,.18)}
 #source-preview small{display:block;color:#d5e2d6;font-size:12px;margin-top:3px}
 #chat .waiting{color:var(--moss)}
+#chat .inline-source{box-sizing:border-box;max-width:100%;min-width:0!important;margin:10px 0!important;border-radius:14px!important;padding:12px!important;background:var(--mist)!important;box-shadow:0 3px 12px rgba(23,33,27,.1)!important}
+#chat .inline-source .source-grid-wrap{max-height:48dvh}
+#chat .inline-source .source-grid{font-size:14px}
+#chat .inline-source .zoom-image{padding:0}
+#chat .inline-source .zoom-image img{max-height:42dvh}
+#chat .inline-label{font-size:12px;line-height:1.6;font-weight:600;color:var(--moss);float:left}
+#chat .mermaid{cursor:zoom-in;overflow:auto!important;max-height:48dvh}
+#chat .mermaid svg{width:100%;min-width:0}
 #open-src{position:absolute!important;top:14px;right:0;z-index:5;width:auto!important;min-width:0!important;background:var(--mist)!important;color:var(--pine)!important;border:0!important;border-radius:999px!important;padding:9px 18px!important;font-weight:600;box-shadow:0 4px 18px rgba(23,33,27,.10)!important}
 #hello{text-align:center;color:var(--moss)} 
 
@@ -63,30 +72,87 @@ footer{display:none!important}
 #find .input-container{background:var(--fog);border-radius:999px;padding:2px 8px}
 #find input,#find textarea{background:transparent!important;border:0!important;box-shadow:none!important;color:var(--ink)!important}
 .src{border-radius:16px;color:var(--ink);overflow-wrap:anywhere}
-.src button{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;box-sizing:border-box;width:100%;padding:14px 12px;border:0;border-radius:16px;background:transparent;text-align:left;cursor:pointer}
+.source-heading{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;box-sizing:border-box;width:100%;padding:12px;border:0;border-radius:16px;background:transparent;text-align:left;font-size:13px;line-height:1.5;cursor:pointer}
 .src button:hover{background:rgba(61,90,72,.08)}
 .src button:focus-visible{outline:2px solid var(--brass)}
 .source-body{box-sizing:border-box;margin:0 12px 12px;padding:12px;border-radius:10px;background:var(--mist);white-space:pre-wrap;font-size:13px;line-height:1.6;max-height:50dvh;overflow:auto}
-img.source-body{width:calc(100% - 24px);object-fit:contain}
+.zoom-image{display:block;border:0;background:transparent;cursor:zoom-in;width:100%;padding:8px 12px}
+.zoom-image img{width:100%;max-height:50dvh;object-fit:contain}
+.zoom-markdown{display:block;margin:0 12px 10px auto;border:0;background:var(--pine);color:var(--mist);font-size:12px;border-radius:16px;padding:5px 12px;cursor:zoom-in}
+#source-viewer{margin:auto;padding:0;border:0;max-width:94vw;max-height:90dvh;background:transparent;overflow:auto}
+#source-viewer::backdrop{background:rgba(12,22,17,.86)}
+#source-viewer button{z-index:2;position:fixed;top:12px;right:16px;padding:8px 18px;background:var(--mist);color:var(--pine);border:0;border-radius:18px;cursor:pointer}
+#source-viewer .viewer-image{display:block;max-width:90vw;max-height:86dvh;cursor:zoom-in;object-fit:contain}
+#source-viewer.actual-size .viewer-image{max-width:none;max-height:none;cursor:zoom-out}
+#source-viewer .viewer-markdown{display:block;padding:20px;background:var(--mist);color:var(--ink);border-radius:14px;overflow-wrap:anywhere}
+#sources{gap:0!important;min-width:0!important}
+#sources .block{padding-inline:0!important}
+#source-markdown{min-width:0!important;max-height:55dvh;overflow:auto!important;border-radius:12px!important}
+#source-markdown .md{font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+:is(#source-markdown,.viewer-markdown) table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;margin:0}
+:is(#source-markdown,.viewer-markdown) :is(th,td){padding:7px 10px;border:0;border-right:1px solid #d3ddd2;border-bottom:1px solid #d3ddd2;max-width:260px;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;vertical-align:top}
+:is(#source-markdown,.viewer-markdown) th{position:sticky;top:0;z-index:1;background:var(--pine);color:var(--mist);text-align:left}
+:is(#source-markdown,.viewer-markdown) tr:nth-child(even) td{background:var(--fog)}
+:is(#source-markdown,.viewer-markdown,#chat) .mermaid{background:#fff;border-radius:12px;padding:12px}
+#source-markdown .mermaid{width:820px}
+.viewer-markdown .mermaid{width:min(82vw,1000px);min-width:480px}
+:is(#source-markdown,.viewer-markdown,#chat) .mermaid svg{display:block;height:auto}
+:is(#source-markdown,.viewer-markdown,#chat) .mermaid .node rect{fill:#e5efe7!important;stroke:#496652!important;stroke-width:1.5px!important;rx:9px;ry:9px}
+:is(#source-markdown,.viewer-markdown,#chat) .mermaid .flowchart-link{stroke:var(--moss)!important;stroke-width:1.8px!important}
+:is(#source-markdown,.viewer-markdown,#chat) .mermaid .nodeLabel{color:var(--pine)!important;font-weight:600}
+
+/* 출처의 원래 셀 병합을 유지하면서 넓은 표는 표 영역 안에서만 스크롤한다. */
+.source-grid-wrap{max-width:100%;overflow:auto;overscroll-behavior:contain;border-radius:10px;background:#fff}
+.source-grid-wrap:not(.viewer-markdown){max-height:55dvh}
+.source-grid{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;margin:0!important;padding:0!important;border:0!important;font-size:13px;line-height:1.55;color:var(--ink)}
+.source-grid caption{white-space:pre-line;text-align:left;padding:12px;background:var(--fog);color:var(--moss);font-size:13px;line-height:1.6}
+.source-grid thead{position:sticky;top:0;z-index:2}
+.source-grid :is(th,td){border:0;border-right:1px solid #d6dfd7;border-bottom:1px solid #d6dfd7;padding:8px 10px;max-width:320px;white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;vertical-align:middle;text-align:left}
+.source-grid th{font-weight:600;background:#dce8df;color:var(--pine)}
+.source-grid .label-cell{font-weight:600}
+.source-grid.table:has(.value-col){width:100%;table-layout:fixed}
+.source-grid.table .value-col{width:58%}
+#sources .source-grid.table:has(.value-col) :is(td,th){padding:7px 6px;font-size:12px}
+.source-grid tbody tr:nth-child(even) td{background:#f6f8f5}
+.source-grid tbody tr:hover td{box-shadow:inset 0 0 0 999px rgba(61,90,72,.07)}
+.source-grid.schedule .task{position:sticky;left:0;z-index:1;background:#edf2eb;font-weight:600}
+#sources .source-grid.schedule{table-layout:fixed;width:100%;font-size:12px}
+#sources .source-grid.schedule .task-col{width:68px}
+#sources .source-grid.schedule .period-col{width:36px}
+#sources .source-grid.schedule :is(th,td){padding:6px 4px;min-width:0;white-space:pre-line}
+.source-grid.schedule .time-cell{min-width:38px;text-align:center;padding:7px 5px;white-space:nowrap}
+.source-grid.schedule td.bar-cell{padding:0!important;background:#f5f8f4;border-right:0}
+.source-grid .period{display:block;height:13px;background:#45735e;margin-right:-1px}
+.source-grid .period:hover{background:#254f3c}
+.source-grid .period.start{border-radius:7px 0 0 7px;margin-left:3px}
+.source-grid .period.end{border-radius:0 7px 7px 0;margin-right:3px}
+.source-grid .period.start.end{border-radius:7px}
+.source-grid.diagram{background:#fff;border-spacing:4px}
+.source-grid.diagram :is(th,td){text-align:center!important;max-width:180px;border:0!important;border-radius:8px;background:#edf3ef;box-shadow:none!important}
+.source-grid.diagram :is(.gap,td:empty){background:transparent!important;min-width:18px;padding:4px}
+#source-viewer .source-grid-wrap{padding:14px}
+#source-viewer .source-grid{font-size:15px}
+#source-viewer .source-grid :is(th,td){max-width:520px}
 .src+.src{margin-top:2px}
 .src b{grid-row:span 2;align-self:start;background:var(--pine);color:#fff!important;font-size:13px;line-height:1;padding:7px 10px;border-radius:999px}
 .src[hidden]{display:none}
-.src small{color:var(--moss);font-size:14px}
-.src.hit{background:rgba(176,138,62,.20)}
+.src small{color:var(--moss);font-size:12px}
+.src:has(.source-heading[aria-expanded="true"]){background:rgba(176,138,62,.20)}
 .toast-body{border-radius:20px!important}
 
 /* 90초 기준: 15초에 60%, 30초에 85%. 에이전트 평가의 평균 답변 시간(대화 16초, 단독 질문 19초)에 맞췄다. */
 @keyframes fill{0%{width:0}17%{width:60%}33%{width:85%}100%{width:96%}}
 @keyframes ride{0%{left:0}17%{left:60%}33%{left:85%}100%{left:96%}}
 @keyframes gallop{from{transform:translate(-50%,0) rotate(-2deg)}to{transform:translate(-50%,-4px) rotate(2deg)}}
-#progress{position:absolute!important;left:0;right:0;bottom:78px;z-index:4;pointer-events:none;padding:0!important}
+/* 답변 대기 중에만 채팅과 입력창 사이에 별도 공간을 확보한다. */
+#progress{pointer-events:none;padding:0!important}
+#progress:not(:has(.march)){display:none!important}
 .march{margin:0 28px;padding-top:58px;position:relative}
 .march .note{text-align:center;color:var(--pine);font-size:14px;margin:8px 0 0}
 .march .track{position:relative;height:5px;background:rgba(31,51,41,.18);border-radius:99px}
 .march .fill{height:100%;background:var(--brass);border-radius:99px;animation:fill 90s linear var(--elapsed) forwards}
 .march .rider{position:absolute;bottom:3px;width:74px;animation:ride 90s linear var(--elapsed) forwards,gallop .28s ease-in-out infinite alternate}
 .march .rider svg{display:block;width:100%;height:auto}
-#stage:has(.march) #chat .bubble-wrap{padding-bottom:110px}
 @media (prefers-reduced-motion:reduce){.march .rider{animation:ride 90s linear var(--elapsed) forwards;transform:translateX(-50%)}}
 #stage .form,#stage .block,#box label{overflow:visible!important}
 #chat{overflow:hidden!important}

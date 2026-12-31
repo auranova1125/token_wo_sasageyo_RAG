@@ -78,20 +78,42 @@
     if (event.key === "Escape") hidePreview();
   });
 
-  // 목록을 서버에서 다시 그려도 고른 출처의 표시를 유지한다.
-  const mark = () => {
-    for (const item of document.querySelectorAll("#sources .src")) {
-      item.classList.toggle("hit", item.id === selected);
+  // 현재 표시 중인 근거를 다시 조회하지 않고 확대한다.
+  const viewer = document.createElement("dialog");
+  viewer.id = "source-viewer";
+  viewer.setAttribute("aria-label", "출처 크게 보기");
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "닫기";
+  close.addEventListener("click", () => viewer.close());
+  const body = document.createElement("div");
+  viewer.append(close, body);
+  document.body.append(viewer);
+  viewer.addEventListener("click", (event) => {
+    if (event.target === viewer) viewer.close();
+    if (event.target.matches(".viewer-image")) viewer.classList.toggle("actual-size");
+  });
+  viewer.addEventListener("close", () => {
+    body.replaceChildren();
+    viewer.classList.remove("actual-size");
+  });
+
+  const enlarge = (button) => {
+    const isImage = button.matches(".zoom-image");
+    const container = button.closest(".inline-source, #sources");
+    let original = button;
+    if (isImage) original = button.querySelector("img");
+    if (button.matches(".zoom-markdown")) {
+      original = container.querySelector(".source-grid-wrap, .md");
     }
-  };
-  let watching = false;
-  const watchSources = () => {
-    if (watching) return;
-    watching = true;
-    new MutationObserver(mark).observe(document.querySelector("#sources"), {
-      childList: true,
-      subtree: true,
-    });
+    if (!original) return;
+    const copy = original.cloneNode(true);
+    body.classList.toggle("viewer-markdown", !isImage);
+    if (isImage) copy.classList.add("viewer-image");
+    if (copy.classList.contains("source-grid-wrap")) copy.classList.add("viewer-markdown");
+    body.replaceChildren(copy);
+    viewer.showModal();
+    viewer.scrollTo(0, 0);
   };
 
   // 검색어가 남아 있으면 고른 출처가 숨겨질 수 있다.
@@ -107,10 +129,9 @@
     if (id !== selected) return;
     const item = document.getElementById(id);
     if (item && !item.hidden) {
-      mark();
-      const button = item.querySelector("button");
+      const button = item.querySelector(".source-heading");
       if (button.getAttribute("aria-expanded") !== "true") button.click();
-      button.scrollIntoView({ behavior: "smooth", block: "center" });
+      panel().querySelector(".sidebar-content").scrollTop = 0;
     } else if (tries) {
       setTimeout(() => scrollToSelected(id, tries - 1), 100);
     }
@@ -119,6 +140,7 @@
   document.addEventListener(
     "click",
     (event) => {
+      if (viewer.contains(event.target)) return;
       const toggle = event.target.closest(".sidebar .toggle-button");
       if (
         narrow.matches &&
@@ -133,18 +155,17 @@
         event.preventDefault();
         event.stopPropagation();
         selected = link.hash.slice(1);
-        watchSources();
         openPanel();
         clearSearch();
         scrollToSelected(selected);
       } else if (event.target.closest("#open-src")) {
         openPanel();
-      } else if (event.target.closest("#sources .src button")) {
-        const item = event.target.closest(".src");
-        const expanded = item.querySelector("button").getAttribute("aria-expanded");
-        selected = expanded === "true" ? null : item.id;
-        watchSources();
-        mark();
+      } else if (event.target.closest(".zoom-image, .zoom-markdown, #chat .mermaid")) {
+        enlarge(event.target.closest(".zoom-image, .zoom-markdown, #chat .mermaid"));
+      } else if (event.target.closest(".source-heading")) {
+        const button = event.target.closest(".source-heading");
+        selected = button.getAttribute("aria-expanded") === "true" ? null : button.parentElement.id;
+        if (selected) panel().querySelector(".sidebar-content").scrollTop = 0;
       } else if (event.target.closest("#rooms, #new")) {
         selected = null; // 다른 방의 같은 번호가 표시되지 않게 한다.
         if (mobile.matches) closePanel(document.querySelector(".sidebar.open"));

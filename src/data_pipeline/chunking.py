@@ -13,6 +13,18 @@ from .schemas import Chunk
 from .table_chunking import MAX_CHARS, table_segments
 
 
+def document_fingerprint(document: ParsedDocument) -> str:
+    """파싱 문서와 색인에 저장된 문서가 같은지 비교할 수 있는 해시를 반환한다."""
+    document_json = json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+    return hashlib.sha256(document_json.encode("utf-8")).hexdigest()
+
+
 def chunk_document(
     document: ParsedDocument,
     *,
@@ -51,14 +63,7 @@ def chunk_document(
     )
 
     chunks: list[Chunk] = []
-    document_json = json.dumps(
-        document,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-    document_sha256 = hashlib.sha256(document_json.encode("utf-8")).hexdigest()
+    document_sha256 = document_fingerprint(document)
 
     for block in document["blocks"]:
         # 표지·목차는 원본에 보존하되 검색용 청크에서는 제외한다.
