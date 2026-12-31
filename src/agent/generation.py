@@ -1,11 +1,14 @@
 """에이전트의 최종 답변과 다음 질문에 이어질 대화 상태."""
 
+import re
+
 from langgraph.runtime import Runtime
 
 from src.rag.citation_review import review_citations
 from src.rag.generation import NO_EVIDENCE_ANSWER, generate_answer
 
-from .state import AgentState, Turn
+from .sources import UNAVAILABLE, lookup_sources, number_sources
+from .state import AgentState, HistoryEntry, Turn
 
 
 def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
@@ -14,11 +17,14 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     context = turn.evidence.context
     action = state["action"]
     question = state["standalone"]
-    if action == "clarify":
+    answer = ""
+    if state["scope"] == "source":
+        action, answer, question = lookup_sources(state, turn)
+    elif action == "clarify":
         answer = state["message"] or "어느 사업에 대해 질문하셨나요?"
     elif not context.sources:
         answer = NO_EVIDENCE_ANSWER
-    else:
+    if not answer:
         if action == "abstain":
             question += (
                 "\n\n검색한 자료에서 확인 가능한 부분만 출처와 함께 설명하고, "
@@ -35,16 +41,28 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
             answer = review_citations(
                 state["standalone"], context, answer, model=turn.model.answer_model
             )
+        # 모델이 표시 번호를 직접 만들면 실제 인용으로 등록하지 않는다.
+        answer = re.sub(r"\[S\d+\]", UNAVAILABLE, answer)
     cited = turn.evidence.cited_sources(answer) if action != "clarify" else []
-    history = [
-        *state.get("history", []),
-        {"question": state["question"], "answer": answer},
-    ]
+    display, mapping, registry = number_sources(
+        answer, cited, state.get("source_registry", {})
+    )
+    entry = HistoryEntry(
+        question=state["question"],
+        answer=answer,
+        display_answer=display,
+        run_id=turn.run_id,
+        citation_map=mapping,
+    )
     updates: AgentState = {
-        "history": history,
+        "action": action,
+        "history": [*state.get("history", []), entry],
+        "source_registry": registry,
         "last_sources": cited,
         "pending_question": state["standalone"] if action == "clarify" else "",
     }
+    if state["scope"] == "source" and action == "clarify":
+        updates["last_sources"] = state.get("last_sources", [])
     # 새 대상을 되묻는 경우 직전 사업을 다음 질문에 자동으로 이어받지 않는다.
     if state["scope"] == "clarify":
         previous = tuple(state.get("documents") or ())

@@ -148,18 +148,23 @@ def run_agent(
         state = agent.graph.invoke(
             {"question": question},
             {"configurable": {"thread_id": thread_id}},
-            context=Turn(agent.tool, agent.model, evidence),
+            context=Turn(agent.tool, agent.model, evidence, run_id),
         )
         if capture is not None:
             capture["context"] = evidence.context
             capture["searches"] = evidence.searches
             capture["round_chunks"] = evidence.captured_chunks
+        entry = state["history"][-1]
+        mapping = entry["citation_map"]
         result = AgentResult(
-            answer=state["history"][-1]["answer"],
+            answer=entry["answer"],
+            display_answer=entry["display_answer"],
+            display_sources=[state["source_registry"][key] for key in mapping.values()],
+            citation_map=mapping,
             sources=evidence.context.sources,
             behavior=state["action"],
             searches=evidence.searches,
-            cited_ids=[s["citation_id"] for s in state["last_sources"]],
+            cited_ids=list(mapping),
             thread_id=thread_id,
             run_id=run_id,
         )
@@ -170,6 +175,8 @@ def run_agent(
             search_count=len(result.searches),
             document_ids=state.get("documents"),
             cited_ids=result.cited_ids,
+            citation_map=result.citation_map,
+            display_answer=result.display_answer,
             answer=result.answer,
             sources=result.sources,
         )

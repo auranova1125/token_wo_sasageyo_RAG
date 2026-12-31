@@ -48,7 +48,10 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
 
 ```mermaid
 flowchart TD
-    A["run_agent · 질문과 thread_id"] --> X{"첫 질문인가?"}
+    A["run_agent · 질문과 thread_id"] --> H0{"S 번호 요청인가?"}
+    H0 -->|예| U["scope = source · 현재 대화방의 출처 조회"]
+    U --> Z
+    H0 -->|아니요| X{"첫 질문인가?"}
     X -->|예| Y{"전체 사업·문서를 명시했는가?"}
     Y -->|예| W
     Y -->|아니요| N
@@ -188,3 +191,10 @@ flowchart TD
 검수가 켜져 있으면 `finish()`가 답변 생성 후 인용을 확인한다. 근거를 검증한 인용 번호만 바꾸고 검수본을 이력에 저장한다. 답변을 반환할 때는 제공한 출처 전체를 `sources`에, 본문에 등장하는 유효한 인용 ID를 `cited_ids`에 담는다. `last_sources`에는 해당 인용의 원본 식별 정보를 저장한다. 다음 질문이 “그 금액의 10%는?”이면 `reuse`로 선택된 출처를 다시 읽어 새 번호를 부여한다. [인용 추출과 복원](../../src/agent/evidence.py#L64-L88) · [결과 반환](../../src/agent/pipeline.py#L122-L144)
 
 검색 상한은 LLM 호출 횟수와 별개다. 한 번의 RAG 검색에도 여러 질문의 임베딩과 리랭킹이 포함된다. `keyword`와 `neighbor`는 직접 조회하며 `decide()`는 누적된 근거를 다시 확인한다.
+
+
+## 출처 번호와 후속 조회
+
+검수한 답변에서 실제 인용을 추린 후 `number_sources()`가 실행별 D·C 번호를 스레드별 S 번호에 연결한다. 한 답변의 내부 번호와 표시 번호는 `history`에 남고, 누적 출처는 `source_registry`에 저장한다. 같은 청크가 다른 순위로 검색되어도 같은 표시 번호를 사용한다.
+
+S 번호 요청은 `plan()`에서 감지해 `finish()`로 이동한다. `lookup_sources()`는 현재 대화의 출처만 원문으로 복원한다. 직접 조회는 코드가 처리하고, 인용 설명은 해당 출처가 쓰인 답변과 원문을 모델에 전달한다. 확인할 수 없는 출처는 안내하고, 근거가 일부만 있을 때는 확인된 범위를 표시한다.

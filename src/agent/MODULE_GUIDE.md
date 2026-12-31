@@ -21,7 +21,7 @@ with open_agent(config) as agent:
     second = run_agent(
         "그 사업의 구축 기간은?", agent, thread_id="demo", capture=capture
     )
-    print(second.answer, second.searches, second.cited_ids)
+    print(second.display_answer, second.display_sources)
 ```
 
 ## 함수 연결
@@ -38,3 +38,15 @@ with open_agent(config) as agent:
 - `agent/state.py`는 SQLite에 저장할 `AgentState`, 이번 질문에만 쓸 `Turn`, 반환할 `AgentResult`를 정의한다. `capture`를 지정하면 평가용으로 `context`와 `searches`를 담는다.
 - `AgentResult.searches`에는 검색 방식, 누락 항목, 검색어, 문서 범위, 후보, 회차별 순위와 출처 번호가 있다. `sources`는 전달한 전체 근거이고 `cited_ids`는 답변에 등장한 실제 출처 ID다. `behavior`는 `answer`, `clarify`, `abstain` 중 하나다.
 - `artifacts/agent/checkpoints.sqlite3`에 대화 이력과 마지막 인용 출처를 저장한다. 청크 본문과 원본 이미지는 실행 중에만 사용한다. `artifacts/logs/rag.jsonl`에서 `thread_id`로 대화를, `run_id`로 질문 한 건을 찾는다. `agent_plan`, `agent_search_completed`, `agent_decision`, `agent_answer`에 판단·근거·인용이 남는다.
+
+
+## 대화방별 출처 조회
+
+`finish()`는 검수된 답변의 실제 인용을 등장 순서대로 `S1`, `S2`로 연결한다. 문서 메타데이터는 문서 ID로, 본문과 이미지는 문서 ID와 청크 ID로 구별한다. 근거 유형이 다르면 별도 출처다. 이미 인용한 근거는 같은 대화에서 번호를 재사용한다.
+
+`AgentResult.answer`와 `cited_ids`는 평가와 후속 질문에서 쓰는 내부 답변과 인용이다. CLI와 UI는 `display_answer`와 `display_sources`를 사용한다. `citation_map`은 이번 실행의 내부 번호와 표시 번호를 연결한다. SQLite의 스레드별 `source_registry`에는 식별자와 원문 위치를, `history`에는 실행 ID, 두 답변과 번호 매핑을 저장한다.
+
+- “S2 다시 보여줘”는 해당 대화에서 원문을 직접 조회한다. 이미지 출처에는 검증한 이미지 경로를 전달한다.
+- “S2를 인용한 근거를 설명해줘”는 관련 답변과 해당 원문을 함께 확인한다. 답변을 특정하기 어렵다면 되묻는다.
+- 등록되지 않은 번호와 원문 조회 실패를 구별한다. 일부만 확인되면 확인된 자료와 누락을 함께 보여준다.
+- 이전 체크포인트에서는 새로 인용한 출처부터 등록한다. 문서가 갱신되면 당시 원문을 재현할 수 있는지 확인하는 기능은 후속 과제다.

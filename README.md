@@ -97,7 +97,7 @@ uv run --locked python main.py
 
 질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. `D1`은 첫 번째 문서의 메타데이터, `C1`은 검색 1위 청크를 가리킨다. 질문마다 대화 이력 없이 독립적으로 처리한다.
 
-대화형 에이전트는 `uv run --locked python main.py --agent`로 실행한다. 같은 대화에서 후속 질문을 이어가거나 `/new`로 새 대화를 시작할 수 있다. 기존 대화는 `--agent --thread-id <ID>`로 다시 연다. 검색 회차별 순위와 인용 번호를 따로 확인할 수 있다. [대화형 에이전트 사용법](src/agent/MODULE_GUIDE.md)
+대화형 에이전트는 `uv run --locked python main.py --agent`로 실행한다. 같은 대화에서 후속 질문을 이어가거나 `/new`로 새 대화를 시작할 수 있다. 기존 대화는 `--agent --thread-id <ID>`로 다시 연다. 대화방에서 인용한 출처는 S 번호로 표시한다. “S1 다시 보여줘”로 원문을 확인할 수 있다. 검색 순위는 실행 기록에 남는다. [대화형 에이전트 사용법](src/agent/MODULE_GUIDE.md)
 
 CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
 

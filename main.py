@@ -27,31 +27,21 @@ LOG_PATH = PROJECT_ROOT / "artifacts" / "logs" / "rag.jsonl"
 
 
 def print_result(result: RagResult) -> None:
-    """답변과 모델에 제공한 전체 근거의 출처를 표시한다."""
-    print(f"\n답변:\n{result.answer}")
+    """에이전트는 표시용 답변과 직접 인용한 출처를 보여준다."""
     if isinstance(result, AgentResult):
-        for search in result.searches:
-            print(f"\n검색 {search['number']}회차 | {search['query']}")
-            for hit in search["hits"]:
-                citation = hit["citation_id"] or "미전달"
-                print(
-                    f"  {hit['rank']}위 | {citation} | {hit['document_id']} | "
-                    f"{hit['block_id']} | {hit['type']} | {hit['chunk_id']}"
-                )
-    if not result.sources:
+        answer, sources = result.display_answer, result.display_sources
+    else:
+        answer, sources = result.answer, result.sources
+    print(f"\n답변:\n{answer}")
+    if not sources:
         return
 
-    print("\n제공한 근거의 출처:")
-    for source in result.sources:
+    print("\n출처:")
+    for source in sources:
         details = [
             f"[{source['citation_id']}] 문서 {source['document_id']}",
             f"원본: {source['source_path']}",
         ]
-        if isinstance(result, AgentResult):
-            if source["citation_id"] in result.cited_ids:
-                details.append("인용")
-            else:
-                details.append("미인용")
         if source.get("block_id"):
             details.append(f"블록: {source['block_id']}")
         position = source.get("position") or {}

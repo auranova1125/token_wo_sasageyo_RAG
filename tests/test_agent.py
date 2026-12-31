@@ -478,3 +478,87 @@ def test_first_question_uses_original_input_for_filter_search_and_generation(
         == setup.config.generation.prompt_version
     )
     assert result.searches[0]["query"] == question
+
+
+def test_source_numbers_are_scoped_to_threads_and_survive_restart(setup):
+    setup.prepare(
+        [plan("기간", "inherit"), plan("예산", "inherit")],
+        [decide()] * 4,
+    )
+    setup.retrieve.side_effect = [
+        pd.DataFrame([chunk("F001", "a"), chunk("F001", "b", 2)]),
+        pd.DataFrame([chunk("F001", "a")]),
+        pd.DataFrame([chunk("F001", "c")]),
+        pd.DataFrame([chunk("F002", "other")]),
+    ]
+    setup.generate.side_effect = [
+        "예산 [C2] [C2] [D1] [C99]",
+        "기간 [C1]",
+        "다른 자료 [C1]",
+        "다른 대화 [C1]",
+    ]
+    with pipeline.open_agent(setup.config) as agent:
+        first = pipeline.run_agent("예산", agent, thread_id="A")
+        second = pipeline.run_agent("기간", agent, thread_id="A")
+        third = pipeline.run_agent("추가 자료", agent, thread_id="A")
+        other = pipeline.run_agent("철도", agent, thread_id="B")
+    assert first.display_answer == "예산 [S1] [S1] [S2] [출처 확인 불가]"
+    assert first.citation_map == {"C2": "S1", "D1": "S2"}
+    assert second.display_answer == "기간 [S3]"
+    assert third.display_answer == "다른 자료 [S4]"
+    assert other.display_answer == "다른 대화 [S1]"
+    assert [s["citation_id"] for s in first.display_sources] == ["S1", "S2"]
+    assert len(first.sources) == 3
+
+    def read(*, ids, **kwargs):
+        key = ids[0]
+        row = chunk("F002" if key == "other" else "F001", key)
+        for field in ("metadata", "attributes", "position"):
+            row[field] = json.dumps(row[field])
+        return {"ids": ids, "metadatas": [row]}
+
+    setup.collection.get.side_effect = read
+    with pipeline.open_agent(setup.config) as agent:
+        again = pipeline.run_agent("S1 다시 보여줘", agent, thread_id="A")
+        other_again = pipeline.run_agent("S1 내용 보여줘", agent, thread_id="B")
+        missing = pipeline.run_agent("S2 다시 보여줘", agent, thread_id="B")
+    assert again.display_answer == "[S1] b 본문"
+    assert other_again.display_answer == "[S1] other 본문"
+    assert missing.behavior == "abstain"
+    assert "등록된 출처가 없습니다" in missing.answer
+    assert setup.collection.get.call_count == 2
+    assert setup.retrieve.call_count == 4
+    assert setup.generate.call_count == 4
+
+
+def test_source_explanation_uses_all_citing_answers_and_partial_failure(setup):
+    setup.prepare([plan("같은 사업의 총액", "inherit")], [decide(), decide()])
+    setup.generate.side_effect = [
+        "첫 근거 [C1]",
+        "다시 인용 [C1] [D1]",
+        "근거 설명 [C1]",
+    ]
+    row = chunk("F001", "a")
+    for field in ("metadata", "attributes", "position"):
+        row[field] = json.dumps(row[field])
+    setup.collection.get.return_value = {"ids": ["a"], "metadatas": [row]}
+    with pipeline.open_agent(setup.config) as agent:
+        pipeline.run_agent("예산", agent, thread_id="A")
+        pipeline.run_agent("총액", agent, thread_id="A")
+        explanation = pipeline.run_agent(
+            "S1을 인용한 근거를 설명해줘", agent, thread_id="A"
+        )
+        partial = pipeline.run_agent("S1과 S99를 비교해줘", agent, thread_id="A")
+        setup.collection.get.return_value = {"ids": [], "metadatas": []}
+        unavailable = pipeline.run_agent("S1 다시 보여줘", agent, thread_id="A")
+    prompt = setup.generate.call_args.args[0]
+    assert "첫 근거 [S1]" in prompt and "다시 인용 [S1]" in prompt
+    assert explanation.display_answer == "근거 설명 [S1]"
+    assert not explanation.searches
+    assert (
+        "a 본문" in partial.display_answer and "비교하기 어렵습니다" in partial.answer
+    )
+    assert unavailable.behavior == "abstain"
+    assert "원문을 확인할 수 없습니다" in unavailable.answer
+    assert setup.generate.call_count == 3
+    assert setup.retrieve.call_count == 2

@@ -1,6 +1,6 @@
 """대화 그래프의 저장 상태와 한 질문의 실행 결과."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, TypedDict
 
 from src.rag.schemas import RagResult, SourceReference
@@ -41,12 +41,24 @@ class AgentResult(RagResult):
     cited_ids: list[str]
     thread_id: str
     run_id: str
+    display_answer: str = ""
+    display_sources: list[SourceReference] = field(default_factory=list)
+    citation_map: dict[str, str] = field(default_factory=dict)
+
+
+class HistoryEntry(TypedDict, total=False):
+    question: str
+    answer: str
+    display_answer: str
+    citation_map: dict[str, str]
+    run_id: str
 
 
 class AgentState(TypedDict, total=False):
     """SQLite에 기록할 대화와 현재 질문의 진행 상태."""
 
-    history: list[dict[str, str]]
+    history: list[HistoryEntry]
+    source_registry: dict[str, SourceReference]
     documents: tuple[str, ...] | None  # None은 전체 문서 검색으로 확정한 경우
     pending_question: str
     candidates: tuple[str, ...]
@@ -71,3 +83,4 @@ class Turn:
     tool: "RagSearch"
     model: "AgentModel"
     evidence: "Evidence"
+    run_id: str

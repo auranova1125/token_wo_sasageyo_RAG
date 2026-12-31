@@ -130,6 +130,10 @@ def test_agent_resumes_thread_and_new_starts_another(entrypoint, capsys, monkeyp
     run = Mock(
         return_value=AgentResult(
             answer="답변 [C3]",
+            display_answer="답변 [S1]",
+            display_sources=[
+                {"citation_id": "S1", "document_id": "F001", "source_path": "원본"},
+            ],
             sources=[
                 {"citation_id": "D1", "document_id": "F001", "source_path": "원본"},
                 {"citation_id": "C3", "document_id": "F001", "source_path": "원본"},
@@ -167,10 +171,10 @@ def test_agent_resumes_thread_and_new_starts_another(entrypoint, capsys, monkeyp
     assert run.call_args.kwargs["thread_id"] != "thread"
     entrypoint.open_rag_chain.assert_not_called()
     output = capsys.readouterr().out
-    assert "검색 2회차 | 기간" in output
-    assert "1위 | C3" in output
-    assert "[D1] 문서 F001 | 원본: 원본 | 미인용" in output
-    assert "[C3] 문서 F001 | 원본: 원본 | 인용" in output
+    assert "답변 [S1]" in output
+    assert "[S1] 문서 F001 | 원본: 원본" in output
+    assert "[C3]" not in output
+    assert "[D1]" not in output
 
 
 def test_failed_question_is_reported_without_duplicate_log(entrypoint, capsys):

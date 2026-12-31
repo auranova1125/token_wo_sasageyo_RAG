@@ -14,6 +14,7 @@ from src.common.model import log_token_usage
 from src.rag.schemas import RagContext
 from src.rag.search.followup import normalize
 
+from .sources import source_numbers
 from .state import AgentState, Turn
 
 PROMPT_VERSION = "conversational-rag-v5"
@@ -131,9 +132,29 @@ def plan(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     previous = tuple(state.get("documents") or ())
     candidates = tuple(state.get("candidates", ()))
     sources = state.get("last_sources", [])
-    history = state.get("history", [])[-6:]
+    history = [
+        {"question": entry["question"], "answer": entry["answer"]}
+        for entry in state.get("history", [])[-6:]
+    ]
     pending = state.get("pending_question", "")
     fresh = not (history or pending or previous or candidates or sources)
+    if source_numbers(state["question"]):
+        log_event(
+            __name__,
+            "agent_plan",
+            prompt_version=PROMPT_VERSION,
+            scope="source",
+            action="answer",
+            planner_used=False,
+            query=state["question"],
+        )
+        return {
+            "standalone": state["question"],
+            "query": state["question"],
+            "scope": "source",
+            "action": "answer",
+            "method": "source",
+        }
     if fresh:
         question = state["question"]
         scope = "new"
