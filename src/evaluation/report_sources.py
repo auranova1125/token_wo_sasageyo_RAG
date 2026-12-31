@@ -74,7 +74,17 @@ def describe_sources(run: dict) -> list[dict]:
         for source in sources
         if source.get("chunk_id")
     }
-    for chunk in sorted(run.get("retrieved_chunks") or [], key=lambda row: row["rank"]):
+    chunks = run.get("retrieved_chunks") or []
+    seen = {}
+    for chunk in sorted(
+        chunks, key=lambda row: (row.get("search_round", 1), row["rank"])
+    ):
+        key = chunk["chunk_id"]
+        if "search_round" in chunk:
+            label = f"{chunk['search_round']}차 {chunk['rank']}위"
+            if key in seen:
+                seen[key]["rank_label"] += " · " + label
+                continue
         kind = chunk["type"]
         preview = chunk["content"]
         if kind == "image" and chunk.get("embedding_text"):
@@ -92,6 +102,39 @@ def describe_sources(run: dict) -> list[dict]:
                 else None,
             }
         )
+        if "search_round" in chunk:
+            rows[-1]["rank_label"] = label
+            seen[key] = rows[-1]
+    if not chunks:
+        for source in sources:
+            if "chunk_id" not in source:
+                continue
+            prefix = f"[{source['citation_id']}] "
+            text = next(
+                (
+                    item["text"]
+                    for item in context["content"]
+                    if item["type"] == "text" and item["text"].startswith(prefix)
+                ),
+                "",
+            )
+            rows.append(
+                {
+                    "citation_id": source["citation_id"],
+                    "type": "원본 이미지"
+                    if source["evidence_type"] == "image"
+                    else "원문 조회",
+                    "rank": None,
+                    "id": source["block_id"],
+                    "location": _location(source.get("position") or {}),
+                    "preview": _preview(text.split("내용:\n", 1)[-1]),
+                    "image": (
+                        (source["document_id"], Path(source["image_path"]).name)
+                        if source.get("image_path")
+                        else None
+                    ),
+                }
+            )
     for source in sources:
         if "neighbor_of" not in source:
             continue
@@ -158,6 +201,13 @@ def expected_sources(question: dict, run: dict, documents: pd.DataFrame) -> list
                     )
                 rank, complete = match_retrieval_reference(ref, chunks, documents)
                 search = f"{rank}위" if rank is not None else "미검색"
+                if rank is not None and "search_round" in chunks:
+                    positions = []
+                    for number, group_rows in chunks.groupby("search_round"):
+                        hit, _ = match_retrieval_reference(ref, group_rows, documents)
+                        if hit is not None:
+                            positions.append(f"{number}차 {hit}위")
+                    search = " · ".join(positions)
                 if rank is None and not chunks.empty:
                     same_block = chunks["document_id"].eq(doc_id) & chunks[
                         "block_id"

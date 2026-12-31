@@ -121,3 +121,8 @@ artifacts/experiments/{실험 ID}/
 - 평가 모델 오류는 해당 문항에 이유를 남기고 다음 문항으로 진행한다. 검색·컨텍스트 점수는 모델 호출 전에 저장한다.
 - 중단되면 현재 문항까지 기록하고 이후 평가 대상은 미실행으로 표시한다. 로그는 `artifacts/logs/evaluation.jsonl`과 `rag.jsonl`에 누적한다.
 - 질문·원본 해시가 같은 실험만 비교한다. 평가 버전·모델·유효 표본 수를 함께 확인한다. 검색 성능을 비교할 때는 같은 질문 범위를 선택한다.
+
+
+## 대화형 에이전트 평가
+
+[에이전트 노트북](../../notebooks/experiments/agent/agent_v2.ipynb)은 독립 질문 30개와 8개 대화 시나리오의 21턴을 읽는다. `run_agent_experiment()`에 대화 질문 파일을 지정하면 시나리오별로 스레드를 공유한다. 기본 실행은 각 문항에 새 스레드를 부여한다. 저장한 `searches`의 방식과 순위는 회차별로 확인한다. `evaluation/agent_questions_v2.json`은 기존 21턴에 출처 조회 시나리오 6턴을 추가한다. 평가에는 내부 답변을 쓰고, `answers.json`의 `display_answer`, `display_sources`, `citation_map`으로 실제 표시를 확인한다. 컨텍스트 리콜은 질문에 누적된 근거를 기준으로 계산한다.

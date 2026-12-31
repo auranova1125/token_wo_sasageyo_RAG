@@ -16,8 +16,8 @@ from src.evaluation import pipeline, topk
 from src.evaluation.config import EvaluationConfig
 from src.evaluation.results import load_answers, load_json
 from src.evaluation.schemas import CRITERIA, AnswerJudgment
-from src.rag import pipeline as rag_pipeline
-from src.rag import retrieval
+from src.rag.search import retrieval
+from src.rag.search import tool as rag_tool
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,7 +49,7 @@ def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeyp
     )
     save_chunks(chunks, config)
     client = Mock()
-    monkeypatch.setattr(rag_pipeline, "OpenAI", Mock(return_value=client))
+    monkeypatch.setattr(rag_tool, "OpenAI", Mock(return_value=client))
     monkeypatch.setattr(retrieval, "embed_texts", Mock(return_value=[[1.0, 0.0]]))
     model = RunnableLambda(
         lambda messages: AIMessage(
@@ -58,7 +58,7 @@ def test_real_index_and_existing_rag_are_used_without_live_api(tmp_path, monkeyp
         )
     )
     model.model_name = "test-model"
-    monkeypatch.setattr(rag_pipeline, "create_model", Mock(return_value=model))
+    monkeypatch.setattr(rag_tool, "create_model", Mock(return_value=model))
     evaluation = EvaluationConfig(
         tmp_path,
         tmp_path / "tests/fixtures/evaluation/questions.json",

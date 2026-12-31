@@ -1,6 +1,6 @@
 # rag 모듈 가이드
 
-기존 Chroma DB에서 단일 질문과 관련된 청크를 검색하고, 원문·문서 메타데이터·원본 이미지로 답변을 생성한다. 반환값은 `RagResult(answer, sources)`다. 문서 청킹·적재와 캡션 생성은 선행 작업으로 둔다.
+기존 Chroma DB에서 질문과 관련된 청크를 검색하고, 원문·문서 메타데이터·원본 이미지로 답변을 생성한다. 단일 질문의 반환값은 `RagResult(answer, sources)`다. 대화형 에이전트는 검색 도구와 컨텍스트 구성 함수를 공유한다. [에이전트 모듈 가이드](../agent/MODULE_GUIDE.md)에서 대화 흐름을 확인할 수 있다. 문서 청킹·적재와 캡션 생성은 선행 작업으로 둔다.
 
 실행 명령은 [프로젝트 안내](../../README.md), 선택한 기준과 실험 변인은 [RAG 베이스라인](../../docs/guides/rag_baseline.md), 파일 위치는 [데이터 경로 규격](../../docs/guides/data_layout.md)을 따른다.
 
@@ -10,22 +10,18 @@
 | --- | --- | --- |
 | `config.py` | `load_config(path, *, project_root)` | YAML → 검증된 `RagConfig`. DB·API는 열지 않음 |
 | `schemas.py` | `RetrievedChunk`, `RagContext`, `SourceReference`, `RagResult`, `RagState` | 행·메시지·출처·반환값·내부 상태의 형식 |
-| `metadata_filter.py` | `MetadataFilter(config, *, client).select(question)` | 질문 → `DocumentSelection`. LLM이 뽑은 조건으로 검색할 문서를 고르거나, 고르지 못하면 안내 문구를 반환 |
-| `retrieval.py` | `open_collection(config)` | `RetrievalConfig` → 호환성을 확인한 기존 Chroma 컬렉션 |
-| `retrieval.py` | `retrieve_chunks(question, *, config, collection, client, document_ids=None)` | 질문·기존 리소스 → 검색 순서의 청크 DataFrame. `document_ids`를 주면 그 문서 안에서만 검색 |
-| `retrieval.py` | `search_vector(vector, *, collection, top_k, document_ids=None, preferred_types=(), bonus=0.0, contains=())` | 벡터 하나로 검색. 선호 타입의 점수에 가산점을 더해 정렬한 청크 DataFrame |
-| `multi_query.py` | `retrieve_multi_query_chunks(question, *, config, collection, client, model, document_ids=None)` | 같은 문서 범위에서 원본·재표현 질문을 검색해 합친 순위의 청크 DataFrame을 반환 |
-| `guided_search.py` | `retrieve_guided_chunks(question, *, config, collection, client, model, document_ids=None)` | 멀티쿼리와 같은 입출력. 타입 가산점, 사업명을 뺀 검색어, 문서별 검색어, 요구사항 번호 우선을 적용한 청크 DataFrame을 반환 |
-| `guided_search.py` | `check_section_vectors(collection)` | 섹션 벡터를 섞어 만든 DB가 아니면 `ValueError` |
-| `type_aware_rrf.py` | `augment_rrf_candidates(...)` | 원본 질문에서 유형을 감지하고 선택된 문서 안에서 유형별 유사도 1위 청크를 중복 없이 추가 |
-| `reranking.py` | `rerank_chunks(question, candidates, *, model)` | 원본 질문과 RRF에서 전달받은 후보 전체(최소 10개)를 함께 비교해 최종 순위 1~10을 부여한 청크 DataFrame을 반환 |
-| `context.py` | `build_context(chunks, config, *, project_root)` | 검색 DataFrame → `RagContext(content, sources)` |
-| `generation.py` | `create_model(config, *, client)` | 생성 설정·호출자 소유 OpenAI 클라이언트 → 재사용할 `ChatOpenAI` |
+| `search/metadata_filter.py` | `MetadataFilter(config, *, client).select(question)` | 질문과 범위 변경 방식 → `DocumentSelection`. 이전 문서를 유지하거나 질문의 조건으로 검색할 문서를 고른다. 선택이 어려우면 안내 문구를 반환한다. |
+| `search/retrieval.py` | `open_collection(config)` | `RetrievalConfig` → 호환성을 확인한 기존 Chroma 컬렉션 |
+| `search/retrieval.py` | `retrieve_chunks(question, *, config, collection, client, document_ids=None)` | 질문·기존 리소스 → 검색 순서의 청크 DataFrame. `document_ids`를 주면 그 문서 안에서만 검색 |
+| `search/multi_query.py` | `retrieve_multi_query_chunks(question, *, config, collection, client, model, document_ids=None)` | 같은 문서 범위에서 원본·재표현 질문을 검색해 합친 순위의 청크 DataFrame을 반환 |
+| `pipeline.py` | `build_ranked_context(chunks, config, *, project_root)` | 단일 검색의 문서 등장 순서와 청크 순위로 출처 번호를 부여 |
+| `context.py` | `build_context(chunks, config, *, project_root, document_citations, chunk_citations)` | 출처 번호와 검색 DataFrame → `RagContext(content, sources)` |
+| `../common/model.py` | `create_model(model_name, *, client)` | 생성 설정·호출자 소유 OpenAI 클라이언트 → 재사용할 `ChatOpenAI` |
 | `generation.py` | `build_messages(question, context)` | 질문·컨텍스트 → 시스템·사용자 메시지 목록 |
-| `generation.py` | `generate_answer(question, context, *, model, prompt_version)` | 질문·컨텍스트·모델 → 답변 문자열. 근거 없음 분기와 호출·검증 담당 |
-| `citation_review.py` | `review_citations(question, context, draft, *, model)` | 인용 묶음별 판정과 원문 근거를 확인한 뒤 번호만 교체 |
-| `generation.py` | `validate_answer(answer)` | 비어 있지 않은 답변 → 원래 문자열. 빈 답변은 `ValueError` |
-| `prompts.py` | `SYSTEM_PROMPT`, `PROMPT_VERSION` | 근거 해석·답변 지시와 로그에 기록할 프롬프트 버전 |
+| `generation.py` | `generate_answer(question, context, *, model)` | 질문·컨텍스트·모델 → 답변 문자열. 근거 없음 분기와 호출·검증 담당 |
+| `../common/model.py` | `validate_answer(answer)` | 비어 있지 않은 답변 → 원래 문자열. 빈 답변은 `ValueError` |
+| `generation.py` | `SYSTEM_PROMPT`, `PROMPT_VERSION` | 근거 해석·답변 지시와 로그에 기록할 프롬프트 버전 |
+| `search/tool.py` | `open_rag_search(config)`, `RagSearch.search(question)` | `open_rag_search()`는 검색 도구와 답변 모델을 반환한다. `search()`는 문서 선택 결과와 순위표를 담은 `SearchResult`를 반환한다. |
 | `pipeline.py` | `open_rag_chain(config)` | 설정 → `with` 구문 안에서 사용하는 재사용 체인 |
 | `pipeline.py` | `run_rag(question, chain)` | 독립 질문 → `RagResult`. 질문별 실행 로그의 경계 |
 
@@ -33,21 +29,18 @@
 open_rag_chain(config): 컬렉션·동기 API 클라이언트·모델 준비
   run_rag(question, chain)
     question
-      → assign(selection = MetadataFilter.select(...))  # 필터를 끄면 None. 안내 문구가 있으면 검색·답변 모델 호출을 건너뜀
-      → assign(chunks = retrieve_guided_chunks(...))  # guided_search를 끄면 retrieve_multi_query_chunks(), 단일 검색은 retrieve_chunks()
-        → augment_rrf_candidates(...)  # rerank_types에 설정한 유형만 보강
-        → rerank_chunks(...)  # retrieval.rerank가 켜진 경우에만 실행
-      → assign(context = build_context(...))
-      → assign(answer = generate_answer(...))
-        → review_citations(...)  # 검수를 켜고 출처가 있을 때만 수행
-      → RagResult(answer, context.sources)
+      → assign(search = tool.search(...))  # 문서 선택 → 단일 검색 또는 멀티쿼리·RRF
+      → assign(context = build_ranked_context(...))
+      → generate_answer(...) → review_citations(...) → RagResult(answer, context.sources)
+      # 문서 선택에서 중단되면 빈 컨텍스트와 안내 문구 반환
 with 종료: 소유한 API 클라이언트 닫기
 ```
 
 `RagState`는 위 연결 안에서만 사용한다. 처리 함수에는 질문·DataFrame·컨텍스트 등 필요한 값을 직접 전달한다. `generate_answer()`는 근거 유무를 `if`로 판단하며, 근거가 있으면 다음 LCEL 체인을 실행한다.
 
 ```text
-질문 → build_messages(질문, 현재 컨텍스트) | 모델 | _log_token_usage | StrOutputParser | validate_answer
+build_messages(질문, 현재 컨텍스트) → generate_text(메시지, 모델)
+  모델 | log_token_usage | StrOutputParser | validate_answer
 ```
 
 ## 준비와 리소스 수명
@@ -78,7 +71,7 @@ CLI는 `ExitStack`으로 전체 질문 루프의 연결 수명을 관리한다. 
 
 | 설정 | 항목 |
 | --- | --- |
-| `RetrievalConfig` | `persist_directory`, `collection_name`, `embedding_model`, `top_k`, `distance_metric`, `multi_query`, `rerank`, `guided_search`, `rerank_types` |
+| `RetrievalConfig` | `persist_directory`, `collection_name`, `embedding_model`, `top_k`, `distance_metric`, `multi_query` |
 | `ContextConfig` | `metadata_fields`, 프로젝트 기준 상대 `image_directory` |
 | `GenerationConfig` | `model` |
 | `MetadataFilterConfig` | `enabled`, `model`, `documents_directory`(파싱 문서 위치) |
@@ -98,7 +91,9 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 검색은 공통 `embed_texts()`로 질문을 임베딩해 `collection.query()`에 직접 전달한다. 기준 검색은 전체 타입 통합·`top_k=10`·cosine 거리이며 `distance = 1 - cosine_similarity`다. 작은 값이 가까우며 거리만으로 답변 정확성을 판단하지 않는다. 빈 컬렉션은 임베딩 API를 호출하지 않는다.
 
-`retrieval.multi_query: true`, `guided_search: false`인 기준 멀티쿼리는 원본 질문과 재표현 3개를 같은 문서 범위에서 검색한다. 리랭킹을 켜면 각 검색에서 최대 30개를 가져와 `fuse_rankings()`로 합친 뒤 상위 30개를 전달한다. 리랭킹을 끄면 검색별 상위 10개를 합쳐 10개를 전달한다. RRF 상수는 60이다. `metadata_filter.enabled`는 원본 질문에서 검색 범위를 한 번 결정한다. 안내 문구가 있으면 재표현과 검색·답변 생성을 건너뛴다.
+기본 경로는 `RagSearch.search()`를 통해 사업 범위 필터, 섹션 벡터와 유형별 검색어, RRF 후보 30개, 유형별 보강과 리랭킹 10개를 적용한다. `guided_search`를 끄면 기존 멀티쿼리를 사용한다. `generation.citation_review`를 켜면 답변 생성 뒤 인용별 근거를 대조한다. 검수는 최종 인용에만 적용되며 원문이 확인된 인용 번호만 교체한다.
+
+독립 실험에서는 `retrieval.multi_query`를 끄거나 생략하면 단일 검색을 사용한다. `open_rag_chain(..., retriever=...)`에 저장 순위를 전달하면 필터와 검색을 건너뛴다.
 
 ### 타입 가산점과 문서별 검색어 (C 개선안)
 
@@ -125,7 +120,7 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 ### v4 2절 기본 목록형 리랭킹
 
-프로젝트 기본 설정은 `retrieval.rerank: true`, `multi_query: true`, `top_k: 10`이다. 유형별 보강을 마친 후보 전체와 원본 질문을 생성 모델에 한 번에 전달한다. 후보에는 임시 번호와 문서 ID, 타입, 메타데이터, 위치, 본문, 부가 정보가 포함된다. 이미지는 이 단계에서 캡션 등 텍스트만 사용한다.
+프로젝트 기본 설정은 `retrieval.rerank: true`, `multi_query: true`, `top_k: 10`이다. 유형별 보강을 마친 후보 전체와 원본 질문을 생성 모델에 한 번에 전달한다. `document_metadata`에 문서별 메타데이터를 한 번씩 넣고, 후보에는 임시 번호와 문서 ID, 타입, 위치, 본문, 부가 정보를 넣는다. 이미지는 이 단계에서 캡션 등 텍스트만 사용한다.
 
 `rank_basic_v4`는 1부터 시작하는 서로 다른 후보 번호 10개를 JSON 정수 배열로 받는다. 예를 들어 첫 번호가 7이면 RRF 7위 청크를 최종 1위(C1)로 사용한다. 후보 부족, 잘못된 응답, 모델 호출 실패는 호출자에게 전달하고 답변 생성을 건너뛴다. `multi_query_details.fused`에 보강 전 순위가, `type_aware_rrf_completed.trace`에 추가 후보가, `reranking_completed.number_order`에 최종 선택 번호가 남는다. 평가와 컨텍스트 구성에는 재정렬된 10개만 전달한다.
 
@@ -133,12 +128,12 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 ## 컨텍스트와 출처
 
-문서 메타데이터를 문서당 한 번씩 먼저 제공하고, 검색 순서대로 블록 내용을 추가한다. 메타데이터는 설정된 필드 중 `None`이 아닌 값만 포함하며 `0`은 유지한다.
+단일 질문에서는 문서 메타데이터를 문서당 한 번씩 먼저 제공하고, 검색 순서대로 블록 내용을 추가한다. 메타데이터는 설정된 필드 중 `None`이 아닌 값만 포함하며 `0`은 유지한다.
 
 | 블록 타입 | 구성 |
 | --- | --- |
 | `text` | 검색된 청크의 원문 전체 |
-| `table` | 표 콘텐츠 전체와 제공된 부가 정보 |
+| `table` | 표 콘텐츠 전체, 병합 셀 위치, 본문에 없는 셀 내용과 표 단위 부가 정보 |
 | `schedule` | 헤더·기간·`■` 표시를 포함한 일정표 콘텐츠 전체 |
 | `diagram` | 조직도·흐름도를 표현하는 `flowchart TD` 콘텐츠 전체 |
 | `image` | 원본 이미지 입력과 부가 정보의 생성 캡션 |
@@ -147,15 +142,15 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 이미지는 `{image_directory}/{document_id}/{content}`로 찾는다. `content`는 파일명이다. 실제 PNG·JPEG·WEBP·정적 GIF 바이트를 검증해 Base64와 MIME 타입으로 전달하며 원본 경로 문자열로 대체하지 않는다. `position.image_path`는 이미지 로딩에 쓰지 않는다.
 
-`SourceReference.evidence_type`은 `metadata`, `content`, `image`다. 문서 메타데이터에는 처음 등장한 순서로 `D1`, `D2`를 부여한다. 청크는 실제 검색 순위를 사용해 `C1`, `C2`로 표시한다. 2위 이미지를 전달하지 못해도 3위 청크는 `C3`이다. 출처 목록에는 문서·원본 경로와 해당되는 청크·블록·위치·이미지 경로를 보존한다. 알 수 없는 페이지는 만들지 않는다.
+`SourceReference.evidence_type`은 `metadata`, `content`, `image`다. 문서 메타데이터에는 처음 등장한 순서로 `D1`, `D2`를 부여한다. 단일 질문에서는 청크의 실제 검색 순위를 사용해 `C1`, `C2`로 표시한다. 2위 이미지를 전달하지 못해도 3위 청크는 `C3`이다. 출처 목록에는 문서·원본 경로와 해당되는 청크·블록·위치·이미지 경로를 보존한다. 알 수 없는 페이지는 만들지 않는다.
 
 답변 모델은 `context.content`와 질문을 읽는다. `sources` 목록을 별도로 전달하지 않지만, content의 텍스트에 인용 ID와 문서·블록·위치 정보가 포함된다. 계산한 이미지 경로는 출처·로그용이며 모델용 텍스트에는 넣지 않는다. 이미지 자체는 메시지에 포함한다.
 
-`RagResult.sources`는 제공한 전체 근거다. 답변에서 실제 인용한 출처만 추린 결과가 아니며 별도 인용 ID 검증은 수행하지 않는다.
+`RagResult.sources`는 제공한 전체 근거다. 답변에서 실제 인용한 출처만 추린 결과가 아니며 인용 검수를 켜면 답변의 인용을 제공된 출처와 대조한다.
 
 ## 생성과 실패 정책
 
-답변은 `gpt-6-luna`의 Responses API를 사용한다. `store=False`이며 temperature·출력 토큰 상한·reasoning 요청 옵션은 별도로 지정하지 않아 기존 모델 기본 동작을 유지한다. 메시지는 매 질문 새로 만들고 이전 질답은 추가하지 않는다.
+답변은 `gpt-6-luna`의 Responses API를 사용한다. `store=False`이며 temperature·출력 토큰 상한·reasoning 요청 옵션은 별도로 지정하지 않아 기존 모델 기본 동작을 유지한다. 단일 질문에서는 매번 새 메시지를 만들고 이전 질답은 추가하지 않는다.
 
 프롬프트는 의미가 같은 표현·부정 조건·표와 도식의 관계·근거를 종합한 설명을 허용한다. 문서 고유의 금액·기한·의무를 추정해 채우지 않고, 실제 이미지와 생성 캡션의 역할을 구분한다. 버전은 `prompts.py`에서 관리한다.
 

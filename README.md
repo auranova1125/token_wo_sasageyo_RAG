@@ -18,7 +18,8 @@
 | `src/parsing/` | HWP·PDF를 문서별 JSON·이미지로 추출 | [모듈 설명](src/parsing/MODULE_GUIDE.md), [주요 알고리즘](src/parsing/ALGORITHMS.md) |
 | `src/data_pipeline/` | 파싱 JSON을 검색용 청크와 벡터로 저장 | [모듈 가이드](src/data_pipeline/MODULE_GUIDE.md) |
 | `src/evaluation/` | 질문 세트 실행·검색 및 답변 평가 | [모듈 가이드](src/evaluation/MODULE_GUIDE.md), [평가 노트북](notebooks/baseline/evaluation.ipynb) |
-| `src/rag/` | 검색·멀티모달 컨텍스트·답변 생성 연결 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
+| `src/rag/` | 검색 도구·컨텍스트 구성·단일 질문 실행 | [모듈 가이드](src/rag/MODULE_GUIDE.md) |
+| `src/agent/` | 대화 상태·재검색·되묻기·최종 답변 생성 | [모듈 가이드](src/agent/MODULE_GUIDE.md) |
 | `src/common/` | 공유 문서 형식·임베딩 요청·로그 기록과 조회 | [모듈 가이드](src/common/MODULE_GUIDE.md) |
 | `configs/` | 데이터 준비·RAG의 실행 설정 | [데이터 준비](configs/data_pipeline.yaml), [RAG](configs/rag.yaml) |
 | `notebooks/` | 모듈을 직접 호출하는 독립 실행·분석 진입점 | [데이터 준비](notebooks/baseline/data_pipeline.ipynb), [RAG](notebooks/baseline/rag.ipynb) |
@@ -96,6 +97,8 @@ uv run --locked python main.py
 
 질문마다 답변·제공한 근거의 전체 출처·소요 시간을 표시한다. `D1`은 첫 번째 문서의 메타데이터, `C1`은 검색 1위 청크를 가리킨다. 질문마다 대화 이력 없이 독립적으로 처리한다.
 
+대화형 에이전트는 `uv run --locked python main.py --agent`로 실행한다. 같은 대화에서 후속 질문을 이어가거나 `/new`로 새 대화를 시작할 수 있다. 기존 대화는 `--agent --thread-id <ID>`로 다시 연다. 대화방에서 인용한 출처는 S 번호로 표시한다. “S1 다시 보여줘”로 원문을 확인할 수 있다. 검색 순위는 실행 기록에 남는다. [대화형 에이전트 사용법](src/agent/MODULE_GUIDE.md)
+
 CLI는 `PromptSession`으로 한글 편집·커서 이동·입력 이력을 처리한다. Ctrl+C 또는 Ctrl+D로 종료한다. `종료`, `exit`, `quit`도 사용할 수 있다. 질문 처리 실패는 안내 후 다음 질문을 받고, 설정·DB 등 초기화 실패는 종료한다.
 
 [RAG 노트북](notebooks/baseline/rag.ipynb)은 `main.py` 대신 같은 RAG 모듈을 호출한다. 직접 질답 또는 예시 질문을 실행한 뒤 검색 순위·거리·모델 컨텍스트를 확인한다. 준비 셀은 연결을 재사용하고, 재실행 시 기존 연결을 닫는다. 사용을 마치면 연결 정리 셀을 실행한다.
@@ -158,11 +161,11 @@ nbstripout --status
 
 ## RAG 평가
 
-[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store_500/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
+[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store_500_section_table3000/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
 
 실험 결과는 `artifacts/experiments/{실험 ID}/answers/`에 저장한다. `RUN_EVALUATION = True`로 실행하면 검색·컨텍스트 지표를 계산하고 LLM-as-a-Judge 방식으로 답변을 평가한다. `evaluations/{평가 ID}/`에 문항별 지표와 판정 이유를 저장한다. 자세한 실행 절차는 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)에서 확인한다.
 
-기본 검색은 **본문 500자 · 중첩 50자 · 일반 표 최대 3,000자 · k=10**에서 메타데이터 필터와 [섹션 벡터·타입 가산점 검색](docs/experiments/rag_multi_field_embedding.md)을 사용한다. [Type-aware RRF 2절](notebooks/experiments/RAG/type_aware_rrf.ipynb)에 따라 RRF 상위 30개에 질문에 필요한 일정·다이어그램·표 유형별 1위 청크를 중복 없이 추가하고, LLM이 최종 10개를 선택한다. 답변 생성 후 인용별 근거를 검수하고 원문이 확인된 인용만 교체한다. [통합 평가](docs/experiments/rag_integration_final.md)에서 실행 결과를 확인할 수 있다. [1차 통합 평가](docs/experiments/rag_integration_v1.md)에서 단일 검색과 비교한 결과를 확인할 수 있다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag_baseline_evaluation.md), [검색 개수 비교](docs/experiments/rag_top_k_evaluation.md), [청크 크기 비교](docs/experiments/rag_chunk_size_evaluation.md)에 정리했다.
+기본 검색은 **본문 500자 · 중첩 50자 · 일반 표 최대 3,000자 · k=10**에서 메타데이터 필터와 [섹션 벡터·타입 가산점 검색](docs/experiments/rag_multi_field_embedding.md)을 사용한다. [Type-aware RRF 2절](notebooks/experiments/RAG/type_aware_rrf.ipynb)에 따라 RRF 상위 30개에 질문에 필요한 일정·다이어그램·표 유형별 1위 청크를 중복 없이 추가하고, LLM이 최종 10개를 선택한다. 답변 생성 후 인용별 근거를 검수하고 원문이 확인된 인용만 교체한다. [통합 평가](docs/experiments/rag_integration_final.md)에서 실행 결과를 확인할 수 있다. 에이전트는 같은 검색을 기반으로 핵심어 검색과 주변 문맥 조회를 선택할 수 있다. [1차 통합 평가](docs/experiments/rag_integration_v1.md)에서 단일 검색과 비교한 결과를 확인할 수 있다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag_baseline_evaluation.md), [검색 개수 비교](docs/experiments/rag_top_k_evaluation.md), [청크 크기 비교](docs/experiments/rag_chunk_size_evaluation.md)에 정리했다.
 
 ## kordoc 파싱 환경
 

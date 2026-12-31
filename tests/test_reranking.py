@@ -7,10 +7,11 @@ import pandas as pd
 import pytest
 from langchain_core.messages import AIMessage
 
-from src.rag import multi_query, pipeline
+from src.rag import pipeline
 from src.rag.config import ContextConfig, GenerationConfig, RagConfig, RetrievalConfig
-from src.rag.reranking import RERANK_PROMPT, rerank_chunks, validate_order
 from src.rag.schemas import RagContext
+from src.rag.search import multi_query, tool
+from src.rag.search.reranking import RERANK_PROMPT, rerank_chunks, validate_order
 
 
 def candidates(count):
@@ -47,12 +48,38 @@ def test_rerank_preserves_rows_and_uses_one_based_positions(count):
     assert system.content == RERANK_PROMPT
     payload = json.loads(human.content)
     assert payload["question"] == "원본"
+    assert payload["document_metadata"] == {"doc": {}}
+    assert all("metadata" not in row for row in payload["candidates"])
     assert [r["number"] for r in payload["candidates"]] == list(range(1, count + 1))
     assert all("chunk_id" not in r and "id" not in r for r in payload["candidates"])
     assert result["chunk_id"].tolist() == [f"chunk-{i:02d}" for i in order]
     assert result["rank"].tolist() == list(range(1, 11))
     assert result.iloc[0]["distance"] == count / 100
     assert frame.iloc[-1]["rank"] == count
+
+
+def test_reranking_shares_document_metadata_and_compacts_only_tables():
+    frame = candidates(10)
+    frame["metadata"] = [{"project_name": "사업 A"}] * len(frame)
+    frame.at[101, "document_id"] = "other"
+    frame.at[101, "metadata"] = {"project_name": "사업 B"}
+    for idx, kind in [(100, "table"), (101, "schedule"), (102, "diagram")]:
+        frame.at[idx, "type"] = kind
+        frame.at[idx, "attributes"] = {
+            "cells": [{"row": 0, "col": 0, "text": "근거", "bg": "#EEE"}]
+        }
+    model = Mock(model_name="mock")
+    model.invoke.return_value = AIMessage(content=json.dumps(list(range(1, 11))))
+    result = rerank_chunks("원본", frame, model=model)
+    payload = json.loads(model.invoke.call_args.args[0][1].content)
+    assert payload["document_metadata"] == {
+        "doc": {"project_name": "사업 A"},
+        "other": {"project_name": "사업 B"},
+    }
+    assert payload["candidates"][0]["attributes"] == {}
+    for idx in (1, 2):
+        assert payload["candidates"][idx]["attributes"] == frame.iloc[idx]["attributes"]
+    assert result.iloc[0]["attributes"]["cells"][0]["bg"] == "#EEE"
 
 
 @pytest.mark.parametrize(
@@ -105,16 +132,16 @@ def test_pipeline_reranks_fused_candidates_before_context(
     model.invoke.side_effect = responses
     search = Mock(return_value=candidates(30))
     augmented = Mock(return_value=candidates(last))
-    monkeypatch.setattr(pipeline, "augment_rrf_candidates", augmented)
+    monkeypatch.setattr(tool, "augment_rrf_candidates", augmented)
     context = Mock(return_value=RagContext(content=[], sources=[]))
     collection = Mock(metadata={"section_weight": 0.5})
-    monkeypatch.setattr(pipeline, "open_collection", Mock(return_value=collection))
-    monkeypatch.setattr(pipeline, "OpenAI", Mock())
-    monkeypatch.setattr(pipeline, "create_model", Mock(return_value=model))
+    monkeypatch.setattr(tool, "open_collection", Mock(return_value=collection))
+    monkeypatch.setattr(tool, "OpenAI", Mock())
+    monkeypatch.setattr(tool, "create_model", Mock(return_value=model))
     monkeypatch.setattr(multi_query, "retrieve_chunks", search)
     guided_retrieval = Mock(return_value=candidates(30))
-    monkeypatch.setattr(pipeline, "retrieve_guided_chunks", guided_retrieval)
-    monkeypatch.setattr(pipeline, "build_context", context)
+    monkeypatch.setattr(tool, "retrieve_guided_chunks", guided_retrieval)
+    monkeypatch.setattr(pipeline, "build_ranked_context", context)
     monkeypatch.setattr(pipeline, "generate_answer", Mock(return_value="답변"))
     capture = {}
     with pipeline.open_rag_chain(config, capture=capture) as chain:

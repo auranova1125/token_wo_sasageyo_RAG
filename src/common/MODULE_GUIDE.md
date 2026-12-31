@@ -8,6 +8,10 @@
 
 청크·적재 결과는 `data_pipeline/schemas.py`, 검색·답변 결과는 `rag/schemas.py`, 파싱 내부 입력·실행 결과는 `parsing/schemas.py`에서 정의한다.
 
+## 모델과 메시지
+
+`model.create_model(model_name, *, client)`은 호출자가 관리하는 클라이언트로 모델을 준비한다. `build_messages()`는 질문·텍스트·이미지·시스템 프롬프트를 결합하고, `generate_text()`는 토큰 사용량을 기록한 뒤 답변 텍스트를 검증한다. 단일 질문과 대화형 에이전트의 프롬프트는 각각의 `generation.py`에 둔다.
+
 ## 임베딩
 
 `embedding.embed_texts(texts, *, client, model, log_module=None) -> list[list[float]]`는 문자열 목록을 한 번 요청해 입력 순서대로 벡터를 반환한다. 빈 입력은 API 호출 없이 빈 목록을 반환한다.
@@ -48,7 +52,7 @@
 
 `level`은 심각도다. 정상 시작·검색·완료는 `INFO`, 처리 가능한 주의 사항은 `WARNING`, 실패는 `ERROR`로 기록한다. 정상 실행에서는 `INFO`가 대부분이다. `exc_info=True`이면 `exception`에 traceback을 보존한다. 콘솔에는 경고·오류의 이벤트와 이유를 짧게 보여준다.
 
-`log_run()`은 UUID의 앞 8자리로 만든 짧은 실행 ID를 `ContextVar`에 보관하고 종료 시 이전 문맥을 복원한다. 같은 실행의 LCEL 작업 스레드도 ID를 공유한다. 별도로 만든 작업 스레드에 문맥이 자동 전달되는 것은 아니다. 짧은 ID는 로그 조회용이며 전역적으로 유일한 영구 식별자는 아니다.
+`log_run()`은 UUID의 앞 8자리로 만든 짧은 실행 ID를 `ContextVar`에 보관하고 종료 시 이전 문맥을 복원한다. 같은 실행의 LCEL 작업 스레드도 ID를 공유한다. 별도로 만든 작업 스레드에 문맥이 자동 전달되는 것은 아니다. 에이전트 실행은 `thread_id`를 함께 기록한다. 짧은 ID는 로그 조회용이며 전역적으로 유일한 영구 식별자는 아니다.
 
 파일은 이어쓰기 모드로 열므로 기존 행을 변경하지 않는다. 이전의 긴 실행 ID와 초 미만 정밀도도 보존한다. `read_logs()`는 기존 UTC 시각을 한국 시각으로 변환해 보여 준다.
 

@@ -16,7 +16,7 @@ from src.parsing.document_format import build_document, collect_document_errors
 from src.parsing.document_input import METADATA_FIELDS, load_metadata
 from src.parsing.postprocessing.block_processing import assign_block_ids
 from src.rag.config import RetrievalConfig
-from src.rag.retrieval import open_collection, retrieve_chunks
+from src.rag.search.retrieval import open_collection, retrieve_chunks
 
 
 @pytest.mark.parametrize("merge_duplicates", [False, True])

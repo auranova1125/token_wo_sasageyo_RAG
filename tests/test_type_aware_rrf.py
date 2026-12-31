@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from langchain_core.messages import AIMessage
 
-from src.rag import type_aware_rrf as aware
+from src.rag.search import type_aware_rrf as aware
 
 
 def hit(cid):

@@ -9,6 +9,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
 import main as cli
+from src.agent.state import AgentResult
 from src.rag.schemas import RagResult
 
 
@@ -120,6 +121,60 @@ def test_questions_reuse_chain_and_print_answer_with_source(entrypoint, capsys):
         "종료합니다.",
     ):
         assert expected in output
+
+
+def test_agent_resumes_thread_and_new_starts_another(entrypoint, capsys, monkeypatch):
+    agent = Mock()
+    agent.graph.get_state.return_value.values = {"history": [{"question": "이전 질문"}]}
+    monkeypatch.setattr(cli, "open_agent", lambda config: nullcontext(agent))
+    run = Mock(
+        return_value=AgentResult(
+            answer="답변 [C3]",
+            display_answer="답변 [S1]",
+            display_sources=[
+                {"citation_id": "S1", "document_id": "F001", "source_path": "원본"},
+            ],
+            sources=[
+                {"citation_id": "D1", "document_id": "F001", "source_path": "원본"},
+                {"citation_id": "C3", "document_id": "F001", "source_path": "원본"},
+            ],
+            behavior="answer",
+            thread_id="thread",
+            run_id="run",
+            cited_ids=["C3"],
+            searches=[
+                {
+                    "number": 2,
+                    "query": "기간",
+                    "hits": [
+                        {
+                            "rank": 1,
+                            "citation_id": "C3",
+                            "document_id": "F001",
+                            "block_id": "b1",
+                            "type": "text",
+                            "chunk_id": "abc",
+                        }
+                    ],
+                }
+            ],
+        )
+    )
+    monkeypatch.setattr(cli, "run_agent", run)
+    entrypoint.input.side_effect = ["첫 질문", "다음 질문", "/new", "새 질문", "종료"]
+    cli.main(["--agent", "--thread-id", "thread"])
+    assert run.call_count == 3
+    assert [c.kwargs["thread_id"] for c in run.call_args_list[:2]] == [
+        "thread",
+        "thread",
+    ]
+    assert run.call_args.kwargs["thread_id"] != "thread"
+    entrypoint.open_rag_chain.assert_not_called()
+    output = capsys.readouterr().out
+    assert "답변 [S1]" in output
+    assert "[S1] 문서 F001 | 원본: 원본" in output
+    assert "[C3]" not in output
+    assert "[D1]" not in output
 
 
 def test_failed_question_is_reported_without_duplicate_log(entrypoint, capsys):

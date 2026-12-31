@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
@@ -24,10 +24,12 @@ _IDENTITY_FIELDS = (
     "type",
 )
 _RUN_ID: ContextVar[str | None] = ContextVar("run_id", default=None)
+_THREAD_ID: ContextVar[str | None] = ContextVar("thread_id", default=None)
 _RUN_TOKEN_USAGES: ContextVar[list[Mapping[str, Any] | None] | None] = ContextVar(
     "run_token_usages", default=None
 )
 _LEADING_FIELDS = (
+    "thread_id",
     "run_id",
     "timestamp",
     "module",
@@ -118,6 +120,8 @@ def log_event(
             if field in context:
                 value = context[field]
                 payload[field] = int(value) if field == "sequence_in_block" else value
+    if _THREAD_ID.get() is not None:
+        payload["thread_id"] = _THREAD_ID.get()
     payload.update(details)
     usages = _RUN_TOKEN_USAGES.get()
     if event == "token_usage" and usages is not None:
@@ -146,7 +150,9 @@ def summarize_token_usage(
 
 
 @contextmanager
-def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str]:
+def log_run(
+    module_name: str, event_prefix: str, *, thread_id: str | None = None, **details: Any
+) -> Generator[str, None, None]:
     """실행 ID와 시작·종료·소요 시간을 기록한다. 실패·중단은 기록 후 다시 전달한다.
 
     같은 실행의 하위 함수와 LCEL 작업 스레드는 ID와 사용량 수집 목록을 공유한다.
@@ -154,6 +160,7 @@ def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str
     """
     run_id = uuid4().hex[:8]
     token = _RUN_ID.set(run_id)
+    thread_token = _THREAD_ID.set(thread_id)
     usages: list[Mapping[str, Any] | None] = []
     usage_token = _RUN_TOKEN_USAGES.set(usages)
     started = perf_counter()
@@ -188,6 +195,7 @@ def log_run(module_name: str, event_prefix: str, **details: Any) -> Iterator[str
         )
     finally:
         _RUN_TOKEN_USAGES.reset(usage_token)
+        _THREAD_ID.reset(thread_token)
         _RUN_ID.reset(token)
 
 
@@ -202,7 +210,9 @@ class _EventCollector(logging.Handler):
 
 
 @contextmanager
-def capture_events(logger_name: str = "src") -> Iterator[list[dict[str, Any]]]:
+def capture_events(
+    logger_name: str = "src",
+) -> Generator[list[dict[str, Any]], None, None]:
     """지정한 패키지의 이벤트 사본을 수집한다. 기존 파일 핸들러는 유지한다.
 
     LCEL 스레드의 이벤트도 포함하며 종료·예외 시 임시 핸들러와 로그 수준을 복원한다.
