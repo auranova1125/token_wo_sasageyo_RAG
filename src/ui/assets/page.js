@@ -7,7 +7,22 @@
 
   let selected = null; // 인용 번호를 눌러 고른 출처의 요소 ID
 
+  const narrow = window.matchMedia("(max-width: 900px)");
+  const mobile = window.matchMedia("(max-width: 600px)");
   const panel = () => document.querySelector(".sidebar.right");
+  const closePanel = (item) => item?.querySelector(".toggle-button").click();
+  const fitPanels = () => {
+    // 휴대폰에서는 채팅 폭을 유지하고 필요한 탭만 위에 띄운다.
+    document.querySelector(".sidebar-parent")?.classList.toggle("compact", mobile.matches);
+    const rooms = document.querySelector(".sidebar:not(.right).open");
+    if (mobile.matches || (narrow.matches && panel()?.classList.contains("open"))) {
+      closePanel(rooms);
+    }
+  };
+  narrow.addEventListener("change", fitPanels);
+  mobile.addEventListener("change", fitPanels);
+  fitPanels();
+
   const openPanel = () => {
     if (!panel().classList.contains("open")) {
       panel().querySelector(".toggle-button").click();
@@ -53,6 +68,14 @@
   document.addEventListener(
     "click",
     (event) => {
+      const toggle = event.target.closest(".sidebar .toggle-button");
+      if (
+        narrow.matches &&
+        toggle &&
+        !toggle.closest(".sidebar").classList.contains("open")
+      ) {
+        closePanel(document.querySelector(".sidebar.open"));
+      }
       const link = event.target.closest('a[href*="#source-S"]');
       if (link) {
         event.preventDefault();
@@ -66,6 +89,9 @@
         openPanel();
       } else if (event.target.closest("#rooms, #new")) {
         selected = null; // 다른 방의 같은 번호가 표시되지 않게 한다.
+        if (mobile.matches) closePanel(document.querySelector(".sidebar.open"));
+      } else if (mobile.matches && !event.target.closest(".sidebar")) {
+        closePanel(document.querySelector(".sidebar.open"));
       }
     },
     true,

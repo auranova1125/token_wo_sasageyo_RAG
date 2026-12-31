@@ -11,7 +11,7 @@ BACKGROUNDS = ASSETS / "backgrounds"
 APP_TITLE = "RFP 조사 도우미"
 NEW_CHAT = "새 채팅"
 ROOMS = "최근 대화방"
-HELLO = "궁금한 사업의 이름과 함께 질문해 보세요"
+HELLO = "제안요청서에서 궁금한 내용을 질문해 보세요"
 ASK_HERE = "질문을 입력하세요"
 # 답변 자리에서 차례로 바꿔 가며 보여준다.
 WAITING = [

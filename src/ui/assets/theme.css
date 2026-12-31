@@ -14,6 +14,14 @@ footer{display:none!important}
 .sidebar.right{background:var(--mist)!important}
 .sidebar.right.open{box-shadow:-18px 0 48px rgba(23,33,27,.10)!important}
 .sidebar .toggle-button{border-radius:999px!important;border:0!important;background:transparent!important;box-shadow:none!important}
+/* Gradio는 768px 이하에서 사이드바를 화면 전체로 펼친다. 닫힌 위치도 폭에 맞춰 조절한다. */
+.gradio-container{--panel-width:clamp(224px,27vw,320px)}
+.gradio-container .sidebar{width:var(--panel-width)!important}
+.gradio-container .sidebar:not(.right){left:calc(-1 * var(--panel-width))!important}
+.gradio-container .sidebar.right{right:calc(-1 * var(--panel-width))!important}
+.sidebar-parent:not(.compact):has(.sidebar.open:not(.right)){padding-left:var(--panel-width)!important}
+.sidebar-parent:not(.compact):has(.sidebar.open.right){padding-right:var(--panel-width)!important}
+.sidebar-parent.compact{--panel-width:min(80vw,320px);padding-inline:0!important}
 #mark svg{width:60px;height:60px;display:block;margin:2px 0 10px 6px}
 #new{background:var(--fog)!important;color:var(--pine)!important;border:0!important;border-radius:999px!important;font-weight:600;padding:11px 20px!important;box-shadow:none!important}
 #new:hover{background:#fff!important}
@@ -52,7 +60,7 @@ footer{display:none!important}
 
 #find .input-container{background:var(--fog);border-radius:999px;padding:2px 8px}
 #find input,#find textarea{background:transparent!important;border:0!important;box-shadow:none!important;color:var(--ink)!important}
-.src{display:grid;grid-template-columns:auto 1fr;column-gap:14px;padding:14px 12px;border-radius:16px;color:var(--ink)}
+.src{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;padding:14px 12px;border-radius:16px;color:var(--ink);overflow-wrap:anywhere}
 .src+.src{margin-top:2px}
 .src b{grid-row:span 2;align-self:start;background:var(--pine);color:#fff!important;font-size:13px;line-height:1;padding:7px 10px;border-radius:999px}
 .src small{color:var(--moss);font-size:14px}.src br{display:none}
