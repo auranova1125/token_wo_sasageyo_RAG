@@ -2,6 +2,7 @@
 
 import json
 import logging
+from time import perf_counter
 
 import pandas as pd
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -67,17 +68,29 @@ def validate_order(order: object, candidate_count: int) -> list[int]:
 
 
 def rerank_chunks(
-    question: str, candidates: pd.DataFrame, *, model: ChatOpenAI
+    question: str,
+    candidates: pd.DataFrame,
+    *,
+    model: ChatOpenAI,
+    search_round: int = 1,
 ) -> pd.DataFrame:
     """RRF 순서의 후보에 임시 번호를 붙여 한 번에 비교하고 최종 순위로 반환한다."""
     count = len(candidates)
-    if count < FINAL_K:
-        raise ValueError(f"RRF 후보가 최소 {FINAL_K}개 필요합니다. 실제: {count}개")
-    if candidates["chunk_id"].duplicated().any():
-        raise ValueError("RRF 후보 ID가 중복되었습니다.")
-
-    payload = build_payload(question, candidates)
+    started = perf_counter()
+    details = {
+        "number": search_round,
+        "method": "rag",
+        "model": model.model_name,
+        "prompt_version": PROMPT_VERSION,
+        "candidate_count": count,
+    }
     try:
+        if count < FINAL_K:
+            raise ValueError(f"RRF 후보가 최소 {FINAL_K}개 필요합니다. 실제: {count}개")
+        if candidates["chunk_id"].duplicated().any():
+            raise ValueError("RRF 후보 ID가 중복되었습니다.")
+
+        payload = build_payload(question, candidates)
         message = model.invoke(
             [
                 SystemMessage(content=RERANK_PROMPT),
@@ -99,27 +112,27 @@ def rerank_chunks(
                 block.get("text", "") for block in content if isinstance(block, dict)
             )
         numbers = validate_order(json.loads(content), count)
+        selected = candidates.iloc[[number - 1 for number in numbers]].reset_index(
+            drop=True
+        )
+        selected["rank"] = range(1, FINAL_K + 1)
     except Exception as error:
         log_event(
             __name__,
             "reranking_failed",
             level=logging.ERROR,
-            prompt_version=PROMPT_VERSION,
-            candidate_count=count,
+            **details,
+            elapsed_seconds=round(perf_counter() - started, 3),
             error_type=type(error).__name__,
         )
         raise
 
-    selected = candidates.iloc[[number - 1 for number in numbers]].reset_index(
-        drop=True
-    )
-    selected["rank"] = range(1, FINAL_K + 1)
     log_event(
         __name__,
         "reranking_completed",
-        prompt_version=PROMPT_VERSION,
+        **details,
+        elapsed_seconds=round(perf_counter() - started, 3),
         input_format="document_metadata_v1",
-        candidate_count=count,
         number_order=numbers,
         result_count=len(selected),
     )

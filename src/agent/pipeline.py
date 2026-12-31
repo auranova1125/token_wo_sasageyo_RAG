@@ -11,6 +11,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from src.common.logging_utils import log_event, log_run
+from src.common.model import create_model
 from src.rag.config import RagConfig
 from src.rag.schemas import SearchResult
 from src.rag.search.followup import keyword_search, neighbor_search
@@ -26,8 +27,8 @@ from .state import AgentResult, AgentState, Turn
 def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     """검색 도구 한 번을 실행하고 회차별 순위와 누적 근거를 기록한다."""
     turn = runtime.context
-    first = not turn.evidence.searches
-    scope = state["scope"] if first else "fixed"
+    number = len(turn.evidence.searches) + 1
+    scope = state["scope"] if number == 1 else "fixed"
     documents = state.get("documents")
     if documents is not None:
         documents = tuple(documents)
@@ -37,7 +38,7 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
         "agent_search_started",
         method=method,
         missing=state.get("missing", ""),
-        number=len(turn.evidence.searches) + 1,
+        number=number,
         query=state["query"],
         scope=scope,
         previous_document_ids=documents,
@@ -46,6 +47,7 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     if method == "rag":
         result = turn.tool.search(
             state["query"],
+            search_round=number,
             scope=scope,
             document_ids=documents,
             candidates=tuple(state.get("candidates", ())),
@@ -72,6 +74,14 @@ def search(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
                 turn.tool.config.metadata_filter.documents_directory,
                 excluded,
             )
+        log_event(
+            __name__,
+            "reranking_skipped",
+            number=number,
+            method=method,
+            reason="followup_search",
+            result_count=len(chunks),
+        )
         result = SearchResult(DocumentSelection("확정한 문서 범위", documents), chunks)
     turn.evidence.add(turn.tool, result.chunks)
     turn.evidence.record(
@@ -132,7 +142,20 @@ def open_agent(
         graph.add_conditional_edges("search", _next_step, ["decide", "finish"])
         graph.add_conditional_edges("decide", _next_step, ["search", "finish"])
         graph.add_edge("finish", END)
-        yield Agent(graph.compile(checkpointer=saver), tool, AgentModel(model))
+        models = {config.generation.model: model}
+
+        def stage_model(name: str | None):
+            name = name or config.generation.model
+            if name not in models:
+                models[name] = create_model(name, client=tool.client)
+            return models[name]
+
+        agent_model = AgentModel(
+            model,
+            planner=stage_model(config.generation.planner_model),
+            decider=stage_model(config.generation.decision_model),
+        )
+        yield Agent(graph.compile(checkpointer=saver), tool, agent_model)
 
 
 def run_agent(

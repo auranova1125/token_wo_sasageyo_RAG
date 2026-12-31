@@ -34,6 +34,7 @@ class RagSearch:
     metadata_filter: MetadataFilter | None
     query_model: ChatOpenAI
     retriever: Callable[[str], pd.DataFrame] | None
+    rerank_model: ChatOpenAI | None = None
 
     def read_source(self, source: SourceReference) -> dict | None:
         """직전 인용의 문서 또는 청크를 임베딩 없이 다시 읽는다."""
@@ -61,6 +62,7 @@ class RagSearch:
         self,
         question: str,
         *,
+        search_round: int = 1,
         scope: SearchScope | Literal["fixed"] | None = None,
         document_ids: tuple[str, ...] | None = None,
         candidates: tuple[str, ...] = (),
@@ -71,9 +73,21 @@ class RagSearch:
         fixed는 전체 문서(None)도 재검색에서 그대로 유지한다.
         저장된 순위표를 주입한 실험에서는 필터와 DB를 건너뛴다.
         """
+
+        def log_skip(reason: str, result_count: int) -> None:
+            log_event(
+                __name__,
+                "reranking_skipped",
+                number=search_round,
+                method="rag",
+                reason=reason,
+                result_count=result_count,
+            )
+
         if self.retriever is not None:
             chunks = self.retriever(question)
             log_event(__name__, "retrieval_reused", result_count=len(chunks))
+            log_skip("retrieval_reused", len(chunks))
             return SearchResult(None, chunks)
 
         if scope is None:
@@ -92,6 +106,7 @@ class RagSearch:
             )
             document_ids = selection.document_ids
             if selection.message is not None:
+                log_skip("document_selection_stopped", 0)
                 return SearchResult(
                     selection,
                     pd.DataFrame(columns=list(RetrievedChunk.__annotations__)),
@@ -125,9 +140,19 @@ class RagSearch:
                         embedding_model=retrieval.embedding_model,
                         document_ids=document_ids,
                     )
-                chunks = rerank_chunks(question, chunks, model=self.query_model)
+                chunks = rerank_chunks(
+                    question,
+                    chunks,
+                    model=self.rerank_model
+                    if self.rerank_model is not None
+                    else self.query_model,
+                    search_round=search_round,
+                )
+            else:
+                log_skip("rerank_disabled", len(chunks))
         else:
             chunks = retrieve_chunks(question, **options)
+            log_skip("single_query", len(chunks))
         return SearchResult(selection, chunks)
 
 
@@ -144,12 +169,23 @@ def open_rag_search(
         check_section_vectors(collection)
     client = OpenAI(timeout=60.0, max_retries=2)
     try:
-        model = create_model(config.generation.model, client=client)
-        query_model = model
-        if rephrase_model is not None and rephrase_model != config.generation.model:
-            if not rephrase_model.strip():
-                raise ValueError("재표현 모델은 비어 있을 수 없습니다.")
-            query_model = create_model(rephrase_model, client=client)
+        models = {}
+
+        def stage_model(name: str) -> ChatOpenAI:
+            if name not in models:
+                models[name] = create_model(name, client=client)
+            return models[name]
+
+        model = stage_model(config.generation.model)
+        if rephrase_model is not None and not rephrase_model.strip():
+            raise ValueError("재표현 모델은 비어 있을 수 없습니다.")
+        query_name = (
+            rephrase_model or config.retrieval.query_model or config.generation.model
+        )
+        query_model = stage_model(query_name)
+        rerank_model = None
+        if config.retrieval.rerank:
+            rerank_model = stage_model(config.retrieval.rerank_model or query_name)
         metadata_filter = None
         if (
             retriever is None
@@ -158,7 +194,13 @@ def open_rag_search(
         ):
             metadata_filter = MetadataFilter(config.metadata_filter, client=client)
         tool = RagSearch(
-            config, client, collection, metadata_filter, query_model, retriever
+            config,
+            client,
+            collection,
+            metadata_filter,
+            query_model,
+            retriever,
+            rerank_model,
         )
         yield tool, model
     finally:

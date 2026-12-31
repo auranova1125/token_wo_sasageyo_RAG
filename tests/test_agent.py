@@ -2,6 +2,7 @@
 
 import json
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -137,6 +138,58 @@ def setup(monkeypatch, tmp_path):
         planner=planner,
         decider=decider,
     )
+
+
+def test_agent_selects_planner_decider_and_answer_models(setup, monkeypatch):
+    config = replace(
+        setup.config,
+        generation=replace(
+            setup.config.generation, planner_model="plan", decision_model="decide"
+        ),
+    )
+    models = {"plan": Mock(), "decide": Mock()}
+    monkeypatch.setattr(pipeline, "create_model", lambda name, **kw: models[name])
+    with pipeline.open_agent(config) as agent:
+        assert agent.model.answer_model is setup.model
+        assert agent.model.planner is models["plan"].with_structured_output.return_value
+        assert (
+            agent.model.decider is models["decide"].with_structured_output.return_value
+        )
+        assert models["plan"].with_structured_output.call_args.args[0] is Plan
+        assert models["decide"].with_structured_output.call_args.args[0] is Decision
+
+
+def test_reranking_tracks_initial_search_retry_and_new_turn(setup):
+    setup.prepare(
+        [plan("제출 방법", "inherit")], [decide("search", "기간"), decide(), decide()]
+    )
+    setup.retrieve.return_value = pd.DataFrame(
+        [chunk("F001", str(i), i) for i in range(1, 31)]
+    )
+    setup.query_model.model_name = "test-reranker"
+    setup.query_model.invoke.return_value = AIMessage(
+        content=json.dumps(list(range(1, 11)))
+    )
+    with pipeline.open_agent(setup.config) as agent, capture_events() as events:
+        agent.tool.config = replace(
+            setup.config, retrieval=replace(setup.config.retrieval, rerank=True)
+        )
+        first = pipeline.run_agent("예산과 기간", agent, thread_id="t")
+        second = pipeline.run_agent("제출 방법은?", agent, thread_id="t")
+
+    completed = [e for e in events if e["event"] == "reranking_completed"]
+    assert [(e["run_id"], e["number"]) for e in completed] == [
+        (first.run_id, 1),
+        (first.run_id, 2),
+        (second.run_id, 1),
+    ]
+    assert setup.query_model.invoke.call_count == 3
+    for event, search in zip(completed, first.searches + second.searches, strict=True):
+        assert event["method"] == search["method"] == "rag"
+        assert event["model"] == "test-reranker"
+        assert event["candidate_count"] == 30
+        assert event["result_count"] == len(search["hits"]) == 10
+        assert event["elapsed_seconds"] >= 0
 
 
 def test_accumulated_evidence_preserves_each_ranking_and_resets_per_run(setup):
@@ -359,8 +412,12 @@ def test_incomplete_reuse_does_not_mix_old_evidence_with_fallback_search(setup):
 def test_missing_target_does_not_search_all_documents(setup):
     setup.prepare([], [])
     setup.extract.return_value = conditions()
-    with pipeline.open_agent(setup.config) as agent:
+    with pipeline.open_agent(setup.config) as agent, capture_events() as events:
         result = pipeline.run_agent("예산은?", agent, thread_id="a")
+    assert [e["reason"] for e in events if e["event"] == "reranking_skipped"] == [
+        "document_selection_stopped"
+    ]
+    setup.query_model.invoke.assert_not_called()
     assert result.behavior == "clarify"
     setup.retrieve.assert_not_called()
     setup.generate.assert_not_called()
@@ -395,8 +452,18 @@ def test_agent_can_search_terms_then_expand_another_source(setup, monkeypatch):
     monkeypatch.setattr(pipeline, "neighbor_search", adjacent)
     question = "고려대 교체 인력의 인건비와 투입공수"
     setup.prepare([], [first, second, decide()])
-    with pipeline.open_agent(setup.config) as agent:
+    with pipeline.open_agent(setup.config) as agent, capture_events() as events:
         result = pipeline.run_agent(question, agent, thread_id="t")
+    assert [
+        (e["number"], e["method"], e["reason"])
+        for e in events
+        if e["event"] == "reranking_skipped"
+    ] == [
+        (1, "rag", "rerank_disabled"),
+        (2, "keyword", "followup_search"),
+        (3, "neighbor", "followup_search"),
+    ]
+    setup.query_model.invoke.assert_not_called()
     assert [s["method"] for s in result.searches] == ["rag", "keyword", "neighbor"]
     assert [s["hits"][0]["citation_id"] for s in result.searches] == ["C1", "C2", "C3"]
     assert lookup.call_args.args[1] == "F001"
@@ -407,8 +474,6 @@ def test_agent_can_search_terms_then_expand_another_source(setup, monkeypatch):
 
 
 def test_review_precedes_history_and_source_reuse(setup, monkeypatch):
-    from dataclasses import replace
-
     setup.prepare([], [decide()])
     setup.retrieve.return_value = pd.DataFrame(
         [chunk("F001", "a"), chunk("F001", "b", 2)]

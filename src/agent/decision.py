@@ -82,12 +82,20 @@ abstain: 단서가 없거나 자료로 확인할 수 없다. 일부만 확인했
 
 
 class AgentModel:
-    """같은 모델에서 범위 판단과 검색 후 판단에 필요한 출력 양식을 준비한다."""
+    """대화 계획 및 검색 후 판단에 사용할 모델별 출력 양식을 준비한다."""
 
-    def __init__(self, model: ChatOpenAI):
+    def __init__(
+        self,
+        model: ChatOpenAI,
+        *,
+        planner: ChatOpenAI | None = None,
+        decider: ChatOpenAI | None = None,
+    ):
         self.answer_model = model
-        self.planner = model.with_structured_output(Plan, include_raw=True, strict=True)
-        self.decider = model.with_structured_output(
+        self.planner = (planner or model).with_structured_output(
+            Plan, include_raw=True, strict=True
+        )
+        self.decider = (decider or model).with_structured_output(
             Decision, include_raw=True, strict=True
         )
 

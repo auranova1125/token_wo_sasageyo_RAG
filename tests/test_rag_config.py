@@ -20,6 +20,28 @@ def write_config(project_root, data):
     return path
 
 
+@pytest.mark.parametrize(
+    ("section", "key"),
+    [
+        ("retrieval", "query_model"),
+        ("retrieval", "rerank_model"),
+        ("generation", "planner_model"),
+        ("generation", "decision_model"),
+    ],
+)
+def test_stage_model_settings(tmp_path, config_data, section, key):
+    config_data[section][key] = "stage-model"
+    path = write_config(tmp_path, config_data)
+    config = load_config(path, project_root=tmp_path)
+    assert getattr(getattr(config, section), key) == "stage-model"
+    config_data[section][key] = " "
+    with pytest.raises(ValueError, match=key):
+        load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    del config_data[section][key]
+    previous = load_config(write_config(tmp_path, config_data), project_root=tmp_path)
+    assert getattr(getattr(previous, section), key) is None
+
+
 def test_baseline_config_loads_without_creating_database(tmp_path, config_data):
     path = write_config(tmp_path, config_data)
     config = load_config(path, project_root=tmp_path)

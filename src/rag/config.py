@@ -26,6 +26,8 @@ class RetrievalConfig:
     rerank: bool = False
     guided_search: bool = False
     rerank_types: tuple[str, ...] = ()
+    query_model: str | None = None
+    rerank_model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class GenerationConfig:
     model: str
     prompt_version: str = PROMPT_VERSION
     citation_review: bool = False
+    planner_model: str | None = None
+    decision_model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,12 @@ def _required_text(section: dict[str, Any], field: str, *, name: str) -> str:
     if not value.strip():
         raise ValueError(f"{name}.{field}는 비어 있을 수 없습니다.")
     return value
+
+
+def _optional_model(section: dict[str, Any], field: str, *, name: str) -> str | None:
+    if field not in section:
+        return None
+    return _required_text(section, field, name=name)
 
 
 def _metadata_filter(
@@ -240,6 +250,8 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             rerank=rerank,
             guided_search=guided_search,
             rerank_types=tuple(kind for kind in supported if kind in rerank_types),
+            query_model=_optional_model(retrieval, "query_model", name="retrieval"),
+            rerank_model=_optional_model(retrieval, "rerank_model", name="retrieval"),
         ),
         context=ContextConfig(
             metadata_fields=tuple(metadata_fields), image_directory=image_directory
@@ -248,6 +260,12 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> RagConfig:
             model=_required_text(generation, "model", name="generation"),
             prompt_version=prompt_version,
             citation_review=citation_review,
+            planner_model=_optional_model(
+                generation, "planner_model", name="generation"
+            ),
+            decision_model=_optional_model(
+                generation, "decision_model", name="generation"
+            ),
         ),
         metadata_filter=_metadata_filter(data, project_root),
     )
