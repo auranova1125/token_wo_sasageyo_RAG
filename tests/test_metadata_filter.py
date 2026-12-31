@@ -297,9 +297,36 @@ def test_selected_documents_limit_search(rag):
     assert call["input"] == "제출 서류는?"
 
 
+@pytest.mark.parametrize(
+    "second, expected",
+    [
+        ({"project_names": [HAKSA]}, ("F001",)),
+        ({"unmatched_names": ["ZETA"]}, ()),
+        ({}, ()),
+    ],
+)
+def test_name_resolution_retries_once_without_passing_candidates(rag, second, expected):
+    parse = rag.client.responses.parse
+    rag.reply(unmatched_names=["ZETA"])
+    first = parse.return_value
+    rag.reply(**second)
+    parse.side_effect = [first, parse.return_value]
+    question = "ZETA 학사 사업의 SFR-016은?"
+    result = pipeline.run_rag(question, rag.open())
+    assert parse.call_count == 2
+    assert all(c.kwargs["input"] == question for c in parse.call_args_list)
+    assert "ZETA" not in parse.call_args.kwargs["instructions"]
+    if expected:
+        assert rag.retrieve.call_args.kwargs["document_ids"] == expected
+    else:
+        rag.retrieve.assert_not_called()
+        assert "어느 사업" in result.answer
+
+
 def test_no_condition_searches_everything(rag):
     rag.reply()
     pipeline.run_rag("하도급이 무엇인가요?", rag.open())
+    rag.client.responses.parse.assert_called_once()
     assert rag.retrieve.call_args.kwargs["document_ids"] is None
 
 

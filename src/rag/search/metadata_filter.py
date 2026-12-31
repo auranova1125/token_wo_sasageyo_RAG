@@ -16,7 +16,7 @@ from src.common.logging_utils import log_event
 
 from ..config import MetadataFilterConfig
 
-FILTER_PROMPT_VERSION = "metadata-filter-v7"
+FILTER_PROMPT_VERSION = "metadata-filter-v8"
 
 FILTER_PROMPT = """사용자의 질문을 읽고, 어느 사업이나 기관의 문서를 묻는지 찾아 양식을 채운다.
 질문에 답하지 않는다.
@@ -431,14 +431,41 @@ class MetadataFilter:
                 )
             instructions = build_instructions(catalog)
 
-        try:
-            conditions = extract_conditions(
-                question,
-                instructions=instructions,
-                model=self._model,
-                client=self._client,
+        def resolve(prompt: str) -> tuple[QueryConditions, DocumentSelection]:
+            parsed = extract_conditions(
+                question, instructions=prompt, model=self._model, client=self._client
             )
-            selection = select_documents(conditions, catalog)
+            return parsed, select_documents(parsed, catalog)
+
+        attempts = 1
+        try:
+            conditions, selection = resolve(instructions)
+            has_name = (
+                conditions.project_names
+                or conditions.unmatched_names
+                or conditions.organizations
+            )
+            if (
+                scope in {"new", "all"}
+                and has_name
+                and selection.reason in {NOT_FOUND, AMBIGUOUS}
+            ):
+                log_event(
+                    __name__,
+                    "metadata_filter_retry",
+                    scope=scope,
+                    reason=selection.reason,
+                    conditions=conditions.model_dump(mode="json", exclude_none=True),
+                )
+                # 이전 결과나 후보를 모델에 넘기지 않고 같은 목록으로 처음부터 판단한다.
+                attempts += 1
+                retry_conditions, retry_selection = resolve(
+                    "질문의 사업명 일부와 발주 기관명을 각각 목록과 대조하세요. "
+                    "사업명을 특정할 수 없으면 임의로 고르지 마세요.\n\n" + instructions
+                )
+                # 이름이 사라져도 전체 사업으로 검색 범위를 넓히지 않는다.
+                if retry_selection.reason != NO_CONDITION:
+                    conditions, selection = retry_conditions, retry_selection
         except Exception as error:
             log_event(
                 __name__,
@@ -470,6 +497,7 @@ class MetadataFilter:
             "metadata_filter_completed",
             prompt_version=FILTER_PROMPT_VERSION,
             scope=scope,
+            attempts=attempts,
             conditions=conditions.model_dump(mode="json", exclude_none=True),
             result=selection.reason,
             document_ids=selection.document_ids,
