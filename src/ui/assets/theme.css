@@ -55,8 +55,9 @@ footer{display:none!important}
 .src.hit{background:rgba(176,138,62,.20)}
 .toast-body{border-radius:20px!important}
 
-@keyframes fill{0%{width:0}11%{width:60%}22%{width:85%}100%{width:96%}}
-@keyframes ride{0%{left:0}11%{left:60%}22%{left:85%}100%{left:96%}}
+/* 90초 기준: 15초에 60%, 30초에 85%. 에이전트 평가의 평균 답변 시간(대화 16초, 단독 질문 19초)에 맞췄다. */
+@keyframes fill{0%{width:0}17%{width:60%}33%{width:85%}100%{width:96%}}
+@keyframes ride{0%{left:0}17%{left:60%}33%{left:85%}100%{left:96%}}
 @keyframes gallop{from{transform:translate(-50%,0) rotate(-2deg)}to{transform:translate(-50%,-4px) rotate(2deg)}}
 #progress{position:absolute!important;left:0;right:0;bottom:78px;z-index:4;pointer-events:none;padding:0!important}
 .march{margin:0 28px;padding-top:58px;position:relative}
