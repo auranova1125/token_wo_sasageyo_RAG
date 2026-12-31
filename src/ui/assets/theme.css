@@ -1,8 +1,8 @@
 :root{--pine:#1f3329;--moss:#3d5a48;--fog:#e6ebe4;--ink:#17211b;--brass:#b08a3e;--mist:#f5f8f4}
 body,.gradio-container{color-scheme:light;color:var(--ink);font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif!important}
 .gradio-container{background:var(--fog) url("LANDSCAPE") no-repeat center bottom/100% 300px fixed!important}
-/* 방마다 다른 배경 이미지. 안개색을 덮어 글자가 읽히게 한다. 숫자가 클수록 그림이 옅어진다. */
-.gradio-container:has(#scene style){--veil:rgba(230,235,228,.7);background:linear-gradient(var(--veil),var(--veil)),var(--scene) center bottom/cover no-repeat fixed!important}
+/* 방마다 다른 배경 이미지. 어두운 그림을 쓰면 --veil의 마지막 숫자를 1에 가깝게 올려 안개색을 덮는다. */
+.gradio-container:has(#scene style){--veil:rgba(230,235,228,0);background:linear-gradient(var(--veil),var(--veil)),var(--scene) center bottom/cover no-repeat fixed!important}
 #scene{display:none!important}
 .gradio-container:has(#scene style) #chat .prose{opacity:1}
 .gradio-container .block,.gradio-container .form{background:transparent!important;border:0!important;box-shadow:none!important}
