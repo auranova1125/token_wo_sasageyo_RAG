@@ -141,7 +141,7 @@ def setup(monkeypatch, tmp_path):
 
 def test_accumulated_evidence_preserves_each_ranking_and_resets_per_run(setup):
     setup.prepare(
-        [plan("예산과 기간"), plan("제출 방법", "inherit")],
+        [plan("제출 방법", "inherit")],
         [decide("search", "구축 기간"), decide(), decide()],
     )
     setup.retrieve.side_effect = [
@@ -170,7 +170,7 @@ def test_accumulated_evidence_preserves_each_ranking_and_resets_per_run(setup):
     assert all(e["thread_id"] == "one" for e in events)
     assert [
         e["total_tokens"] for e in events if e["event"] == "agent_run_completed"
-    ] == [21, 14]
+    ] == [14, 14]
     assert all(
         c.kwargs["document_ids"] == ("F001",) for c in setup.retrieve.call_args_list
     )
@@ -182,14 +182,13 @@ def test_accumulated_evidence_preserves_each_ranking_and_resets_per_run(setup):
 def test_pending_question_survives_restart_and_other_threads_are_isolated(setup):
     setup.prepare(
         [
-            plan("제출 기한"),
-            plan("기한", "clarify"),
             plan("고려대 제출 기한", "narrow"),
         ],
         [decide()],
     )
     setup.extract.side_effect = [
         conditions(budget=100),
+        conditions(),
         conditions(project_names=["고려대"]),
     ]
     with pipeline.open_agent(setup.config) as agent:
@@ -197,14 +196,16 @@ def test_pending_question_survives_restart_and_other_threads_are_isolated(setup)
         assert result.behavior == "clarify"
         assert not result.sources
     with pipeline.open_agent(setup.config) as agent:
-        pipeline.run_agent("기한은?", agent, thread_id="b")
+        isolated = pipeline.run_agent("기한은?", agent, thread_id="b")
+        assert isolated.behavior == "clarify"
+        assert not isolated.searches[0]["candidates"]
         result = pipeline.run_agent("고려대", agent, thread_id="a")
     prompts = [
         json.loads(c.args[0][-1].content) for c in setup.planner.invoke.call_args_list
     ]
-    assert prompts[1]["history"] == [] and prompts[1]["candidate_projects"] == []
-    assert prompts[2]["pending_question"] == "제출 기한은?"
-    assert set(prompts[2]["candidate_projects"]) == {"고려대", "철도"}
+    assert len(prompts) == 1
+    assert prompts[0]["pending_question"] == "제출 기한은?"
+    assert set(prompts[0]["candidate_projects"]) == {"고려대", "철도"}
     assert "다른 사업" not in setup.extract.call_args.kwargs["instructions"]
     assert result.behavior == "answer"
     assert setup.retrieve.call_args.kwargs["document_ids"] == ("F001",)
@@ -227,7 +228,7 @@ def test_pending_question_survives_restart_and_other_threads_are_isolated(setup)
     ],
 )
 def test_search_stops_and_keeps_partial_evidence(setup, actions, count):
-    setup.prepare([plan("질문")], actions)
+    setup.prepare([], actions)
     with pipeline.open_agent(setup.config) as agent:
         result = pipeline.run_agent("질문", agent, thread_id="a")
     assert result.behavior == "abstain"
@@ -238,7 +239,6 @@ def test_search_stops_and_keeps_partial_evidence(setup, actions, count):
 def test_scope_switch_expansion_narrowing_and_release(setup):
     setup.prepare(
         [
-            plan("고려대"),
             plan("철도", "expand"),
             plan("철도", "narrow"),
             plan("고려대"),
@@ -267,7 +267,7 @@ def test_scope_switch_expansion_narrowing_and_release(setup):
 
 def test_all_documents_remain_unrestricted_on_retry(setup):
     setup.prepare(
-        [plan("전체 사업의 제출 방식", "all")],
+        [],
         [decide("search", "전자 제출"), decide()],
     )
     setup.extract.return_value = conditions()
@@ -290,9 +290,7 @@ def test_all_documents_remain_unrestricted_on_retry(setup):
     ],
 )
 def test_narrow_requires_one_match_inside_previous_scope(setup, criteria):
-    setup.prepare(
-        [plan("고려대와 철도 비교"), plan("그중 하나만", "narrow")], [decide()]
-    )
+    setup.prepare([plan("그중 하나만", "narrow")], [decide()])
     setup.extract.side_effect = [conditions(project_names=["고려대", "철도"]), criteria]
     with pipeline.open_agent(setup.config) as agent:
         pipeline.run_agent("고려대와 철도 비교", agent, thread_id="a")
@@ -303,8 +301,8 @@ def test_narrow_requires_one_match_inside_previous_scope(setup, criteria):
     assert not result.sources
 
 
-def test_inherit_without_previous_project_uses_original_question_to_resolve_scope(setup):
-    setup.prepare([plan("그 사업의 기간", "inherit")], [])
+def test_first_question_without_previous_project_asks_for_scope(setup):
+    setup.prepare([], [])
     setup.extract.return_value = conditions()
     with pipeline.open_agent(setup.config) as agent:
         result = pipeline.run_agent("그 사업의 기간은?", agent, thread_id="a")
@@ -315,9 +313,7 @@ def test_inherit_without_previous_project_uses_original_question_to_resolve_scop
 
 @pytest.mark.parametrize("citation", ["D1", "C1"])
 def test_reuse_reads_only_cited_evidence_without_new_search(setup, citation):
-    setup.prepare(
-        [plan("예산"), plan("그 금액의 10%", "reuse", citations=[citation])], [decide()]
-    )
+    setup.prepare([plan("그 금액의 10%", "reuse", citations=[citation])], [decide()])
     setup.generate.return_value = f"예산은 100원입니다. [{citation}]"
     row = chunk("F001", "a")
     for field in ("metadata", "attributes", "position"):
@@ -336,7 +332,7 @@ def test_reuse_reads_only_cited_evidence_without_new_search(setup, citation):
 
 def test_incomplete_reuse_does_not_mix_old_evidence_with_fallback_search(setup):
     setup.prepare(
-        [plan("예산"), plan("그 금액의 10%", "reuse", citations=["D1", "C1"])],
+        [plan("그 금액의 10%", "reuse", citations=["D1", "C1"])],
         [decide(), decide()],
     )
     setup.generate.return_value = "예산 [D1] [C1]"
@@ -361,7 +357,7 @@ def test_incomplete_reuse_does_not_mix_old_evidence_with_fallback_search(setup):
 
 
 def test_missing_target_does_not_search_all_documents(setup):
-    setup.prepare([plan("예산은?")], [])
+    setup.prepare([], [])
     setup.extract.return_value = conditions()
     with pipeline.open_agent(setup.config) as agent:
         result = pipeline.run_agent("예산은?", agent, thread_id="a")
@@ -371,7 +367,7 @@ def test_missing_target_does_not_search_all_documents(setup):
 
 
 def test_no_evidence_does_not_generate_an_answer(setup):
-    setup.prepare([plan("예산")], [decide()])
+    setup.prepare([], [decide()])
     setup.retrieve.return_value = pd.DataFrame(
         columns=list(RetrievedChunk.__annotations__)
     )
@@ -398,7 +394,7 @@ def test_agent_can_search_terms_then_expand_another_source(setup, monkeypatch):
     monkeypatch.setattr(pipeline, "keyword_search", lookup)
     monkeypatch.setattr(pipeline, "neighbor_search", adjacent)
     question = "고려대 교체 인력의 인건비와 투입공수"
-    setup.prepare([plan(question)], [first, second, decide()])
+    setup.prepare([], [first, second, decide()])
     with pipeline.open_agent(setup.config) as agent:
         result = pipeline.run_agent(question, agent, thread_id="t")
     assert [s["method"] for s in result.searches] == ["rag", "keyword", "neighbor"]
@@ -413,7 +409,7 @@ def test_agent_can_search_terms_then_expand_another_source(setup, monkeypatch):
 def test_review_precedes_history_and_source_reuse(setup, monkeypatch):
     from dataclasses import replace
 
-    setup.prepare([plan("고려대")], [decide()])
+    setup.prepare([], [decide()])
     setup.retrieve.return_value = pd.DataFrame(
         [chunk("F001", "a"), chunk("F001", "b", 2)]
     )
@@ -435,7 +431,6 @@ def test_review_precedes_history_and_source_reuse(setup, monkeypatch):
 def test_clarification_keeps_multiple_candidates_for_the_next_turn(setup):
     setup.prepare(
         [
-            plan("고려대와 철도 비교"),
             plan("그 사업의 마감", "clarify"),
             plan("고려대 마감", "narrow"),
         ],
@@ -459,26 +454,21 @@ def test_clarification_keeps_multiple_candidates_for_the_next_turn(setup):
 
 
 @pytest.mark.parametrize(
-    "question, rewritten, scope",
+    "question",
     [
+        ("고려대의 GPT 기반 챗봇을 시범 운영한 뒤 만족도가 높지 않으면 어떻게 되나요?"),
         (
-            "고려대의 GPT 기반 챗봇을 시범 운영한 뒤 만족도가 높지 않으면 어떻게 되나요?",
-            "GPT 기반 챗봇 시범 운영 사업",
-            "new",
-        ),
-        (
-            "앞선 질문: 서민금융 채팅 상담시스템 구축 사업의 예산은 얼마인가요?\n후속 질문: 그럼 구축 기간은요?",
-            "그 사업의 기간",
-            "inherit",
+            "앞선 질문: 서민금융 채팅 상담시스템 구축 사업의 예산은 얼마인가요?\n후속 질문: 그럼 구축 기간은요?"
         ),
     ],
 )
 def test_first_question_uses_original_input_for_filter_search_and_generation(
-    setup, question, rewritten, scope
+    setup, question
 ):
-    setup.prepare([plan(rewritten, scope)], [decide()])
+    setup.prepare([], [decide()])
     with pipeline.open_agent(setup.config) as agent:
         result = pipeline.run_agent(question, agent, thread_id="first")
+    setup.planner.invoke.assert_not_called()
     assert result.behavior == "answer"
     assert setup.extract.call_args.args[0] == question
     assert setup.retrieve.call_args.args[0] == question
