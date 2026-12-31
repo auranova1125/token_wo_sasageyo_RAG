@@ -168,7 +168,10 @@ def write_answer_report(
         "",
         "[전체 실행 기록](answers.json)",
         "",
-        "문서 메타데이터는 D, 검색 청크는 C로 표시한다. C 뒤의 숫자는 검색 순위다.",
+        (
+            "문서 메타데이터는 D, 검색 청크는 C로 표시한다. "
+            "대화형 에이전트의 S는 대화방에서 실제 인용한 순서다. 검색 순위는 별도 열에서 확인한다."
+        ),
         "",
         "## 문항 목록",
         "",
@@ -205,6 +208,12 @@ def write_answer_report(
         if run.get("answer"):
             answer = _link_citations(escape(run["answer"], quote=False), qid, sources)
             details.extend(["**실제 답변**", "", answer, ""])
+            if run.get("display_answer") and run["display_answer"] != run["answer"]:
+                display = escape(run["display_answer"], quote=False)
+                mapping = " · ".join(
+                    f"{key} → {value}" for key, value in run["citation_map"].items()
+                )
+                details.extend(["**사용자 표시 답변**", "", display, "", mapping, ""])
         if error := run.get("error"):
             details.extend(
                 ["**실행 오류**", "", escape(error["message"], quote=False), ""]

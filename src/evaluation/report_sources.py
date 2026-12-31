@@ -105,6 +105,36 @@ def describe_sources(run: dict) -> list[dict]:
         if "search_round" in chunk:
             rows[-1]["rank_label"] = label
             seen[key] = rows[-1]
+    if not chunks:
+        for source in sources:
+            if "chunk_id" not in source:
+                continue
+            prefix = f"[{source['citation_id']}] "
+            text = next(
+                (
+                    item["text"]
+                    for item in context["content"]
+                    if item["type"] == "text" and item["text"].startswith(prefix)
+                ),
+                "",
+            )
+            rows.append(
+                {
+                    "citation_id": source["citation_id"],
+                    "type": "원본 이미지"
+                    if source["evidence_type"] == "image"
+                    else "원문 조회",
+                    "rank": None,
+                    "id": source["block_id"],
+                    "location": _location(source.get("position") or {}),
+                    "preview": _preview(text.split("내용:\n", 1)[-1]),
+                    "image": (
+                        (source["document_id"], Path(source["image_path"]).name)
+                        if source.get("image_path")
+                        else None
+                    ),
+                }
+            )
     for source in sources:
         if "neighbor_of" not in source:
             continue

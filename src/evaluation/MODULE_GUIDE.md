@@ -125,4 +125,4 @@ artifacts/experiments/{실험 ID}/
 
 ## 대화형 에이전트 평가
 
-[에이전트 노트북](../../notebooks/experiments/agent/agent_v2.ipynb)은 독립 질문 30개와 8개 대화 시나리오의 21턴을 읽는다. `run_agent_experiment()`에 대화 질문 파일을 지정하면 시나리오별로 스레드를 공유한다. 기본 실행은 각 문항에 새 스레드를 부여한다. 저장한 `searches`의 방식과 순위는 회차별로 확인한다. 컨텍스트 리콜은 질문에 누적된 근거를 기준으로 계산한다.
+[에이전트 노트북](../../notebooks/experiments/agent/agent_v2.ipynb)은 독립 질문 30개와 8개 대화 시나리오의 21턴을 읽는다. `run_agent_experiment()`에 대화 질문 파일을 지정하면 시나리오별로 스레드를 공유한다. 기본 실행은 각 문항에 새 스레드를 부여한다. 저장한 `searches`의 방식과 순위는 회차별로 확인한다. `evaluation/agent_questions_v2.json`은 기존 21턴에 출처 조회 시나리오 6턴을 추가한다. 평가에는 내부 답변을 쓰고, `answers.json`의 `display_answer`, `display_sources`, `citation_map`으로 실제 표시를 확인한다. 컨텍스트 리콜은 질문에 누적된 근거를 기준으로 계산한다.

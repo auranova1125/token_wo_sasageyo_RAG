@@ -35,13 +35,14 @@ def load_dialogues(
                 "narrow",
                 "all",
                 "reuse",
+                "source",
                 "clarify",
             }:
                 raise ValueError(f"{sid}: 알 수 없는 범위 {scope}")
             if expected is not None and not set(expected) <= corpus.keys():
                 raise ValueError(f"{sid}: 존재하지 않는 문서 ID")
-            if (expected is None) != (scope == "all") or (expected == []) != (
-                scope == "clarify"
+            if (expected is None) != (scope == "all") or (
+                scope != "source" and (expected == []) != (scope == "clarify")
             ):
                 raise ValueError(f"{sid}: 기대 문서 범위가 잘못되었습니다.")
             threads[item["question_id"]] = sid

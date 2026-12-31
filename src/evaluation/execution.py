@@ -239,7 +239,11 @@ def run_cases(
                         )
                         if status == "completed":
                             record.update(
-                                behavior=result.behavior, cited_ids=result.cited_ids
+                                behavior=result.behavior,
+                                cited_ids=result.cited_ids,
+                                display_answer=result.display_answer,
+                                display_sources=result.display_sources,
+                                citation_map=result.citation_map,
                             )
                             history.append(
                                 {
