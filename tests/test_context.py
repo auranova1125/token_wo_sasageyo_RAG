@@ -103,8 +103,14 @@ def test_context_preserves_whole_content_attributes_and_source_positions(
     chunks.at[0, "position"] = {"page_start": 3, "page_end": 4, "section": "제출 방식"}
     chunks.at[1, "attributes"] = {
         "title": "평가 기준",
-        "cells": [{"row": 0, "col": 0, "rowspan": 2, "content": "보안"}],
+        "cells": [
+            {"row": 0, "col": 0, "rowspan": 2, "content": "보안", "bg": "#EEE"},
+            {"row": 0, "col": 1, "text": "배점", "borders": {"left": "solid"}},
+            {"row": 1, "col": 1, "text": "별도 기준", "_sources": [{"page": 1}]},
+        ],
     }
+    for index in (2, 3):
+        chunks.at[index, "attributes"] = {"cells": [{"bg": "#EEE", "text": "원본"}]}
     before = deepcopy(chunks.to_dict("records"))
     context = build_ranked_context(chunks, CONFIG, project_root=tmp_path)
 
@@ -115,6 +121,12 @@ def test_context_preserves_whole_content_attributes_and_source_positions(
     for block, original in zip(body_blocks, chunks.iloc[:4]["content"], strict=True):
         assert block["text"].endswith(original)
     assert '"rowspan": 2' in body_blocks[1]["text"]
+    assert "별도 기준" in body_blocks[1]["text"]
+    assert all(
+        key not in body_blocks[1]["text"] for key in ("#EEE", "borders", "_sources")
+    )
+    assert body_blocks[1]["text"].count("배점") == 1
+    assert all("#EEE" in block["text"] for block in body_blocks[2:])
     assert "flowchart TD" in body_blocks[3]["text"]
     sources = [
         source for source in context.sources if source["evidence_type"] == "content"

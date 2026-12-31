@@ -48,12 +48,38 @@ def test_rerank_preserves_rows_and_uses_one_based_positions(count):
     assert system.content == RERANK_PROMPT
     payload = json.loads(human.content)
     assert payload["question"] == "원본"
+    assert payload["document_metadata"] == {"doc": {}}
+    assert all("metadata" not in row for row in payload["candidates"])
     assert [r["number"] for r in payload["candidates"]] == list(range(1, count + 1))
     assert all("chunk_id" not in r and "id" not in r for r in payload["candidates"])
     assert result["chunk_id"].tolist() == [f"chunk-{i:02d}" for i in order]
     assert result["rank"].tolist() == list(range(1, 11))
     assert result.iloc[0]["distance"] == count / 100
     assert frame.iloc[-1]["rank"] == count
+
+
+def test_reranking_shares_document_metadata_and_compacts_only_tables():
+    frame = candidates(10)
+    frame["metadata"] = [{"project_name": "사업 A"}] * len(frame)
+    frame.at[101, "document_id"] = "other"
+    frame.at[101, "metadata"] = {"project_name": "사업 B"}
+    for idx, kind in [(100, "table"), (101, "schedule"), (102, "diagram")]:
+        frame.at[idx, "type"] = kind
+        frame.at[idx, "attributes"] = {
+            "cells": [{"row": 0, "col": 0, "text": "근거", "bg": "#EEE"}]
+        }
+    model = Mock(model_name="mock")
+    model.invoke.return_value = AIMessage(content=json.dumps(list(range(1, 11))))
+    result = rerank_chunks("원본", frame, model=model)
+    payload = json.loads(model.invoke.call_args.args[0][1].content)
+    assert payload["document_metadata"] == {
+        "doc": {"project_name": "사업 A"},
+        "other": {"project_name": "사업 B"},
+    }
+    assert payload["candidates"][0]["attributes"] == {}
+    for idx in (1, 2):
+        assert payload["candidates"][idx]["attributes"] == frame.iloc[idx]["attributes"]
+    assert result.iloc[0]["attributes"]["cells"][0]["bg"] == "#EEE"
 
 
 @pytest.mark.parametrize(

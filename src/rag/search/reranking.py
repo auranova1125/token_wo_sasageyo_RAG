@@ -10,6 +10,7 @@ from langchain_openai import ChatOpenAI
 from src.common.logging_utils import log_event
 
 from ..config import RERANK_FINAL_K as FINAL_K
+from ..context import model_attributes
 
 CANDIDATE_K = 30
 PROMPT_VERSION = "rank_basic_v4"
@@ -30,6 +31,22 @@ _CANDIDATE_FIELDS = (
     "content",
     "attributes",
 )
+
+
+def build_payload(question: str, candidates: pd.DataFrame) -> dict:
+    """문서별 메타데이터를 한 번만 보내고 후보 번호와 원래 순서를 유지한다."""
+    documents = {}
+    rows = candidates[list(_CANDIDATE_FIELDS)].to_dict(orient="records")
+    for number, row in enumerate(rows, 1):
+        doc_id = row["document_id"]
+        metadata = row["metadata"]
+        if documents.setdefault(doc_id, metadata) == metadata:
+            del row["metadata"]
+        row["number"] = number
+        row["attributes"] = model_attributes(
+            row["type"], row["content"], row["attributes"]
+        )
+    return {"question": question, "document_metadata": documents, "candidates": rows}
 
 
 def validate_order(order: object, candidate_count: int) -> list[int]:
@@ -59,11 +76,7 @@ def rerank_chunks(
     if candidates["chunk_id"].duplicated().any():
         raise ValueError("RRF 후보 ID가 중복되었습니다.")
 
-    rows = candidates[list(_CANDIDATE_FIELDS)].to_dict(orient="records")
-    payload = {
-        "question": question,
-        "candidates": [{"number": i, **row} for i, row in enumerate(rows, 1)],
-    }
+    payload = build_payload(question, candidates)
     try:
         message = model.invoke(
             [
@@ -105,6 +118,7 @@ def rerank_chunks(
         __name__,
         "reranking_completed",
         prompt_version=PROMPT_VERSION,
+        input_format="document_metadata_v1",
         candidate_count=count,
         number_order=numbers,
         result_count=len(selected),

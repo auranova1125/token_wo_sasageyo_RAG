@@ -15,6 +15,38 @@ from .config import ContextConfig
 from .schemas import RagContext, SourceReference
 
 
+def model_attributes(block_type: str, content: str, attributes: dict) -> dict:
+    """일반 표에서 병합 위치와 본문에 없는 셀 내용만 별도로 전달한다."""
+    cells = attributes.get("cells")
+    if block_type != "table" or not isinstance(cells, list):
+        return attributes
+
+    result = {key: value for key, value in attributes.items() if key != "cells"}
+    details = []
+    for cell in cells:
+        if not isinstance(cell, dict):
+            details.append(cell)
+            continue
+        merged = cell.get("rowspan", 1) != 1 or cell.get("colspan", 1) != 1
+        extra = {
+            key: value
+            for key, value in cell.items()
+            if key
+            not in {"row", "col", "rowspan", "colspan", "bg", "borders", "_sources"}
+            and (key not in {"text", "content"} or (value and value not in content))
+        }
+        if merged or extra:
+            position = {
+                key: cell[key]
+                for key in ("row", "col", "rowspan", "colspan")
+                if key in cell
+            }
+            details.append({**position, **extra})
+    if details:
+        result["cells"] = details
+    return result
+
+
 def _read_image(image_path: Path, *, project_root: Path) -> ImageContentBlock:
     """로컬 이미지의 실제 형식과 읽기 가능 여부를 확인하고 원본 바이트를 인코딩한다."""
     if image_path.is_absolute():
@@ -184,9 +216,12 @@ def build_context(
             f"출처: {json.dumps(reference, ensure_ascii=False)}\n"
             f"블록 타입: {chunk['type']}\n"
         )
-        if chunk["attributes"]:
+        attributes = model_attributes(
+            chunk["type"], chunk["content"], chunk["attributes"]
+        )
+        if attributes:
             label = "부가 정보(생성 캡션은 보조 설명)" if is_image else "부가 정보"
-            text += f"{label}: {json.dumps(chunk['attributes'], ensure_ascii=False)}\n"
+            text += f"{label}: {json.dumps(attributes, ensure_ascii=False)}\n"
         if is_image:
             caption = chunk["attributes"].get("generated_image_caption")
             if not isinstance(caption, str) or not caption.strip():
