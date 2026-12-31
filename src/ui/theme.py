@@ -1,10 +1,12 @@
 """채팅 화면에 쓰는 문구와 디자인 파일."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 
 ASSETS = Path(__file__).resolve().parent / "assets"
+BACKGROUNDS = ASSETS / "backgrounds"
 
 APP_TITLE = "RFP 조사 도우미"
 NEW_CHAT = "새 채팅"
@@ -30,6 +32,24 @@ NO_POSITION = "문서 정보"
 
 def read_asset(name: str) -> str:
     return (ASSETS / name).read_text(encoding="utf-8")
+
+
+def list_backgrounds() -> list[Path]:
+    return [
+        path
+        for path in BACKGROUNDS.iterdir()
+        if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+    ]
+
+
+def pick_background(thread_id: str) -> Path | None:
+    """방마다 배경 하나를 고른다. 같은 방은 앱을 다시 켜도 같은 배경이 나온다."""
+    # 이미지를 더 넣어도, 새 이미지가 뽑힌 방 말고는 배경이 바뀌지 않는다.
+    return max(
+        list_backgrounds(),
+        key=lambda path: sha256(f"{thread_id}/{path.name}".encode()).digest(),
+        default=None,
+    )
 
 
 EMBLEM_SVG = read_asset("emblem.svg")

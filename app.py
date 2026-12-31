@@ -7,6 +7,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 from unicodedata import normalize
+from urllib.parse import quote
 from uuid import uuid4
 
 import gradio as gr
@@ -144,6 +145,16 @@ def show_rooms(thread_id: str) -> dict:
     )
 
 
+def show_background(thread_id: str) -> str:
+    """방의 배경 이미지를 입힌다. 이미지가 없으면 기본 풍경이 그대로 보인다."""
+    image = theme.pick_background(thread_id)
+    if image is None:
+        return ""
+    # 같은 이름으로 바꿔 넣은 이미지도 바로 보이게 수정 시각을 붙인다.
+    url = f"/gradio_api/file={quote(image.as_posix())}?v={image.stat().st_mtime_ns}"
+    return f"<style>:root{{--scene:url('{url}')}}</style>"
+
+
 def render(thread_id: str, search: str):
     return (
         show_chat(thread_id),
@@ -157,11 +168,16 @@ def open_room(thread_id: str):
     """방을 연다. 앞 방에서 쓰던 출처 검색어는 지운다."""
     # 다른 방을 보는 동안 실패한 질문은 입력창에 되돌리지 않는다.
     failed.pop(thread_id, None)
-    return thread_id, "", *render(thread_id, "")
+    return thread_id, "", show_background(thread_id), *render(thread_id, "")
 
 
-def open_new():
-    return open_room(uuid4().hex)
+def open_new(current_id: str | None):
+    """새 방을 연다. 배경은 방금 보던 방과 다른 것이 나오게 한다."""
+    thread_id = uuid4().hex
+    if current_id and len(theme.list_backgrounds()) > 1:
+        while theme.pick_background(thread_id) == theme.pick_background(current_id):
+            thread_id = uuid4().hex
+    return open_room(thread_id)
 
 
 def begin(text: str, thread_id: str):
@@ -204,9 +220,13 @@ def finish(thread_id: str, search: str, text: str):
     return box, *render(thread_id, search)
 
 
+# 화면에서 배경 폴더의 이미지를 읽을 수 있게 한다. 다른 폴더는 열지 않는다.
+gr.set_static_paths([theme.BACKGROUNDS])
+
 with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
     current_id = gr.State()
     sent_id = gr.State()
+    scene = gr.HTML(elem_id="scene")
 
     with gr.Sidebar(position="left"):
         gr.HTML(theme.EMBLEM_SVG, elem_id="mark")
@@ -236,9 +256,9 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
         )
 
     view = [chat, progress, sources, rooms]
-    room_view = [current_id, search, *view]
-    demo.load(open_new, None, room_view, show_progress="hidden")
-    new.click(open_new, None, room_view, show_progress="hidden")
+    room_view = [current_id, search, scene, *view]
+    demo.load(open_new, current_id, room_view, show_progress="hidden")
+    new.click(open_new, current_id, room_view, show_progress="hidden")
     # 빠르게 여러 방을 눌러도 마지막에 고른 방이 열리게 한다.
     rooms.input(
         open_room, rooms, room_view, show_progress="hidden", trigger_mode="always_last"
