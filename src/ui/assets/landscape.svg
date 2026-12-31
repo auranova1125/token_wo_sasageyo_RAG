@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 320" preserveAspectRatio="xMidYMax slice">
+  <path fill="#dbe2da" d="M0 96 C180 40 330 66 480 84 C680 110 800 28 1010 50 C1230 74 1380 36 1600 72 V320 H0 Z"/>
+  <path fill="#ccd6cd" d="M0 136 H150 V122 A34 34 0 0 1 218 122 V136 H640 V122 A34 34 0 0 1 708 122 V136 H1130 V122 A34 34 0 0 1 1198 122 V136 H1600 V320 H0 Z"/>
+  <path fill="#bccabf" d="M0 206 C220 160 420 196 640 188 C880 178 1040 220 1260 192 C1400 176 1500 188 1600 198 V320 H0 Z"/>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="조사 도우미 상징">
+  <path d="M66 66 L84 84" stroke="#b08a3e" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="42" cy="42" r="34" fill="#e6ebe4"/>
+  <path d="M9.5 52 C20 44 28 47 37 52 C48 58 58 50 74.5 52 A34 34 0 0 1 9.5 52 Z" fill="#7f9a86"/>
+  <path d="M13 60 C26 55 36 60 46 62 C56 64 64 60 71 60 A34 34 0 0 1 13 60 Z" fill="#3d5a48"/>
+  <path d="M42 14 L47 35 L62 40 L47 45 L42 66 L37 45 L22 40 L37 35 Z" fill="#1f3329"/>
+  <path d="M42 14 L47 35 L62 40 L42 40 Z" fill="#b08a3e"/>
+  <circle cx="42" cy="42" r="34" fill="none" stroke="#b08a3e" stroke-width="5"/>
+</svg>

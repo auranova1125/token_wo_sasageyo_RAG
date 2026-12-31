@@ -1,0 +1,81 @@
+:root{--pine:#1f3329;--moss:#3d5a48;--fog:#e6ebe4;--ink:#17211b;--brass:#b08a3e;--mist:#f5f8f4}
+body,.gradio-container{color-scheme:light;color:var(--ink);font-family:Pretendard,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif!important}
+.gradio-container{background:var(--fog) url("LANDSCAPE") no-repeat center bottom/100% 300px fixed!important}
+/* 방마다 다른 배경 이미지. 어두운 그림을 쓰면 --veil의 마지막 숫자를 1에 가깝게 올려 안개색을 덮는다. */
+.gradio-container:has(#scene style){--veil:rgba(230,235,228,0);background:linear-gradient(var(--veil),var(--veil)),var(--scene) center bottom/cover no-repeat fixed!important}
+#scene{display:none!important}
+.gradio-container:has(#scene style) #chat .prose{opacity:1}
+.gradio-container .block,.gradio-container .form{background:transparent!important;border:0!important;box-shadow:none!important}
+footer{display:none!important}
+.gradio-container main.contain,.gradio-container .main,.gradio-container .wrap.fillable{max-width:none!important;padding-top:0!important;padding-bottom:0!important}
+
+.sidebar{border:0!important;box-shadow:none!important}
+.sidebar.left,.sidebar:not(.right){background:var(--pine)!important}
+.sidebar.right{background:var(--mist)!important}
+.sidebar.right.open{box-shadow:-18px 0 48px rgba(23,33,27,.10)!important}
+.sidebar .toggle-button{border-radius:999px!important;border:0!important;background:transparent!important;box-shadow:none!important}
+#mark svg{width:60px;height:60px;display:block;margin:2px 0 10px 6px}
+#new{background:var(--fog)!important;color:var(--pine)!important;border:0!important;border-radius:999px!important;font-weight:600;padding:11px 20px!important;box-shadow:none!important}
+#new:hover{background:#fff!important}
+#rooms span[data-testid="block-info"]{color:#a9bcae!important;font-size:13px;padding-left:8px}
+#rooms .wrap{display:flex;flex-direction:column;gap:2px!important;margin-top:8px}
+#rooms input{position:absolute;opacity:0;width:1px;height:1px}
+#rooms label{background:transparent!important;border:0!important;box-shadow:none!important;border-radius:14px!important;padding:10px 14px!important;width:100%}
+#rooms label span{color:#dfe8e0!important;margin:0!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rooms label:hover{background:rgba(230,235,228,.08)!important}
+#rooms label.selected{background:rgba(230,235,228,.16)!important}
+#rooms label:focus-within,#new:focus-visible,#open-src:focus-visible{outline:2px solid var(--brass)!important;outline-offset:2px}
+
+#stage{max-width:920px;margin:0 auto;width:100%;gap:0!important;position:relative}
+#stage{height:calc(100dvh - 30px);flex-wrap:nowrap!important}
+#stage>*{flex:0 0 auto!important}
+#stage>#chat{flex:1 1 0!important;height:auto!important;min-height:0!important}
+#chat .icon-button-wrapper.top-panel{display:none!important}
+#chat .bubble-wrap{background:transparent!important;padding-top:64px}
+#chat .message{box-shadow:none!important;border:0!important;font-size:16px;line-height:1.75}
+#chat .bot.message,#chat .bot{background:transparent!important;border:0!important;color:var(--ink)!important}
+#chat .user.message{background:var(--pine)!important;border-radius:22px 22px 6px 22px!important;padding:10px 18px!important}
+#chat .user.message *{color:#f1f5f0!important}
+#chat .message-buttons,#chat .icon-button-wrapper{background:transparent!important;border:0!important;box-shadow:none!important}
+#chat .message-buttons button{color:var(--moss)!important;opacity:.55;background:transparent!important}
+#chat a[href*="#source-"]{display:inline-block;background:rgba(61,90,72,.16);color:var(--pine)!important;text-decoration:none!important;font-weight:600;font-size:13px;line-height:1;padding:5px 9px;border-radius:999px;margin:0 2px;vertical-align:2px}
+#chat a[href*="#source-"]:hover{background:var(--pine);color:#fff!important}
+#chat .waiting{color:var(--moss)}
+#open-src{position:absolute!important;top:14px;right:0;z-index:5;width:auto!important;min-width:0!important;background:var(--mist)!important;color:var(--pine)!important;border:0!important;border-radius:999px!important;padding:9px 18px!important;font-weight:600;box-shadow:0 4px 18px rgba(23,33,27,.10)!important}
+#hello{text-align:center;color:var(--moss)} 
+
+#box{padding:0!important;overflow:visible!important}
+#box .input-container{background:#fff!important;border-radius:28px!important;box-shadow:0 10px 34px rgba(23,33,27,.14)!important;padding:8px 8px 8px 12px!important;align-items:center!important}
+#box textarea{background:transparent!important;border:0!important;box-shadow:none!important;font-size:16px;padding:10px 12px!important;color:var(--ink)!important}
+#box textarea::placeholder{color:#6d7d72!important}
+#box .submit-button{background:var(--pine)!important;color:#fff!important;border-radius:999px!important;width:42px!important;height:42px!important;border:0!important;margin:0!important;position:static!important}
+
+#find .input-container{background:var(--fog);border-radius:999px;padding:2px 8px}
+#find input,#find textarea{background:transparent!important;border:0!important;box-shadow:none!important;color:var(--ink)!important}
+.src{display:grid;grid-template-columns:auto 1fr;column-gap:14px;padding:14px 12px;border-radius:16px;color:var(--ink)}
+.src+.src{margin-top:2px}
+.src b{grid-row:span 2;align-self:start;background:var(--pine);color:#fff!important;font-size:13px;line-height:1;padding:7px 10px;border-radius:999px}
+.src small{color:var(--moss);font-size:14px}.src br{display:none}
+.src.hit{background:rgba(176,138,62,.20)}
+.toast-body{border-radius:20px!important}
+
+/* 90초 기준: 15초에 60%, 30초에 85%. 에이전트 평가의 평균 답변 시간(대화 16초, 단독 질문 19초)에 맞췄다. */
+@keyframes fill{0%{width:0}17%{width:60%}33%{width:85%}100%{width:96%}}
+@keyframes ride{0%{left:0}17%{left:60%}33%{left:85%}100%{left:96%}}
+@keyframes gallop{from{transform:translate(-50%,0) rotate(-2deg)}to{transform:translate(-50%,-4px) rotate(2deg)}}
+#progress{position:absolute!important;left:0;right:0;bottom:78px;z-index:4;pointer-events:none;padding:0!important}
+.march{margin:0 28px;padding-top:58px;position:relative}
+.march .note{text-align:center;color:var(--pine);font-size:14px;margin:8px 0 0}
+.march .track{position:relative;height:5px;background:rgba(31,51,41,.18);border-radius:99px}
+.march .fill{height:100%;background:var(--brass);border-radius:99px;animation:fill 90s linear var(--elapsed) forwards}
+.march .rider{position:absolute;bottom:3px;width:74px;animation:ride 90s linear var(--elapsed) forwards,gallop .28s ease-in-out infinite alternate}
+.march .rider svg{display:block;width:100%;height:auto}
+#stage:has(.march) #chat .bubble-wrap{padding-bottom:110px}
+@media (prefers-reduced-motion:reduce){.march .rider{animation:ride 90s linear var(--elapsed) forwards;transform:translateX(-50%)}}
+#stage .form,#stage .block,#box label{overflow:visible!important}
+#chat{overflow:hidden!important}
+#chat .message-row:has(.waiting)+.message-buttons{display:none!important}
+.sidebar:not(.right).open .chevron-left{border-color:#c9d5cb!important}
+.sidebar:not(.right){border-radius:0 30px 30px 0!important}
+.sidebar.right{border-radius:30px 0 0 30px!important}
+#box .input-container:focus-within{outline:2px solid var(--brass);outline-offset:2px}
