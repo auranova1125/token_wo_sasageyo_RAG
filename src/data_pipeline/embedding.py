@@ -1,6 +1,7 @@
 import json
 import logging
 from collections.abc import Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
 from importlib.metadata import version
 from itertools import groupby
@@ -12,6 +13,7 @@ import pandas as pd
 import tiktoken
 from openai import APIError, OpenAI
 
+from src.common import kure
 from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
 
@@ -66,11 +68,13 @@ def build_embedding_text(chunk: pd.Series) -> str:
     return content
 
 
-def _token_count(text: str, encoding: tiktoken.Encoding) -> int:
+def _token_count(text: str, encoding: tiktoken.Encoding | None) -> int:
+    if encoding is None:
+        return kure.token_count(text)
     return len(encoding.encode(text, disallowed_special=()))
 
 
-def _split_table(text: str, encoding: tiktoken.Encoding) -> list[str]:
+def _split_table(text: str, encoding: tiktoken.Encoding | None) -> list[str]:
     """행을 순서대로 묶고 한 행이 한도를 넘을 때만 문자 경계에서 나눈다."""
     segments = []
     current = ""
@@ -99,7 +103,7 @@ def _split_table(text: str, encoding: tiktoken.Encoding) -> list[str]:
 
 
 def _prepare_inputs(
-    chunks: pd.DataFrame, model: str, encoding: tiktoken.Encoding
+    chunks: pd.DataFrame, model: str, encoding: tiktoken.Encoding | None
 ) -> list[_EmbeddingInput]:
     """청크의 전체 임베딩 본문을 보존하고 API에 보낼 구간만 별도로 구성한다."""
     inputs = []
@@ -221,7 +225,20 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
     if chunks.empty:
         return chunks
 
-    encoding = tiktoken.encoding_for_model(config.model)
+    local = config.model == kure.KURE_MODEL
+    if local:
+        chunks["library_versions"] = json.dumps(
+            {
+                **json.loads(chunks["library_versions"].iloc[0]),
+                **{
+                    name: version(name)
+                    for name in ("sentence-transformers", "transformers", "torch")
+                },
+            },
+            sort_keys=True,
+        )
+        chunks["embedding_revision"] = kure.KURE_REVISION
+    encoding = None if local else tiktoken.encoding_for_model(config.model)
     inputs = _prepare_inputs(chunks, config.model, encoding)
     if not inputs:
         return chunks
@@ -236,20 +253,22 @@ def embed_chunks(chunks: pd.DataFrame, config: EmbeddingConfig) -> pd.DataFrame:
             sections[text] = _EmbeddingInput(-1, 0, text, count)
 
     dimensions = None
-    with OpenAI(timeout=60.0, max_retries=2) as client:
+    session = nullcontext() if local else OpenAI(timeout=60.0, max_retries=2)
+    with session as client:
         for batch in _batches([*inputs, *sections.values()], config.batch_size):
             try:
                 vectors = embed_texts(
                     [item.text for item in batch],
                     client=client,
                     model=config.model,
+                    device=config.device,
                     log_module=__name__,
                 )
                 if dimensions is None:
                     dimensions = len(vectors[0])
                 if any(len(vector) != dimensions for vector in vectors):
                     raise ValueError("이전 요청과 벡터 차원이 일치하지 않습니다.")
-            except (APIError, ValueError) as error:
+            except (APIError, ValueError, RuntimeError) as error:
                 for item in batch:
                     if item.row_index < 0:  # 아래에서 이 섹션의 청크마다 기록한다.
                         continue

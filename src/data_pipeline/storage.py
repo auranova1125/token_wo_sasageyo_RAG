@@ -10,6 +10,7 @@ from chromadb.api.models.Collection import Collection
 from chromadb.config import Settings
 from chromadb.errors import ChromaError
 
+from src.common import kure
 from src.common.logging_utils import log_event
 from src.common.schemas import DocumentMetadata
 
@@ -137,6 +138,14 @@ def save_chunks(chunks: pd.DataFrame, config: StorageConfig) -> Path | None:
         "embedding_model": str(models[0]),
         "embedding_dimensions": int(dimensions[0]),
     }
+    if models[0] == kure.KURE_MODEL:
+        if (
+            dimensions[0] != kure.KURE_DIMENSIONS
+            or "embedding_revision" not in chunks
+            or not chunks["embedding_revision"].eq(kure.KURE_REVISION).all()
+        ):
+            raise ValueError("KURE 모델의 리비전 또는 벡터 차원이 일치하지 않습니다.")
+        index_metadata.update(kure.KURE_METADATA)
     # 섹션 벡터를 섞지 않은 DB에는 값을 남기지 않아 이전 DB와 그대로 호환한다.
     weights = {0.0}
     if "section_weight" in chunks:

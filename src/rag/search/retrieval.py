@@ -10,6 +10,7 @@ from chromadb.config import Settings
 from openai import OpenAI
 from pydantic import TypeAdapter, ValidationError
 
+from src.common import kure
 from src.common.embedding import MAX_INPUT_TOKENS, embed_texts
 from src.common.logging_utils import log_event
 from src.data_pipeline.storage import decode_chunk_metadata
@@ -40,6 +41,15 @@ def open_collection(config: RetrievalConfig) -> Collection:
         dimensions = metadata.get("embedding_dimensions")
         if type(dimensions) is not int or dimensions <= 0:
             raise ValueError("컬렉션에 유효한 임베딩 차원 정보가 없습니다.")
+        if config.embedding_model == kure.KURE_MODEL and (
+            dimensions != kure.KURE_DIMENSIONS
+            or any(
+                metadata.get(key) != value for key, value in kure.KURE_METADATA.items()
+            )
+        ):
+            raise ValueError(
+                "KURE 컬렉션의 리비전, 입력 형식 또는 벡터 차원이 다릅니다."
+            )
         distance_metric = (collection.configuration.get("hnsw") or {}).get("space")
         if distance_metric != config.distance_metric:
             raise ValueError(
@@ -199,11 +209,14 @@ def retrieve_chunks(
             raise ValueError("질문은 비어 있을 수 없습니다.")
         if document_ids is not None and not document_ids:
             raise ValueError("검색할 문서 목록은 비어 있을 수 없습니다.")
-        token_count = len(
-            tiktoken.encoding_for_model(config.embedding_model).encode(
-                question, disallowed_special=()
+        if config.embedding_model == kure.KURE_MODEL:
+            token_count = kure.token_count(question)
+        else:
+            token_count = len(
+                tiktoken.encoding_for_model(config.embedding_model).encode(
+                    question, disallowed_special=()
+                )
             )
-        )
         if token_count > MAX_INPUT_TOKENS:
             raise ValueError(
                 f"질문이 임베딩 입력 한도를 초과했습니다: {token_count} 토큰"

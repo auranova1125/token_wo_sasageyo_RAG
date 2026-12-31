@@ -34,6 +34,13 @@ dependencies = [
     "tqdm>=4.70.2",
 ]
 
+[project.optional-dependencies]
+kure = [
+    "psutil>=6",
+    "sentence-transformers>=5.1,<6",
+    "transformers>=4.50,<5",
+]
+
 [tool.uv]
 package = false
 

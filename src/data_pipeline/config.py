@@ -7,6 +7,7 @@ from pathlib import Path
 
 import yaml
 
+from src.common.kure import KURE_MODEL
 from src.common.logging_utils import log_event
 
 from .table_chunking import MAX_CHARS
@@ -24,6 +25,7 @@ class EmbeddingConfig:
     model: str
     batch_size: int
     section_weight: float = 0.0  # 표·일정표·도식 벡터에 섞는 섹션 벡터의 비율
+    device: str = "cpu"
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,10 @@ def _load_config(path: str | Path, *, project_root: str | Path) -> PipelineConfi
         raise ValueError("chunk_overlap은 0 이상, chunk_size 미만이어야 합니다.")
 
     embedding = EmbeddingConfig(**data["embedding"])
+    if embedding.device not in ("cpu", "cuda") or (
+        embedding.model != KURE_MODEL and embedding.device != "cpu"
+    ):
+        raise ValueError("KURE 적재 장치는 cpu 또는 cuda여야 합니다.")
 
     if embedding.batch_size <= 0:
         raise ValueError("embedding.batch_size는 0보다 커야 합니다.")

@@ -2,6 +2,7 @@ from math import isfinite
 
 from openai import OpenAI
 
+from . import kure
 from .logging_utils import log_event
 
 MAX_INPUT_TOKENS = 8192
@@ -10,9 +11,10 @@ MAX_INPUT_TOKENS = 8192
 def embed_texts(
     texts: list[str],
     *,
-    client: OpenAI,
+    client: OpenAI | None,
     model: str,
     log_module: str | None = None,
+    device: str = "cpu",
 ) -> list[list[float]]:
     """문자열 목록을 한 번 요청하고 입력 순서대로 정상 벡터를 반환한다.
 
@@ -22,6 +24,11 @@ def embed_texts(
     """
     if not texts:
         return []
+
+    if model == kure.KURE_MODEL:
+        return kure.embed_kure(texts, device=device, log_module=log_module or __name__)
+    if client is None:
+        raise ValueError("OpenAI 임베딩에는 API 클라이언트가 필요합니다.")
 
     response = client.embeddings.create(
         model=model, input=texts, encoding_format="float"

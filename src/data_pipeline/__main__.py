@@ -6,6 +6,7 @@ import pandas as pd
 import tiktoken
 from dotenv import load_dotenv
 
+from src.common import kure
 from src.common.logging_utils import configure_logging
 
 from .config import load_config
@@ -30,8 +31,11 @@ def print_chunk(chunk: pd.Series) -> None:
     """청크 행의 원본 연결 정보·글자 수·토큰 수를 표시하고 같은 본문은 한 번만 출력한다."""
     content = chunk["content"]
     embedding_text = chunk["embedding_text"]
-    encoding = tiktoken.encoding_for_model(chunk["embedding_model"])
-    token_count = len(encoding.encode(embedding_text, disallowed_special=()))
+    if chunk["embedding_model"] == kure.KURE_MODEL:
+        token_count = kure.token_count(embedding_text)
+    else:
+        encoding = tiktoken.encoding_for_model(chunk["embedding_model"])
+        token_count = len(encoding.encode(embedding_text, disallowed_special=()))
     print(f"청크 ID: {chunk['chunk_id']}")
     print(
         f"문서: {chunk['document_id']} | 블록: {chunk['block_id']} | 타입: {chunk['type']}"
