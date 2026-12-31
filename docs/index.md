@@ -26,6 +26,7 @@ RAG 실험은 [평가 질문 30개](../evaluation/questions.md)와 [채점 기�
 | [rag 2차 통합 최종 평가](experiments/rag_integration_final.md) | [최종 노트북](../notebooks/experiments/rag_integration/integration_final.ipynb)에서 기본 검색·표 분할·인용 검수를 함께 실행한 결과 확인 |
 | [대화형 rag 에이전트 평가](experiments/agent_evaluation.md) | [평가 노트북](../notebooks/experiments/agent/agent_evaluation.ipynb)에서 독립 30문항과 대화 21턴의 재검색, 범위 변경, 응답 행동 분석 |
 | [대화형 rag 통합 평가](experiments/agent_v2.md) | [검증 노트북](../notebooks/experiments/agent/agent_v2.ipynb)에서 상황별 재검색, 30개 독립 질문, 21개 대화 턴과 후보 보존 재검증 결과 확인 |
+| [agent v2 · 첫 질문 검색과 대화별 출처 관리](experiments/agent_v2_planning.md) | [평가 노트북](../notebooks/experiments/agent/agent_v2_planning.ipynb)에서 RAG V2·Agent V1·Agent V2 비교와 출처 조회 6턴 확인 |
 | [hwp 파서 비교 실험](experiments/parser_comparison.md) | olefile과 kordoc의 추출 품질, 처리 시간과 한계 |
 
 ## 파싱 기록
