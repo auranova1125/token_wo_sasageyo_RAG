@@ -29,6 +29,8 @@ TITLE_LENGTH = 11  # 더 길면 방 목록에서 뒤에 붙는 시각이 잘린�
 waiting: dict[str, dict] = {}
 # 실패해서 입력창에 되돌려 줄 질문
 failed: dict[str, str] = {}
+# 이번 바퀴에서 이미 나온 배경
+shown: list[Path] = []
 
 
 def show_text(text: str) -> str:
@@ -171,12 +173,18 @@ def open_room(thread_id: str):
     return thread_id, "", show_background(thread_id), *render(thread_id, "")
 
 
-def open_new(current_id: str | None):
-    """새 방을 연다. 배경은 방금 보던 방과 다른 것이 나오게 한다."""
+def open_new():
+    """새 방을 연다. 배경이 모두 한 번씩 나온 뒤에야 같은 배경을 다시 쓴다."""
+    images = set(theme.list_backgrounds())
+    left = images - set(shown)
+    if not left and shown:
+        left = images - {shown[-1]}  # 한 바퀴가 끝나도 연달아 나오지는 않게 한다.
+        shown.clear()
     thread_id = uuid4().hex
-    if current_id and len(theme.list_backgrounds()) > 1:
-        while theme.pick_background(thread_id) == theme.pick_background(current_id):
-            thread_id = uuid4().hex
+    while left and theme.pick_background(thread_id) not in left:
+        thread_id = uuid4().hex
+    if images:
+        shown.append(theme.pick_background(thread_id))
     return open_room(thread_id)
 
 
@@ -257,8 +265,8 @@ with gr.Blocks(title=theme.APP_TITLE, fill_width=True) as demo:
 
     view = [chat, progress, sources, rooms]
     room_view = [current_id, search, scene, *view]
-    demo.load(open_new, current_id, room_view, show_progress="hidden")
-    new.click(open_new, current_id, room_view, show_progress="hidden")
+    demo.load(open_new, None, room_view, show_progress="hidden")
+    new.click(open_new, None, room_view, show_progress="hidden")
     # 빠르게 여러 방을 눌러도 마지막에 고른 방이 열리게 한다.
     rooms.input(
         open_room, rooms, room_view, show_progress="hidden", trigger_mode="always_last"
