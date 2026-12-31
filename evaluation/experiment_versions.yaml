@@ -1,0 +1,82 @@
+# 실험 ID와 평가 ID는 함께 기록한다. 재실행은 별도 기록으로 추가한다.
+indexes:
+  vector_store_01_baseline:
+    previous: vector_store
+    chunks: 56312
+  vector_store_02_text500:
+    previous: vector_store_500
+    source_copy: artifacts/experiments/text_chunk_size/500/vector_store
+    chunks: 56605
+  vector_store_03_section:
+    previous: vector_store_500_section
+    chunks: 56605
+  vector_store_04_split_tables:
+    previous: vector_store_500_section_table3000
+    chunks: 56845
+versions:
+  rag-v1_0-baseline:
+    label: RAG 1.0
+    title: 단일 검색 베이스라인
+    base: null
+    index: vector_store_01_baseline
+    independent: ["261229_1542_c054f2bb", "d867d9c4"]
+  rag-v1_1-topk-chunking:
+    label: RAG 1.1
+    title: 검색 개수와 본문 청크 크기
+    base: RAG 1.0
+    index: vector_store_02_text500
+    independent: ["261229_1908_ab6bb93f", "b8db8282"]
+  rag-v2_0-filtered-multi-query:
+    label: RAG 2.0
+    title: 사업 필터와 멀티쿼리·RRF
+    base: RAG 1.1
+    index: vector_store_02_text500
+    independent: ["261229_2306_f9a38faa", "a25b547d"]
+  agent-v1_0-rag-v2_0-conversational:
+    label: Agent 1.0 + RAG 2.0
+    title: 대화 상태와 재검색
+    base: RAG 2.0
+    index: vector_store_02_text500
+    independent: ["261230_1726_fd13f25f", "a5cb209f"]
+    dialogue: ["261230_1735_199fafef", "8b88f2d9"]
+  rag-v2_1-section-reranking:
+    label: RAG 2.1
+    title: 섹션 벡터와 유형별 리랭킹
+    base: RAG 2.0
+    index: vector_store_03_section
+    independent: ["261230_2209_ea09d5e1", "4a484287"]
+    initial_evaluation: "742579f2"
+  rag-v2_2-table-citation:
+    label: RAG 2.2
+    title: 긴 표 분할과 인용 검수 통합
+    base: RAG 2.1
+    index: vector_store_04_split_tables
+    independent: ["261231_0147_d001014b", "4522fc89"]
+  agent-v1_1-rag-v2_2-guided-retry:
+    label: Agent 1.1 + RAG 2.2
+    title: 통합 검색 도구와 상황별 재검색
+    base: Agent 1.0 + RAG 2.0
+    index: vector_store_04_split_tables
+    independent: ["261231_0154_8495be4b", "5bafc539"]
+    dialogue: ["261231_0306_96952d5b", "d34dc1c4"]
+  agent-v1_2-rag-v2_2-thread-sources:
+    label: Agent 1.2 + RAG 2.2
+    title: 첫 질문 처리와 대화별 출처
+    base: Agent 1.1 + RAG 2.2
+    index: vector_store_04_split_tables
+    independent: ["261231_0953_46f87b11", "7c3f8e6c"]
+    dialogue: ["261231_1003_e12c8fd8", "da76a520"]
+  agent-v1_3-rag-v2_3-schedule-evidence:
+    label: Agent 1.3 + RAG 2.3
+    title: 사업명 재확인과 일정 근거
+    base: Agent 1.2 + RAG 2.2
+    index: vector_store_04_split_tables
+    independent: ["261231_1104_c55881a1", "8a3e01d0"]
+    dialogue: ["261231_1116_5eb4508a", "a521f336"]
+  agent-v1_3-rag-v2_4-compact-inputs:
+    label: Agent 1.3 + RAG 2.4
+    title: 리랭킹과 일반 표 입력 축소
+    base: Agent 1.3 + RAG 2.3
+    index: vector_store_04_split_tables
+    independent: ["261231_1144_78721cf0", "27080342"]
+    dialogue: ["261231_1155_00a79f8c", "82780477"]

@@ -19,7 +19,7 @@ data/
 │   └── {document_id}/
 │       └── {image_filename}
 ├── questions.json             # 선택: RAG 노트북용 질문 문자열 배열
-├── vector_store/              # 실제 데이터의 Chroma DB 전체
+├── vector_store_04_split_tables/  # 실제 데이터의 기본 Chroma DB
 └── synthetic_examples/        # 합성 예시 원본은 Git으로 공유
     ├── questions.json         # 예시 질문 문자열 배열
     ├── F000.html              # 긴 텍스트·다중 섹션 예시의 열람용 문서
@@ -39,10 +39,10 @@ data/
 | `data/raw/data_list.csv`, `data/raw/data_list.xlsx` | 원천 문서 목록과 메타데이터 |
 | `data/parsed/` | 실제 문서 한 건당 파싱 JSON 한 개 |
 | `data/images/{document_id}/` | 해당 실제 문서에서 추출한 이미지와 연결된 렌더링 이미지 |
-| `data/vector_store_500_section_table3000/` | 기본 검색용 Chroma DB. 본문 500자·중첩 50자, 일반 표 최대 3,000자. 표·일정표·도식에 섹션 벡터를 섞음 |
-| `data/vector_store_500_section/` | 긴 일반 표를 분할하기 전의 섹션 벡터 비교용 DB |
-| `data/vector_store_500/` | 섹션 벡터를 섞지 않은 500자·중첩 50자 DB. `guided_search: false`에서 사용 |
-| `data/vector_store/` | 기존 1,500자 DB. 독립 검색 실험에서 사용 |
+| `data/vector_store_04_split_tables/` | 기본 검색용 Chroma DB. 본문 500자·중첩 50자, 일반 표 최대 3,000자. 표·일정표·도식에 섹션 벡터를 섞음 |
+| `data/vector_store_03_section/` | 긴 일반 표를 분할하기 전의 섹션 벡터 비교용 DB |
+| `data/vector_store_02_text500/` | 섹션 벡터를 섞지 않은 500자·중첩 50자 DB. `guided_search: false`에서 사용 |
+| `data/vector_store_01_baseline/` | 기존 1,500자 DB. 독립 검색 실험에서 사용 |
 | `data/synthetic_examples/` | 합성 예시의 JSON·이미지·DB·질문 목록. 실제 데이터와 독립적으로 사용 |
 
 실행 로그는 `artifacts/logs/`에 모은다. 파싱은 `parsing.jsonl`, 적재는 `data_pipeline.jsonl`, 질답은 `rag.jsonl`, 평가는 `evaluation.jsonl`에 기록한다.
@@ -158,7 +158,7 @@ storage:
 input_path: data/parsed
 
 storage:
-  persist_directory: data/vector_store_500_section_table3000
+  persist_directory: data/vector_store_04_split_tables
   collection_name: rfp_chunks
 ```
 
