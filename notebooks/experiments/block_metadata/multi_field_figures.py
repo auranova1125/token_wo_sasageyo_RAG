@@ -1,4 +1,4 @@
-"""multi_field_embedding.ipynb의 그림을 그린다. 계산은 하지 않고 받은 표를 그대로 그린다."""
+"""rag-v2_1-section-embedding.ipynb의 그림을 그린다. 계산은 하지 않고 받은 표를 그대로 그린다."""
 
 import matplotlib
 

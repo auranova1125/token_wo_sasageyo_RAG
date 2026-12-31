@@ -20,7 +20,7 @@
 3. **실험 평가**에서 `evaluation_question_ids`를 `["Q01", "Q05", "Q09"]`처럼 지정하면 해당 문항만 평가한다. `None`이면 전체를 평가한다. 다시 실행하면 같은 실험에 새 평가 ID가 발급된다.
 4. **평가 현황**의 주요 사례 링크에서 보류·근거 누락·감점 문항을 찾는다. 판정 이유의 인용 ID를 누르면 답변 보고서의 해당 출처로 이동한다. **문항별 판정 확인**에서 핵심 점수·근거 그룹·k별 검색 순위·판정 이유를 함께 본다. **실험 비교**에서는 `comparison_ids`에 `(실험 ID, 평가 ID)` 쌍을 넣는다.
 
-[베이스라인 분석 노트북](../../notebooks/baseline/baseline_evaluation.ipynb)은 명시한 실험·평가 ID의 기록을 읽는다. 핵심 지표와 태그별 성능, 보류 원인과 문항별 판정 이유를 분석한다.
+[베이스라인 분석 노트북](../../notebooks/baseline/rag-v1_0-baseline.ipynb)은 명시한 실험·평가 ID의 기록을 읽는다. 핵심 지표와 태그별 성능, 보류 원인과 문항별 판정 이유를 분석한다.
 
 ## 입력과 실행 흐름
 
@@ -123,6 +123,10 @@ artifacts/experiments/{실험 ID}/
 - 질문·원본 해시가 같은 실험만 비교한다. 평가 버전·모델·유효 표본 수를 함께 확인한다. 검색 성능을 비교할 때는 같은 질문 범위를 선택한다.
 
 
+## 버전별 실험 비교
+
+[종합 노트북](../../notebooks/experiments/version_comparison.ipynb)은 [실험 목록](../../evaluation/experiment_versions.yaml)에서 대표 실험·평가 ID를 읽고 저장된 결과로 그래프와 표를 만든다. 정답 세트별로 구간을 나누고 출처 조회 6턴을 대화 21턴과 분리한다. [버전과 파일명 규칙](../../docs/guides/experiment_naming.md) · [성능 추이](../../docs/experiments/version_comparison.md)
+
 ## 대화형 에이전트 평가
 
-[에이전트 노트북](../../notebooks/experiments/agent/agent_v2.ipynb)은 독립 질문 30개와 8개 대화 시나리오의 21턴을 읽는다. `run_agent_experiment()`에 대화 질문 파일을 지정하면 시나리오별로 스레드를 공유한다. 기본 실행은 각 문항에 새 스레드를 부여한다. 저장한 `searches`의 방식과 순위는 회차별로 확인한다. `evaluation/agent_questions_v2.json`은 기존 21턴에 출처 조회 시나리오 6턴을 추가한다. 평가에는 내부 답변을 쓰고, `answers.json`의 `display_answer`, `display_sources`, `citation_map`으로 실제 표시를 확인한다. 컨텍스트 리콜은 질문에 누적된 근거를 기준으로 계산한다.
+[에이전트 노트북](../../notebooks/experiments/agent/agent-v1_1-rag-v2_2-guided-retry.ipynb)은 독립 질문 30개와 8개 대화 시나리오의 21턴을 읽는다. `run_agent_experiment()`에 대화 질문 파일을 지정하면 시나리오별로 스레드를 공유한다. 기본 실행은 각 문항에 새 스레드를 부여한다. 저장한 `searches`의 방식과 순위는 회차별로 확인한다. `evaluation/agent_questions_v2.json`은 기존 21턴에 출처 조회 시나리오 6턴을 추가한다. 평가에는 내부 답변을 쓰고, `answers.json`의 `display_answer`, `display_sources`, `citation_map`으로 실제 표시를 확인한다. 컨텍스트 리콜은 질문에 누적된 근거를 기준으로 계산한다.

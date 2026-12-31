@@ -44,7 +44,7 @@ cp .env.example .env
 | 실행 | 준비할 데이터 | 설정 |
 | --- | --- | --- |
 | 데이터 준비 | `data/parsed/` 아래 문서별 JSON과 생성된 이미지 캡션 | `configs/data_pipeline.yaml` |
-| RAG | 해당 파싱 JSON으로 만든 `data/vector_store_500_section_table3000/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
+| RAG | 해당 파싱 JSON으로 만든 `data/vector_store_04_split_tables/`의 Chroma DB 전체, 참조 이미지 | `configs/rag.yaml` |
 | 노트북의 예시 질문 | 기본 질문 또는 `data/questions.json`의 문자열 배열 | 노트북의 `question_index` |
 
 실제 데이터로 처음 적재할 때는 빈 DB 경로를 사용한다. 기존 컬렉션에 남아 있는 다른 문서의 청크도 검색 대상이 된다.
@@ -161,11 +161,13 @@ nbstripout --status
 
 ## RAG 평가
 
-[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store_500_section_table3000/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
+[실험 목록](docs/experiments/index.md)에서 RAG와 에이전트 버전별 변경 내용을 확인할 수 있다. [성능 추이](docs/experiments/version_comparison.md)에는 독립 질문과 연속 대화의 결과를 구분해 기록했다. 새 실험은 [버전과 파일명 규칙](docs/guides/experiment_naming.md)을 따른다.
+
+[평가 노트북](notebooks/baseline/evaluation.ipynb)에서 질문 검토 → 실험 실행·기록 → 평가 → 실험 비교 순서로 진행한다. `configs/evaluation.yaml`은 `evaluation/questions.json`의 [30문항](evaluation/questions.md)과 `data/parsed/`의 실제 문서를 사용한다. `configs/data_pipeline.yaml`로 준비한 `data/vector_store_04_split_tables/`를 `configs/rag.yaml`로 검색한다. 기본 실행은 질문과 원본 근거를 검토하며, 인덱스 준비·실험 실행·평가는 해당 플래그를 켠다.
 
 실험 결과는 `artifacts/experiments/{실험 ID}/answers/`에 저장한다. `RUN_EVALUATION = True`로 실행하면 검색·컨텍스트 지표를 계산하고 LLM-as-a-Judge 방식으로 답변을 평가한다. `evaluations/{평가 ID}/`에 문항별 지표와 판정 이유를 저장한다. 자세한 실행 절차는 [평가 모듈 가이드](src/evaluation/MODULE_GUIDE.md)에서 확인한다.
 
-기본 검색은 **본문 500자 · 중첩 50자 · 일반 표 최대 3,000자 · k=10**에서 메타데이터 필터와 [섹션 벡터·타입 가산점 검색](docs/experiments/rag_multi_field_embedding.md)을 사용한다. [Type-aware RRF 2절](notebooks/experiments/RAG/type_aware_rrf.ipynb)에 따라 RRF 상위 30개에 질문에 필요한 일정·다이어그램·표 유형별 1위 청크를 중복 없이 추가하고, LLM이 최종 10개를 선택한다. 답변 생성 후 인용별 근거를 검수하고 원문이 확인된 인용만 교체한다. [통합 평가](docs/experiments/rag_integration_final.md)에서 실행 결과를 확인할 수 있다. 에이전트는 같은 검색을 기반으로 핵심어 검색과 주변 문맥 조회를 선택할 수 있다. [1차 통합 평가](docs/experiments/rag_integration_v1.md)에서 단일 검색과 비교한 결과를 확인할 수 있다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag_baseline_evaluation.md), [검색 개수 비교](docs/experiments/rag_top_k_evaluation.md), [청크 크기 비교](docs/experiments/rag_chunk_size_evaluation.md)에 정리했다.
+기본 검색은 **본문 500자 · 중첩 50자 · 일반 표 최대 3,000자 · k=10**에서 메타데이터 필터와 [섹션 벡터·타입 가산점 검색](docs/experiments/rag-v2_1-section-embedding.md)을 사용한다. [Type-aware RRF 2절](notebooks/experiments/RAG/rag-v2_1-type-aware-rrf.ipynb)에 따라 RRF 상위 30개에 질문에 필요한 일정·다이어그램·표 유형별 1위 청크를 중복 없이 추가하고, LLM이 최종 10개를 선택한다. 답변 생성 후 인용별 근거를 검수하고 원문이 확인된 인용만 교체한다. [RAG 2.2 평가](docs/experiments/rag-v2_2-table-citation.md)에서 실행 결과를 확인할 수 있다. 에이전트는 같은 검색을 기반으로 핵심어 검색과 주변 문맥 조회를 선택할 수 있다. [RAG 2.0 평가](docs/experiments/rag-v2_0-filtered-multi-query.md)에서 단일 검색과 비교한 결과를 확인할 수 있다. 비교 결과와 선택 근거는 [베이스라인 평가](docs/experiments/rag-v1_0-baseline.md), [검색 개수 비교](docs/experiments/rag-v1_1-topk.md), [청크 크기 비교](docs/experiments/rag-v1_1-topk-chunking.md)에 정리했다.
 
 ## kordoc 파싱 환경
 

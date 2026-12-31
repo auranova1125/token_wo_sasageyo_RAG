@@ -1,5 +1,5 @@
 retrieval:
-  persist_directory: data/vector_store_500_section_table3000
+  persist_directory: data/vector_store_04_split_tables
   collection_name: rfp_chunks
   distance_metric: cosine
   embedding_model: text-embedding-3-small

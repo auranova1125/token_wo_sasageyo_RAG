@@ -75,7 +75,7 @@ embedding:
   section_weight: 0.5
 
 storage:
-  persist_directory: data/vector_store_500_section_table3000
+  persist_directory: data/vector_store_04_split_tables
   collection_name: rfp_chunks
   distance_metric: cosine
 ```
@@ -86,7 +86,7 @@ storage:
 컬렉션 생성 시 HNSW `space`에 명시적으로 적용하며, 기존 컬렉션의 실제 값과 다르면 저장 전에 중단한다.
 임베딩 벡터 생성에는 거리 기준이 사용되지 않는다.
 설정 검증에서는 DB를 생성하지 않는다. 합성 예시 JSON은 Git으로 공유하며, 실제 데이터와 생성된 DB는 추적에서 제외한다. DB는 적재 실행으로 생성하거나 별도로 준비한다.
-기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_500_section_table3000/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
+기본 설정은 실제 문서의 파싱 결과 전체를 읽어 `data/vector_store_04_split_tables/`에 저장한다. 특정 문서만 처리할 때는 `data/parsed/{document_id}.json`처럼 파일 경로를 지정한다.
 
 ## 입력 문서
 

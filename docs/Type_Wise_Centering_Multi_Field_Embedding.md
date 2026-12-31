@@ -10,7 +10,7 @@
 
 > **구현 요청** 저장소에 독립적인 실험 노트북 하나를 만들고, 동일한 30문항으로 A~E 조건을 실행한다. 조건별 Context Recall, Precision, 근거별 확보·손실, 쿼리별 순위를 저장한다. 모든 조건에서 문서 필터, 새 Multi-query 프롬프트가 생성한 검색어와 타입 그룹, 기존 순위 통합 함수, 최종 top 10, context 구성은 고정한다. 실험은 검색 및 근거 평가에서 끝난다.
 
-- **구현 위치 제안** `notebooks/experiments/multi_field_embedding/multi_field_embedding.ipynb`
+- **구현 위치 제안** `notebooks/experiments/block_metadata/rag-v2_1-section-embedding.ipynb`
 - **결과 위치 제안** `artifacts/experiments/multi_field_embedding/<run_id>/` 아래에 입력 정보와 결과를 저장한다. 로컬 데이터, 벡터, API 키는 Git에서 제외한다.
 - **시간이 부족할 때** A → B → C → E 순서로 실행한다. D까지 실행하면 centering 단독 효과도 확인할 수 있다. 아래 점수식으로 계산하면 새 Chroma 컬렉션 없이 비교할 수 있다.
 
@@ -33,7 +33,7 @@ Multi-query가 검색어와 함께 예상 근거의 타입 그룹을 반환하�
 
 ### 가설 2 · Type-wise Centering
 
-로컬 `data/vector_store_500`의 콘텐츠 임베딩을 단위 길이로 맞춘 후, 서로 다른 문서에서 나온 두 청크의 cosine similarity를 계산했다. 아래 표는 같은 타입끼리 가능한 모든 문서 간 쌍을 비교한 평균이다.
+로컬 `data/vector_store_02_text500`의 콘텐츠 임베딩을 단위 길이로 맞춘 후, 서로 다른 문서에서 나온 두 청크의 cosine similarity를 계산했다. 아래 표는 같은 타입끼리 가능한 모든 문서 간 쌍을 비교한 평균이다.
 
 | 타입 | 청크 수 | 문서 간 쌍 수 | 평균 cosine similarity |
 | --- | ---: | ---: | ---: |
@@ -53,7 +53,7 @@ Multi-query가 검색어와 함께 예상 근거의 타입 그룹을 반환하�
 | 질문·근거 | `evaluation/questions.json` 30문항, 사람이 읽는 버전 `evaluation/questions.md` |
 | 설정 | `configs/data_pipeline.yaml`, `configs/rag.yaml` |
 | 청크 | 본문 500자, overlap 50자. 표·일정표·도식·이미지는 블록당 1개 |
-| 콘텐츠 벡터 | `data/vector_store_500`의 `rfp_chunks` 또는 검증된 #35 캐시 |
+| 콘텐츠 벡터 | `data/vector_store_02_text500`의 `rfp_chunks` 또는 검증된 #35 캐시 |
 | 모델 | `text-embedding-3-small` 1,536차원, cosine. 필터와 검색어 생성 모델은 기존 설정 사용 |
 | 검색 | 문서 필터 1회, 원 질문 1개와 생성 검색어 3개, 검색어별 top 10, 최종 10개 |
 | 참조 구현 | `origin/35-block-metadata-embedding`의 `notebooks/experiments/block_metadata/block_metadata_embedding.ipynb` [1] |
@@ -447,7 +447,7 @@ $g_a$는 질문 $a$의 필수 근거 그룹 수, $h_a$는 전달한 그룹 수�
 
 ## 8. 참고 자료
 
-- **[1] 팀 실험 #35** — 기준선, 메타데이터 입력 형식, 캐시, 검색 평가 코드, 근거별 결과를 확인할 수 있다. [블록 메타데이터 실험 노트북 · c8a2124](https://github.com/auranova1125/token_wo_sasageyo_RAG/blob/c8a2124f2000ab3b3a62df038a8ae272154a846b/notebooks/experiments/block_metadata/block_metadata_embedding.ipynb)
+- **[1] 팀 실험 #35** — 기준선, 메타데이터 입력 형식, 캐시, 검색 평가 코드, 근거별 결과를 확인할 수 있다. [블록 메타데이터 실험 노트북 · c8a2124](https://github.com/auranova1125/token_wo_sasageyo_RAG/blob/c8a2124f2000ab3b3a62df038a8ae272154a846b/notebooks/experiments/block_metadata/rag-v2_1-block-embedding.ipynb)
 - **[2] Li et al., ICLR 2025** — 문서 필드별 표현과 쿼리에 따른 가중치 조절을 연구했다. 이 보고서의 3,077차원 구성과 타입 가산점은 프로젝트용 설계다. [Multi-Field Adaptive Retrieval](https://proceedings.iclr.cc/paper_files/paper/2025/hash/fc657b7fd7b9aaa462f2ef9f0362b273-Abstract-Conference.html)
 - **[3] Mu, Bhat & Viswanath, 2018** — 단어 임베딩에서 평균과 주요 방향을 제거하는 후처리를 제안했다. [All-but-the-Top](https://arxiv.org/abs/1702.01417)
 - **[4] Su et al., 2021** — 문장 임베딩의 비등방성을 줄이기 위한 whitening을 연구했다. 이번 실험은 타입별 평균의 부분 제거만 검증한다. [Whitening Sentence Representations for Better Semantics and Faster Retrieval](https://arxiv.org/abs/2103.15316)
@@ -628,10 +628,10 @@ $$
 
 **질문마다 타입을 한 번만 고르는 프롬프트(v4)**도 시험했다. 세 검색어가 같은 타입을 쓴다. 수정한 식 $\beta=0.1$에서 Recall@10은 67.2%에서 60.3%로, Hit@30은 82.1%에서 71.4%로 내려갔다. 타입을 쓰지 않는 A도 63.8%에서 58.6%로 내려갔다. 정답 타입을 고른 검색어가 하나도 없는 근거는 37개 중 6개에서 13개로 늘었다. 타입 정확도는 48.8%와 50.0%다.
 
-계산 코드와 자세한 표는 `notebooks/experiments/block_metadata/multi_field_embedding.ipynb`의 10장에, 프롬프트 전문은 같은 폴더의 `type_selection.py`에 있다.
+계산 코드와 자세한 표는 `notebooks/experiments/block_metadata/rag-v2_1-section-embedding.ipynb`의 10장에, 프롬프트 전문은 같은 폴더의 `type_selection.py`에 있다.
 
 ### A.7. 최종 조건 (C 개선안)
 
-수정한 식에서 $\lambda=0$, $\beta=0.1$로 정하고 검색 방안 세 가지(사업명 빼기, 비교 질문 나누기, 요구사항 번호 우선)를 더했다. Recall@10은 89.7%, Recall@30은 93.1%, Hit@30은 92.9%이고 필수 근거 43개 중 38개를 찾았다. 조건, 결과, 한계와 `src` 적용 방법은 [실험 보고서](experiments/rag_multi_field_embedding.md)에 있다.
+수정한 식에서 $\lambda=0$, $\beta=0.1$로 정하고 검색 방안 세 가지(사업명 빼기, 비교 질문 나누기, 요구사항 번호 우선)를 더했다. Recall@10은 89.7%, Recall@30은 93.1%, Hit@30은 92.9%이고 필수 근거 43개 중 38개를 찾았다. 조건, 결과, 한계와 `src` 적용 방법은 [실험 보고서](experiments/rag-v2_1-section-embedding.md)에 있다.
 
 `src`에서는 1,541차원 벡터를 저장하지 않는다. DB에는 $u_i$만 저장하고 $\beta p_{j,t(i)}$는 검색할 때 더한다. 한 검색어 안에서 가산점이 같은 청크끼리는 순서가 바뀌지 않으므로, 가산점을 받는 타입과 나머지에서 각각 상위 $k$개를 찾아 합치면 $F'$로 전체를 정렬한 상위 $k$개와 같다.
