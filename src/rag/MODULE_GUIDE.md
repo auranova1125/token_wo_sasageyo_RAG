@@ -97,14 +97,14 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 ### 타입 가산점과 문서별 검색어 (C 개선안)
 
-`configs/rag.yaml`의 `retrieval.guided_search: true`로 켜며 현재 기본값이다. `multi_query: true`일 때만 적용하고 거리 기준은 `cosine`이어야 한다. 섹션 벡터를 섞은 `data/vector_store_500_section_table3000/` DB를 사용한다. 기본 설정에서는 검색어별 상위 30개를 합쳐 후보 30개를 구성한 뒤 유형별 후보 보강과 리랭킹을 실행한다. 리랭킹을 끄면 후보 수는 10개다.
+`configs/rag.yaml`의 `retrieval.guided_search: true`로 켜며 현재 기본값이다. `multi_query: true`일 때만 적용하고 거리 기준은 `cosine`이어야 한다. 섹션 벡터를 섞은 `data/vector_store_04_split_tables/` DB를 사용한다. 기본 설정에서는 검색어별 상위 30개를 합쳐 후보 30개를 구성한 뒤 유형별 후보 보강과 리랭킹을 실행한다. 리랭킹을 끄면 후보 수는 10개다.
 
 1. 원본 질문과 생성한 검색어 3개를 쓴다. 검색어마다 근거가 있을 법한 자료 그룹을 고르고, 그 타입의 cosine 점수에 0.1을 더한다. 그룹이 둘이면 0.05씩이다. 원본 질문에는 더하지 않는다. 본문과 이미지는 한 그룹이라 항상 같은 값을 받는다.
 2. 검색할 문서가 정해졌으면 생성한 검색어에서 사업명과 기관명을 뺀다.
 3. 문서가 2개 이상이고 후보 수(기본 30개) 이하이면 문서마다 검색어 3개를 따로 만들고 같은 순위끼리 번갈아 가져온다. 이 검색에는 가산점을 주지 않는다. 문서가 후보 수보다 많으면 함께 검색한다.
 4. 문서가 정해졌고 질문에 `PSR-002` 같은 요구사항 번호가 있으면, 그 번호가 적힌 청크를 최대 3개까지 맨 앞에 둔다.
 
-문서가 정해지지 않으면 1번만 적용한다. 가산점은 순위에만 쓰고 `distance`에는 원래 거리를 남기므로 `rank`와 거리순이 다를 수 있다. 검색어 응답의 형식이 틀리면 한 번 다시 요청하고, 다시 틀리면 예외를 전달한다. 검색어, 고른 그룹, 최종 순위는 `multi_query_details` 로그에 남는다. 비교 결과와 한계는 [실험 보고서](../../docs/experiments/rag_multi_field_embedding.md)에 있다.
+문서가 정해지지 않으면 1번만 적용한다. 가산점은 순위에만 쓰고 `distance`에는 원래 거리를 남기므로 `rank`와 거리순이 다를 수 있다. 검색어 응답의 형식이 틀리면 한 번 다시 요청하고, 다시 틀리면 예외를 전달한다. 검색어, 고른 그룹, 최종 순위는 `multi_query_details` 로그에 남는다. 비교 결과와 한계는 [실험 보고서](../../docs/experiments/rag-v2_1-section-embedding.md)에 있다.
 
 ### Type-aware RRF 2절 (프로젝트 기본값)
 
@@ -124,7 +124,7 @@ DB 상대 경로는 프로젝트 루트에서 해석한다. 이미지 루트는 
 
 `rank_basic_v4`는 1부터 시작하는 서로 다른 후보 번호 10개를 JSON 정수 배열로 받는다. 예를 들어 첫 번호가 7이면 RRF 7위 청크를 최종 1위(C1)로 사용한다. 후보 부족, 잘못된 응답, 모델 호출 실패는 호출자에게 전달하고 답변 생성을 건너뛴다. `multi_query_details.fused`에 보강 전 순위가, `type_aware_rrf_completed.trace`에 추가 후보가, `reranking_completed.number_order`에 최종 선택 번호가 남는다. 평가와 컨텍스트 구성에는 재정렬된 10개만 전달한다.
 
-1차 통합 검색을 재현하려면 `persist_directory: data/vector_store_500`, `guided_search: false`, `rerank_types: []`, `rerank: false`로 설정한다. 단일 검색 실험은 여기에 `multi_query: false`를 설정한다. `open_rag_chain(..., retriever=...)`에 저장 순위를 전달하면 필터·검색·리랭킹을 건너뛴다.
+RAG 2.0의 검색 설정으로 실행하려면 `persist_directory: data/vector_store_02_text500`, `guided_search: false`, `rerank_types: []`, `rerank: false`로 설정한다. 단일 검색 실험은 여기에 `multi_query: false`를 설정한다. `open_rag_chain(..., retriever=...)`에 저장 순위를 전달하면 필터·검색·리랭킹을 건너뛴다.
 
 ## 컨텍스트와 출처
 

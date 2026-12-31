@@ -1,6 +1,6 @@
 # rag 베이스라인 설계
 
-저장된 Chroma DB에서 관련 청크를 검색하고, 본문·문서 메타데이터·원본 이미지를 근거로 답변하는 기준이다. 선택한 기준과 후속 실험 변인을 기록한다. 실제 평가 수치와 문항별 결과는 [베이스라인 평가 보고서](../experiments/rag_baseline_evaluation.md)에서 확인할 수 있다.
+저장된 Chroma DB에서 관련 청크를 검색하고, 본문·문서 메타데이터·원본 이미지를 근거로 답변하는 기준이다. 선택한 기준과 후속 실험 변인을 기록한다. 실제 평가 수치와 문항별 결과는 [베이스라인 평가 보고서](../experiments/rag-v1_0-baseline.md)에서 확인할 수 있다.
 
 함수 연결·입출력·리소스 수명은 [rag 모듈 가이드](../../src/rag/MODULE_GUIDE.md), 저장 형식은 [data_pipeline 가이드](../../src/data_pipeline/MODULE_GUIDE.md), 파일 위치는 [데이터 경로 규격](data_layout.md)을 따른다.
 
@@ -25,7 +25,7 @@
 
 설정은 [configs/rag.yaml](../../configs/rag.yaml)에서 읽는다. 저장과 검색 설정의 모델·차원·거리 기준이 일치해야 한다. 벡터 생성은 거리 기준과 독립적이며 Chroma 검색은 생성된 컬렉션의 HNSW `space`를 따른다.
 
-현재 `configs/rag.yaml`은 본문 500자·중첩 50자에 섹션 벡터를 섞은 DB에서 메타데이터 필터와 타입 가산점 멀티쿼리(C 개선안)를 사용한다. 검색어별 상위 30개를 RRF로 합치고, [유형별 후보 보강](../../notebooks/experiments/RAG/type_aware_rrf.ipynb) 후 리랭킹으로 최종 10개를 선택한다. [섹션 벡터와 타입 가산점](../experiments/rag_multi_field_embedding.md) · [검색 개수 비교](../experiments/rag_top_k_evaluation.md) · [청크 크기 비교](../experiments/rag_chunk_size_evaluation.md)
+현재 `configs/rag.yaml`은 본문 500자·중첩 50자에 섹션 벡터를 섞은 DB에서 메타데이터 필터와 타입 가산점 멀티쿼리(C 개선안)를 사용한다. 검색어별 상위 30개를 RRF로 합치고, [유형별 후보 보강](../../notebooks/experiments/RAG/rag-v2_1-type-aware-rrf.ipynb) 후 리랭킹으로 최종 10개를 선택한다. [섹션 벡터와 타입 가산점](../experiments/rag-v2_1-section-embedding.md) · [검색 개수 비교](../experiments/rag-v1_1-topk.md) · [청크 크기 비교](../experiments/rag-v1_1-topk-chunking.md)
 
 별도 요약·절단·예산 최적화는 후속 작업이다. 제목·절을 답변에 제공하는 것만으로 기존 임베딩이나 검색 순위가 달라지지는 않는다.
 
