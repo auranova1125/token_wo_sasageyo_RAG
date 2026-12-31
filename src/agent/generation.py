@@ -25,6 +25,14 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     elif not context.sources:
         answer = NO_EVIDENCE_ANSWER
     if not answer:
+        if turn.evidence.display_ids:
+            numbers = ", ".join(f"[{cid}]" for cid in turn.evidence.display_ids)
+            question += (
+                f"\n\n답변 아래에 다음 원본 자료를 표시합니다. {numbers} "
+                "각 자료를 설명할 때 해당 번호를 인용하세요. "
+                "자료 자체를 요청했다면 한두 문장으로 안내하고 표나 그림을 다시 만들지 마세요. "
+                "추가로 물어본 내용이 있으면 직접 답하세요."
+            )
         if any(
             block["type"] == "text" and re.search(r"\bM\s*\+\s*\d+", block["text"])
             for block in context.content
@@ -57,12 +65,14 @@ def finish(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
     display, mapping, registry = number_sources(
         answer, cited, state.get("source_registry", {})
     )
+    attachments = [mapping[cid] for cid in turn.evidence.display_ids if cid in mapping]
     entry = HistoryEntry(
         question=state["question"],
         answer=answer,
         display_answer=display,
         run_id=turn.run_id,
         citation_map=mapping,
+        attachments=attachments,
     )
     updates: AgentState = {
         "action": action,

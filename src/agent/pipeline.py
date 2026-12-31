@@ -128,7 +128,7 @@ def open_agent(
         graph.add_node("decide", decide)
         graph.add_node("finish", finish)
         graph.add_edge(START, "plan")
-        graph.add_conditional_edges("plan", _next_step, ["search", "finish"])
+        graph.add_conditional_edges("plan", _next_step, ["search", "decide", "finish"])
         graph.add_conditional_edges("search", _next_step, ["decide", "finish"])
         graph.add_conditional_edges("decide", _next_step, ["search", "finish"])
         graph.add_edge("finish", END)
@@ -161,6 +161,7 @@ def run_agent(
             display_answer=entry["display_answer"],
             display_sources=[state["source_registry"][key] for key in mapping.values()],
             citation_map=mapping,
+            attachments=entry.get("attachments", []),
             sources=evidence.context.sources,
             behavior=state["action"],
             searches=evidence.searches,
@@ -176,6 +177,7 @@ def run_agent(
             document_ids=state.get("documents"),
             cited_ids=result.cited_ids,
             citation_map=result.citation_map,
+            attachments=result.attachments,
             display_answer=result.display_answer,
             answer=result.answer,
             sources=result.sources,

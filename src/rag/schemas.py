@@ -46,6 +46,7 @@ class SourceReference(TypedDict):
     source_path: str
     chunk_id: NotRequired[str]
     block_id: NotRequired[str]
+    block_type: NotRequired[BlockType]
     position: NotRequired[PositionInfo]
     printed_page_range: NotRequired[PositionInfo]
     # 컨텍스트가 조합한 상대 경로. 코드·로그용이며 모델에는 미전달.

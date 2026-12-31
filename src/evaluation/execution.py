@@ -244,6 +244,7 @@ def run_cases(
                                 display_answer=result.display_answer,
                                 display_sources=result.display_sources,
                                 citation_map=result.citation_map,
+                                attachments=result.attachments,
                             )
                             history.append(
                                 {

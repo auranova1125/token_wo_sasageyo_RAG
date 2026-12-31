@@ -151,10 +151,10 @@ def lookup_sources(state: AgentState, turn: Turn) -> tuple[str, str, str]:
             "어느 답변을 말씀하시나요? 원래 질문이나 답변의 일부를 알려주세요.",
             "",
         )
-    excerpts = [f"[{cid}] {text}" for cid, text in available.values()]
     if missing:
         if "비교" in question:
             missing.append("일부 원문을 확인할 수 없어 비교하기 어렵습니다.")
+        excerpts = [f"[{cid}] {text}" for cid, text in available.values()]
         return "answer", "\n\n".join(excerpts + missing), ""
 
     if show_history and uses:
@@ -169,11 +169,19 @@ def lookup_sources(state: AgentState, turn: Turn) -> tuple[str, str, str]:
             )
             previous.append(f"{entry['question']}\n{answer}")
         return "answer", "\n\n".join(previous), ""
-    if re.search(r"보여|원문|내용|그대로|다시|열어|읽어", question) and not re.search(
-        r"설명|비교|이유|왜|요약|근거|차이|해석", question
+    show_original = re.search(
+        r"보여|원문|내용|그대로|다시|열어|읽어", question
+    ) and not re.search(r"설명|비교|이유|왜|요약|근거|차이|해석", question)
+    if show_original or re.fullmatch(
+        r"[\s\[\],.?!]*(?:[sS]\d+[\s\[\],.?!]*)+", question
     ):
-        return "answer", "\n\n".join(excerpts), ""
-    if re.fullmatch(r"[\s\[\],.?!]*(?:[sS]\d+[\s\[\],.?!]*)+", question):
+        visual = turn.evidence.visual_sources()
+        excerpts = []
+        for cid, text in available.values():
+            if cid in visual:
+                turn.evidence.display_ids.append(cid)
+                text = "원본 자료를 첨부했습니다."
+            excerpts.append(f"[{cid}] {text}")
         return "answer", "\n\n".join(excerpts), ""
 
     references = "\n".join(

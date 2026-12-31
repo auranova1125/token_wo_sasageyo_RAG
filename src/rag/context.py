@@ -241,6 +241,7 @@ def build_context(
         attributes = model_attributes(
             chunk["type"], chunk["content"], chunk["attributes"]
         )
+        source["block_type"] = chunk["type"]
         printed = attributes.get("printed_page_range")
         if isinstance(printed, dict) and printed.get("page_start") is not None:
             source["printed_page_range"] = printed

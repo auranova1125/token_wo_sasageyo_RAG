@@ -44,6 +44,7 @@ class AgentResult(RagResult):
     display_answer: str = ""
     display_sources: list[SourceReference] = field(default_factory=list)
     citation_map: dict[str, str] = field(default_factory=dict)
+    attachments: list[str] = field(default_factory=list)
 
 
 class HistoryEntry(TypedDict, total=False):
@@ -51,6 +52,7 @@ class HistoryEntry(TypedDict, total=False):
     answer: str
     display_answer: str
     citation_map: dict[str, str]
+    attachments: list[str]
     run_id: str
 
 

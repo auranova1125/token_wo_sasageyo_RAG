@@ -17,7 +17,7 @@ from src.rag.search.followup import normalize
 from .sources import source_numbers
 from .state import AgentState, Turn
 
-PROMPT_VERSION = "conversational-rag-v7"
+PROMPT_VERSION = "conversational-rag-v8"
 
 
 class Plan(BaseModel):
@@ -45,6 +45,9 @@ class Decision(BaseModel):
     missing: str
     keywords: list[str]
     anchor: str
+    display_ids: list[str] = Field(
+        description="답변에 직접 보여줄 표·이미지·일정표·도식의 C 번호. 필요 없으면 빈 배열"
+    )
 
 
 PLAN_PROMPT = """공공입찰 문서에 대한 대화의 마지막 사용자 질문을 해석한다.
@@ -78,7 +81,12 @@ search: 같은 사업 범위에서 빠진 근거를 찾을 새 단서가 있다.
 search가 아니면 method는 rag, missing·keywords·anchor는 빈 값이다. 사용하지 않는 검색 인자도 비운다.
 clarify: 대상이나 조건을 사용자에게 확인해야 한다. 구체적인 질문을 작성한다.
 abstain: 단서가 없거나 자료로 확인할 수 없다. 일부만 확인했다면 그 사실을 이유에 명시한다.
-검색 횟수가 남아 있어도 새 단서가 없으면 보류한다. 해당하지 않는 문자열은 비운다."""
+검색 횟수가 남아 있어도 새 단서가 없으면 보류한다. 해당하지 않는 문자열은 비운다.
+display_ids는 action이 answer일 때만 채운다. 질문이 원래 자료 자체를 요청하거나
+배치·구조를 직접 보는 것이 답변의 핵심이라면 해당 자료의 C 번호만 고른다.
+예: '조직도를 보여줘', '작성 양식은 어떻게 생겼어?', '일정표와 함께 설명해줘'.
+표의 특정 값, 마감일, 담당자 등 텍스트로 충분한 질문에는 빈 배열을 쓴다.
+원문에 없는 자료를 만들거나 비슷한 자료로 대신하지 않는다. 여러 후보 중 대상이 모호하면 되묻는다."""
 
 
 class AgentModel:
@@ -204,7 +212,7 @@ def plan(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
             and len(cited) == len(requested)
             and turn.evidence.reuse(turn.tool, cited)
         ):
-            action = "answer"
+            action = "decide" if turn.evidence.visual_sources() else "answer"
         else:
             # 원본이 삭제되었거나 바뀌었으면 이전 답변을 근거로 삼지 않는다.
             scope = "inherit" if previous else "new"
@@ -297,6 +305,11 @@ def decide(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
             action, reason = "abstain", f"새 검색 단서 없음. {reason}"
     if action == "answer" and not turn.evidence.context.sources:
         action, reason = "abstain", "확보한 근거 없음"
+    if action == "answer":
+        visual = turn.evidence.visual_sources()
+        turn.evidence.display_ids = [
+            cid for cid in dict.fromkeys(decision.display_ids) if cid in visual
+        ]
     log_event(
         __name__,
         "agent_decision",
@@ -306,6 +319,7 @@ def decide(state: AgentState, runtime: Runtime[Turn]) -> AgentState:
         next_query=query if action == "search" else None,
         method=method if action == "search" else None,
         missing=decision.missing,
+        display_ids=turn.evidence.display_ids,
     )
     return {
         "action": action,

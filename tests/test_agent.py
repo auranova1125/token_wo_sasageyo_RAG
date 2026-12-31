@@ -3,6 +3,7 @@
 import json
 from contextlib import nullcontext
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -35,7 +36,7 @@ def plan(question, scope="new", *, citations=None):
     )
 
 
-def decide(action="answer", query=""):
+def decide(action="answer", query="", *, display_ids=None):
     return Decision(
         action=action,
         query=query,
@@ -44,6 +45,7 @@ def decide(action="answer", query=""):
         method="rag",
         keywords=[],
         anchor="",
+        display_ids=display_ids or [],
         missing="",
     )
 
@@ -331,6 +333,66 @@ def test_reuse_reads_only_cited_evidence_without_new_search(setup, citation):
         ["D1"] if citation == "D1" else ["D1", "C1"]
     )
     assert result.cited_ids == [citation]
+
+
+@pytest.mark.parametrize("kind", ["table", "schedule", "diagram", "image"])
+def test_visual_attachment_is_cited_and_persisted_per_turn(setup, kind):
+    row = chunk("F001", "a") | {"type": kind}
+    if kind == "image":
+        from PIL import Image
+
+        setup.config = replace(
+            setup.config,
+            context=replace(setup.config.context, image_directory=Path("images")),
+        )
+        image_dir = setup.config.project_root / "images" / "F001"
+        image_dir.mkdir(parents=True)
+        Image.new("RGB", (16, 16)).save(image_dir / "sample.png")
+        row["content"] = "sample.png"
+        row["attributes"] = {"generated_image_caption": "조직도"}
+    setup.retrieve.return_value = pd.DataFrame([row, chunk("F001", "b", 2)])
+    setup.prepare(
+        [plan("이 자료를 보여줘", "reuse", citations=["C1"])],
+        [
+            decide(display_ids=["C1", "C1", "C2", "D1", "C99"]),
+            decide(display_ids=["C1"]),
+            decide(),
+        ],
+    )
+    setup.generate.return_value = "요청하신 자료입니다. [D1] [C1] [C2]"
+    stored = {**row}
+    for field in ("metadata", "attributes", "position"):
+        stored[field] = json.dumps(stored[field])
+    setup.collection.get.return_value = {"ids": ["a"], "metadatas": [stored]}
+    with pipeline.open_agent(setup.config) as agent:
+        first = pipeline.run_agent("자료를 보여줘", agent, thread_id="a")
+        reused = pipeline.run_agent("다시 보여줘", agent, thread_id="a")
+        again = pipeline.run_agent("S2 다시 보여줘", agent, thread_id="a")
+        plain = pipeline.run_agent("담당자는 누구야?", agent, thread_id="b")
+    with pipeline.open_agent(setup.config) as agent:
+        state = agent.graph.get_state({"configurable": {"thread_id": "a"}}).values
+    assert first.attachments == reused.attachments == again.attachments == ["S2"]
+    assert not reused.searches and not again.searches
+    assert not plain.attachments
+    assert [e["attachments"] for e in state["history"]] == [["S2"]] * 3
+
+
+def test_attachment_removed_if_review_changes_citation(setup, monkeypatch):
+    setup.prepare([], [decide(display_ids=["C1"])])
+    setup.retrieve.return_value = pd.DataFrame(
+        [
+            chunk("F001", "a") | {"type": "table"},
+            chunk("F001", "b", 2),
+        ]
+    )
+    setup.config = replace(
+        setup.config, generation=replace(setup.config.generation, citation_review=True)
+    )
+    monkeypatch.setattr(generation, "review_citations", Mock(return_value="설명 [C2]"))
+    with pipeline.open_agent(setup.config) as agent:
+        result = pipeline.run_agent("표 보여줘", agent, thread_id="a")
+    assert result.cited_ids == ["C2"]
+    assert result.attachments == []
 
 
 def test_incomplete_reuse_does_not_mix_old_evidence_with_fallback_search(setup):

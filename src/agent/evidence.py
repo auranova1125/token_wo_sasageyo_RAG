@@ -22,7 +22,16 @@ class Evidence:
     document_citations: dict[str, str] = field(default_factory=dict)
     chunk_citations: dict[str, str] = field(default_factory=dict)
     restored_citations: dict[str, str] = field(default_factory=dict)
+    display_ids: list[str] = field(default_factory=list)
     captured_chunks: list[pd.DataFrame] | None = None
+
+    def visual_sources(self) -> dict[str, str]:
+        """이번 턴에 실제로 제공한 시각 자료의 내부 인용 번호와 유형."""
+        return {
+            source["citation_id"]: source["block_type"]
+            for source in self.context.sources
+            if source.get("block_type") in {"table", "image", "schedule", "diagram"}
+        }
 
     def add(
         self, tool: RagSearch, chunks: pd.DataFrame, *, metadata_only: bool = False
