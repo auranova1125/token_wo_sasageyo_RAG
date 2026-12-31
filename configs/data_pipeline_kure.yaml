@@ -1,0 +1,14 @@
+input_path: data/terra/parsed
+chunking:
+  chunk_size: 500
+  chunk_overlap: 50
+  table_max_chars: 3000
+embedding:
+  model: nlpai-lab/KURE-v1
+  batch_size: 8
+  section_weight: 0.5
+  device: cuda
+storage:
+  persist_directory: data/vector_store_06_kure
+  collection_name: rfp_chunks
+  distance_metric: cosine

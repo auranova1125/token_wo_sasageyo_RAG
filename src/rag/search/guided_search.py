@@ -12,6 +12,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Sequence
+from itertools import groupby
 from typing import Any
 
 import pandas as pd
@@ -228,7 +229,55 @@ def retrieve_guided_chunks(
     if is_split:
         split = split_queries(question, names, info, model=model)
 
-    texts = list(dict.fromkeys([question, *shared, *(q for own in split for q in own)]))
+    requests = []
+
+    def add_queries(queries, chosen, scope, contains=()):
+        for query, picked in zip(queries, chosen, strict=True):
+            requests.append(
+                {
+                    "query": query,
+                    "target_groups": picked,
+                    "document_ids": scope,
+                    "contains": contains,
+                }
+            )
+
+    if is_split:
+        for document_id, own in zip(document_ids, split, strict=True):
+            add_queries([question, *own], [[]] * (QUERY_COUNT + 1), [document_id])
+    else:
+        add_queries(shared, groups, document_ids)
+    if codes:
+        add_queries(shared, groups, document_ids, codes)
+    final, searches = rank_guided_queries(
+        question, requests, config=config, collection=collection, client=client
+    )
+    log_event(
+        __name__,
+        "multi_query_details",
+        prompt_version=f"{TYPED_PROMPT_VERSION}+{REWRITE_PROMPT_VERSION}",
+        document_ids=document_ids,
+        rrf_constant=RRF_C,
+        type_bonus=TYPE_BONUS,
+        requirement_codes=codes,
+        model=getattr(model, "model_name", None),
+        searches=searches,
+        fused=final[["chunk_id", "rank"]].to_dict(orient="records"),
+    )
+    return final
+
+
+def rank_guided_queries(
+    question: str,
+    requests: list[dict],
+    *,
+    config: RetrievalConfig,
+    collection: Collection,
+    client: OpenAI | None,
+) -> tuple[pd.DataFrame, list[dict]]:
+    """같은 검색어·범위·유형을 실시간 검색과 저장 기록 재현에 공통으로 적용한다."""
+    k = config.top_k
+    texts = list(dict.fromkeys([question, *(item["query"] for item in requests)]))
     embedded = embed_texts(
         texts, client=client, model=config.embedding_model, log_module=__name__
     )
@@ -239,9 +288,10 @@ def retrieve_guided_chunks(
     # 2. 검색어마다 찾아 RRF로 합친다.
     searches = []
 
-    def search(queries, chosen, scope, top_k, contains=()):
+    def search(batch, scope, top_k, contains):
         rankings = []
-        for query, picked in zip(queries, chosen, strict=True):
+        for item in batch:
+            query, picked = item["query"], item["target_groups"]
             found = search_vector(
                 vectors[query],
                 collection=collection,
@@ -266,32 +316,26 @@ def retrieve_guided_chunks(
             )
         return fuse_rankings(rankings, constant=RRF_C, top_k=top_k)[0]
 
-    if is_split:
-        parts = [
-            search([question, *own], [[]] * (QUERY_COUNT + 1), [document_id], k)
-            for document_id, own in zip(document_ids, split, strict=True)
-        ]
-        # 문서마다 같은 순위끼리 번갈아 놓는다. 두 문서면 다섯 개씩이다.
-        final = pd.concat(parts).sort_values("rank", kind="stable")
-    else:
-        final = search(shared, groups, document_ids, k)
-    if codes:
-        first = search(shared, groups, document_ids, CODE_CANDIDATES, codes)
-        first = first.head(MAX_CODE_CHUNKS)
+    parts = []
+    first = None
+    for (scope, contains), batch in groupby(
+        requests,
+        key=lambda item: (
+            tuple(item["document_ids"]) if item["document_ids"] is not None else None,
+            tuple(item["contains"]),
+        ),
+    ):
+        if contains:
+            first = search(batch, scope, CODE_CANDIDATES, contains).head(
+                MAX_CODE_CHUNKS
+            )
+        else:
+            parts.append(search(batch, scope, k, contains))
+    if not parts:
+        raise ValueError("기본 검색어가 없습니다.")
+    final = pd.concat(parts).sort_values("rank", kind="stable")
+    if first is not None:
         final = pd.concat([first, final[~final["chunk_id"].isin(first["chunk_id"])]])
     final = final.head(k).reset_index(drop=True)
     final["rank"] = range(1, len(final) + 1)
-
-    log_event(
-        __name__,
-        "multi_query_details",
-        prompt_version=f"{TYPED_PROMPT_VERSION}+{REWRITE_PROMPT_VERSION}",
-        document_ids=document_ids,
-        rrf_constant=RRF_C,
-        type_bonus=TYPE_BONUS,
-        requirement_codes=codes,
-        model=getattr(model, "model_name", None),
-        searches=searches,
-        fused=final[["chunk_id", "rank"]].to_dict(orient="records"),
-    )
-    return final
+    return final, searches

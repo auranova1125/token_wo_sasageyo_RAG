@@ -1,0 +1,5 @@
+questions_path: evaluation/terra/questions.json
+documents_directory: data/terra/parsed
+rag_config_path: configs/rag_kure.yaml
+output_directory: artifacts/experiments
+judge_model: gpt-6.1-terra
